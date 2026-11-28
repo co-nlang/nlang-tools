@@ -1579,6 +1579,67 @@ pub fn own_its_frames(c: &mut ComboVal) {
     }
 }
 
+/// Q-144 (D120, D46 ②): an arrow stored as its syntax in its node's frame
+/// reads the node, so where the node stores the answer of a field that did
+/// an effect, the frame holds that answer too — not the recipe, which every
+/// application would redo. Only the frame that reads as `node` (the record
+/// before its fields were projected) is touched.
+pub fn frames_take_answers(c: &mut ComboVal, node: &ComboVal) {
+    fn is_arrow(v: &Value) -> bool {
+        matches!(v, Value::Thunk { expr, .. } if matches!(expr.kind, nlang_parser::ast::ExprKind::Morphism { .. }))
+    }
+    if ![&c.data, &c.local, &c.rules, &c.types, &c.meta, &c.system].iter().any(|a| a.values().any(is_arrow)) {
+        return;
+    }
+    let stored = c.clone();
+    let mut done: std::collections::HashMap<*const ComboVal, Option<Arc<ComboVal>>> = std::collections::HashMap::new();
+    for axis in [&mut c.data, &mut c.local, &mut c.rules, &mut c.types, &mut c.meta, &mut c.system] {
+        for (_, v) in axis.iter_mut() {
+            if !is_arrow(v) {
+                continue;
+            }
+            let Value::Thunk { closure, .. } = v else { continue };
+            for f in closure.iter_mut() {
+                if is_meet_frame(f) {
+                    continue;
+                }
+                let ptr = Arc::as_ptr(f);
+                let g = done
+                    .entry(ptr)
+                    .or_insert_with(|| {
+                        if !reads_as(node, f) {
+                            return None;
+                        }
+                        let mut g = (**f).clone();
+                        let mut changed = false;
+                        for (ga, sa) in [
+                            (&mut g.data, &stored.data),
+                            (&mut g.local, &stored.local),
+                            (&mut g.rules, &stored.rules),
+                            (&mut g.types, &stored.types),
+                            (&mut g.meta, &stored.meta),
+                            (&mut g.system, &stored.system),
+                        ] {
+                            for (k, fv) in ga.iter_mut() {
+                                if let (Value::Thunk { .. }, Some(sv)) = (&*fv, sa.get(k)) {
+                                    if !matches!(sv, Value::Thunk { .. }) && !sv.effect().is_pure() {
+                                        *fv = sv.clone();
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        changed.then(|| Arc::new(g))
+                    })
+                    .clone();
+                if let Some(g) = g {
+                    *f = g;
+                }
+            }
+        }
+    }
+}
+
 /// Whether frame `f` reads as record `c` (its fields before sealing).
 fn reads_as(c: &ComboVal, f: &ComboVal) -> bool {
     let pairs = [

@@ -5883,6 +5883,10 @@ impl Ouroboros {
                             }
                             new_c.local.insert(k, projected);
                         }
+                        // Q-144 (D120, D46 ②): the frame such an arrow reads its
+                        // node in holds the node's fields as written; where the
+                        // node stores an effect's answer, so does the frame.
+                        crate::value::frames_take_answers(&mut new_c, &node);
                         Value::Combo(new_c)
                     }
                     other => other,
