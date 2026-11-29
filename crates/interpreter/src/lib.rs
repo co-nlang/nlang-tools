@@ -635,6 +635,13 @@ fn holds_node(v: &Value, n: u64) -> bool {
     }
 }
 
+/// Q-145: does `frame` hold `expr`, as written, as a field that carries an input?
+fn field_carries_an_input(frame: &ComboVal, expr: &Expr) -> bool {
+    [&frame.data, &frame.rules, &frame.types, &frame.meta, &frame.system, &frame.local]
+        .iter()
+        .any(|a| a.values().any(|v| matches!(v, Value::Thunk { expr: e, context: Some(_), .. } if **e == *expr)))
+}
+
 /// Q-126: which written node a frame is a view of (D118 `node_id`); a frame
 /// that carries none (read back from the store) is known by itself.
 fn frame_node(f: &std::sync::Arc<ComboVal>) -> (bool, u64) {
@@ -4640,9 +4647,27 @@ impl Ouroboros {
             // reads the same again, and a commit would hold every one of
             // them at once, each in full.
             if (did || (holds_a_record(&res) && (!on_root || holds_a_thunk(&res)))) && whole {
-                // Kept on the node it was written in (the frame a name was
-                // found on, else the frame it closes over).
-                if let Some(f) = frames.first() {
+                // Kept on the node it was written in and on the frame a name
+                // was found on (Q-145, SPEC_10 §2.3.1 Q-126 clause 2): a field
+                // a spread brings in is written in its source and read in its
+                // holder; it is one written field, read either way. An answer
+                // for an input stays on the frame it was read on. A thunk
+                // carrying its input is kept on the frame it was written in
+                // only when that frame's field carries an input too: the frame
+                // that application made. A template's field is given its input
+                // when read, and its frame is every application's.
+                // Under an input, a structure is that application's
+                // (what it holds carries the input unread).
+                let plain = matches!(res, Value::Atom(..) | Value::Top | Value::TopCaused { .. } | Value::Bottom(_) | Value::Blur(_));
+                // R-7: a structure that cannot read its reader's
+                // `$` is one value whoever reads it.
+                let of = (!carried && (DOLLAR_READ.with(|c| c.get()) != dollars || (bound && !plain && reads_its_readers_input(&res)))).then_some(here);
+                let mut seen: Vec<(bool, u64)> = Vec::new();
+                for (i, f) in frames.iter().enumerate() {
+                    if seen.contains(&frame_node(f)) || (i > 0 && (of.is_some() || (carried && !field_carries_an_input(f, &expr)))) {
+                        continue;
+                    }
+                    seen.push(frame_node(f));
                     let t = expr.without_spans().to_nlang(0);
                     OBSERVED.with(|m| {
                         let mut m = m.borrow_mut();
@@ -4652,19 +4677,13 @@ impl Ouroboros {
                             syntax: HashMap::new(),
                             one: HashMap::new(),
                         });
-                        // Under an input, a structure is that application's
-                        // (what it holds carries the input unread).
-                        let plain = matches!(res, Value::Atom(..) | Value::Top | Value::TopCaused { .. } | Value::Bottom(_) | Value::Blur(_));
-                        // R-7: a structure that cannot read its reader's
-                        // `$` is one value whoever reads it.
-                        let of = (!carried && (DOLLAR_READ.with(|c| c.get()) != dollars || (bound && !plain && reads_its_readers_input(&res)))).then_some(here);
-                        let k = Kept { v: res.clone(), did, root, of };
+                        let k = Kept { v: res.clone(), did, root: root.clone(), of };
                         // One answer per application is kept: the last.
                         let at = o.written.entry((expr.span.start, expr.span.end)).or_default();
                         // (So the first one written alike is the one to read.)
                         match at.iter_mut().find(|(e, old)| old.of.is_some() && *e == expr) {
                             Some(old) => old.1 = k.clone(),
-                            None => at.push((expr, k.clone())),
+                            None => at.push((expr.clone(), k.clone())),
                         }
                         match o.syntax.get(&t) {
                             Some(old) if old.of.is_none() => {}
