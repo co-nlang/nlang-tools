@@ -1290,6 +1290,8 @@ thread_local! {
     /// alive here so its address names it for the whole process.
     pub(crate) static FRAME_ORIGIN: std::cell::RefCell<std::collections::HashMap<usize, (std::sync::Arc<ComboVal>, u64)>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    /// Q-146: print without the `%effect` annotation layer.
+    static EFFECT_MARKS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
 pub fn fresh_node_id() -> u64 {
@@ -4098,7 +4100,19 @@ impl Value {
     /// SPEC_11 §3.4 annotation layer. `%cause` and `%effect` share this
     /// spelling so a bottom's fibre sits on the same layer as an effect.
     fn nlang_annotation(key: &str, spelled: &str) -> String {
+        if key == "effect" && !EFFECT_MARKS.with(|c| c.get()) {
+            return String::new();
+        }
         format!("  ;; %{key}: {spelled}")
+    }
+
+    /// Q-146: the printed form without the `%effect` annotation layer: the
+    /// source a value reads as, whatever effects its readings carry.
+    pub fn to_nlang_unmarked(&self) -> String {
+        let outer = EFFECT_MARKS.with(|c| c.replace(false));
+        let s = self.to_nlang(0);
+        EFFECT_MARKS.with(|c| c.set(outer));
+        s
     }
 
     pub fn to_nlang(&self, indent: usize) -> String {
