@@ -427,6 +427,40 @@ impl Ouroboros {
             }
         }
         let reads = [ra, rb];
+        // Q-147: a write that holds an effect recipe not yet observed is a
+        // record met on the node it lands on (Q-105, D118), as a record that
+        // holds effects' answers is (Q-146): its fields stay as written and
+        // the commit observes each once. Kept as one `&` of syntax, the
+        // commit would observe the whole as one cell.
+        if crate::universe::holds_an_effect_recipe(&a) || crate::universe::holds_an_effect_recipe(&b) {
+            let build = |v: &Value| -> Option<Value> {
+                match v {
+                    Value::Combo(_) => Some(v.clone()),
+                    // A record literal's fields stay lazy when it is built; a
+                    // list's elements do not, so a list that does an effect
+                    // is not built here.
+                    Value::Thunk { expr, closure, context: None, effect }
+                        if closure.is_empty()
+                            && (matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. })
+                                || (matches!(expr.kind, nlang_parser::ast::ExprKind::List(..)) && effect.is_pure())) =>
+                    {
+                        let mut c = self.eval_context();
+                        Some(self.eval(expr, &mut c))
+                    }
+                    _ => None,
+                }
+            };
+            if let (Some(x @ Value::Combo(_)), Some(y @ Value::Combo(_))) = (build(&a), build(&b)) {
+                return self.unify_internal(x, y, ctx);
+            }
+            // An effect recipe not built into a record here (a list or a
+            // value written at the root, read in its own frame) is not tried:
+            // both sides stay, each in its frame, for the observation to
+            // force once (Q-092; Q-126 clause 1).
+            if [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure())) {
+                return crate::value::pending_meet(a, b);
+            }
+        }
         let own = [
             !reads[0] && self.keeps_its_syntax(&a),
             !reads[1] && self.keeps_its_syntax(&b),
@@ -697,6 +731,15 @@ impl Ouroboros {
             }
         }
 
+        // Q-147: the universe's own merge is bookkeeping and does no effect
+        // (Q-126 clause 1, D113): an effect recipe not yet observed meets the
+        // other side as a pending meet, both kept (Q-092), for the commit to
+        // observe once.
+        if crate::UNMETERED_MERGE.with(|c| c.get())
+            && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure()))
+        {
+            return crate::value::pending_meet(a, b);
+        }
         let a = self.force_collapsed(a, ctx);
         let b = self.force_collapsed(b, ctx);
         let id_a = a.content_hash();
