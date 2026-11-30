@@ -5848,10 +5848,26 @@ impl Ouroboros {
                         let closed = c.closed;
                         // D109: a deferred branch body is kept as code.
                         let is_rule = crate::dispatch::is_rule_cocoon(&c);
+                        // Q-146: a met node.
+                        let met_node = !node.merged_from.is_empty();
                         for (k, v) in std::mem::take(&mut c.data) {
                             let p = parent_c.and_then(|pc| pc.data.get(&k));
                             PROJ_PATH.with(|p| p.borrow_mut().push(k.clone()));
-                            let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            let mut projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            // Q-146: in a met node a field that reads its own
+                            // record's names and reads an effect's answer there
+                            // stores that answer, as written into the record at
+                            // once it does (D131; Q-092: one root either way).
+                            if met_node
+                                && matches!(&projected, Value::Thunk { expr, effect, .. }
+                                    if effect.is_pure() && !matches!(expr.kind, ExprKind::Morphism { .. }))
+                                && crate::unify::reads_its_node(&projected, &node)
+                            {
+                                let read = self.force_each_cell(projected.clone(), ctx);
+                                if !read.effect().is_pure() && !matches!(read, Value::Bottom(_) | Value::Top) {
+                                    projected = read;
+                                }
+                            }
                             PROJ_PATH.with(|p| p.borrow_mut().pop());
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());

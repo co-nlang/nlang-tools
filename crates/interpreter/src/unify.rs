@@ -286,8 +286,10 @@ impl Ouroboros {
     /// Two values read the same, field by field, without forcing: each lazy
     /// field has the same source and the same frames it is read in.
     fn same_reading(a: &Value, b: &Value) -> bool {
+        // Q-146: a frame is its source; the `%effect` marks its readings
+        // carry (a reader of a committed effect answer) are not.
         fn frames(c: &[std::sync::Arc<ComboVal>]) -> Vec<String> {
-            c.iter().map(|f| Value::Combo((**f).clone()).to_nlang(0)).collect()
+            c.iter().map(|f| Value::Combo((**f).clone()).to_nlang_unmarked()).collect()
         }
         fn axis(x: &IndexMap<String, Value>, y: &IndexMap<String, Value>) -> bool {
             x.len() == y.len()
@@ -443,6 +445,8 @@ impl Ouroboros {
         }
         let mut kept: Vec<nlang_parser::ast::Expr> = Vec::new();
         let mut answers: Vec<Value> = Vec::new();
+        // Q-146: the sides kept as syntax, as they were written.
+        let mut reading: Vec<Value> = Vec::new();
         for ((v, read), own) in [(&a, reads[0]), (&b, reads[1])].into_iter().zip(own) {
             // D118: a recipe an earlier meet of this coordinate kept is its
             // conjuncts, judged one by one like the other write's — whether
@@ -454,6 +458,7 @@ impl Ouroboros {
                 answers.push(v.clone());
                 continue;
             }
+            reading.push(v.clone());
             // R-4: a recipe kept because its answer does not print back is
             // its own syntax here too, split into conjuncts as a reading is.
             let e = match v {
@@ -488,6 +493,11 @@ impl Ouroboros {
                 }
             }
         }
+        // Q-146: a record that does not print back only because it holds
+        // answers effects gave (a committed `a: g "x"`) is held as it is and
+        // met below as a record; one that holds a function a call made is
+        // refused (SPEC_10 §2.3.1, Q-092).
+        let mut held: Option<Value> = None;
         if let Some(first) = answers.first().cloned() {
             let met = answers
                 .into_iter()
@@ -497,16 +507,44 @@ impl Ouroboros {
                 return met;
             }
             if !met.is_top() {
-                let Some(e) = self.answer_syntax(&met) else {
-                    return cannot_keep(&met);
-                };
-                kept.push(e);
+                match self.answer_syntax(&met) {
+                    Some(e) => kept.push(e),
+                    None if matches!(met, Value::Combo(_)) && !self.made_in_a_call(&met) => held = Some(met),
+                    None => return cannot_keep(&met),
+                }
             }
         }
         let mut keyed: Vec<(String, nlang_parser::ast::Expr)> =
             kept.into_iter().map(|e| (e.to_nlang(0), e)).collect();
         keyed.sort_by(|x, y| x.0.cmp(&y.0));
         keyed.dedup_by(|x, y| x.0 == y.0);
+        // Q-146: the held record meets each side that reads as a record, as
+        // that side was written: its fields stay as written and read in the
+        // met node (D118), as the same fields written into the record at
+        // once do. A side that is not a record has no fields to meet: refused.
+        if let Some(h) = held {
+            let mut sides = Vec::with_capacity(reading.len());
+            for v in reading {
+                let built = match v {
+                    Value::Combo(_) => v,
+                    // A list or record literal still held as written, with no
+                    // frame: built, its fields stay as written.
+                    Value::Thunk { ref expr, ref closure, context: None, .. }
+                        if closure.is_empty()
+                            && matches!(expr.kind, nlang_parser::ast::ExprKind::List(..) | nlang_parser::ast::ExprKind::Combo { .. }) =>
+                    {
+                        let mut c = self.eval_context();
+                        self.eval(expr, &mut c)
+                    }
+                    _ => return cannot_keep(&h),
+                };
+                if !matches!(built, Value::Combo(_)) {
+                    return cannot_keep(&h);
+                }
+                sides.push(built);
+            }
+            return sides.into_iter().fold(h, |acc, v| self.unify_internal(acc, v, ctx));
+        }
         let mut it = keyed.into_iter().map(|(_, e)| e);
         let Some(first) = it.next() else {
             return Value::Top;
