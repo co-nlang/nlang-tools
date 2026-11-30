@@ -29,6 +29,13 @@
 // r4 — I-332: a later write that brings an effect and reads the universe is
 //      taken; its reading is the one of the two writes in one file.
 // g1 — roots: written later, in one file, and at once where Q-092 says so.
+// r5 — R-1: the same, however the effect field is written. The first
+//      delivery (= the reference dba3877) kept a field written with a
+//      closure (`g "x"`) and did, at evolve, one written as a builtin
+//      called in place, a lambda applied in place, a method of its own
+//      record, or a builtin in a list or record: a walk deciding whether a
+//      side reads the universe, and the meet of a recipe whose label does
+//      not say it does an effect, forced it outside bookkeeping.
 
 use std::fs;
 use std::process::{Command, Stdio};
@@ -89,6 +96,22 @@ const TAKEN: &[Case] = &[
     ("written at once (as v0.146.0)", &["z: 5\nq: { b: 1, c: g \"y\", m: b }"], "_.q.m", "e0:0/c0:1", "1"),
 ];
 
+// r5: (label, steps, the reading, steps as in Case, the coordinate the evolve or commit names ("" none), what the reading reads)
+const AP: &str = "~%Io./append_file (\"a.log\", \"x\")";
+const WRITTEN: &[(&str, &str, &str, &str, &str, &str)] = &[
+    ("a builtin called in place, met by a field that reads nothing", "q: { a: AP }\nq: { m: 5 }", "_.q.a", "e0:0/c0:1", "", "#true ;; %effect: #io"),
+    ("a builtin called in place, met by its answer (v0.146.0 1, the first delivery 2)", "q: { a: AP }\nq: { a: #true }", "_.q.a", "e0:0/c0:1", "", "#true ;; %effect: #io"),
+    ("a lambda applied in place, met by a field that reads nothing", "q: { a: (s -> ~%Io./append_file (\"a.log\", s)) \"x\" }\nq: { m: 5 }", "_.q.a", "e0:0/c0:1", "", "#true ;; %effect: #io"),
+    ("a method of its own record, met by a field that reads nothing", "q: { a: (f \"x\"), f: (s -> ~%Io./append_file (\"a.log\", s)) }\nq: { m: 5 }", "_.q.a", "e0:0/c0:1", "", "#true ;; %effect: #io"),
+    ("a builtin in a list, met by a field that reads nothing", "q: { a: [AP] }\nq: { m: 5 }", "_.q.a", "e0:0/c0:1", "", "[#true ;; %effect: #io]"),
+    ("a builtin in a record, met by a field that reads nothing", "q: { a: { v: AP } }\nq: { m: 5 }", "_.q.a.v", "e0:0/c0:1", "", "#true ;; %effect: #io"),
+    ("D135: a builtin called in place clashes", "q: { a: AP }\nq: { a: 5 }", "_.q.a", "e0:0/c0:1", "q.a", "_|_ ;; %cause: #conflict"),
+    ("D135: a lambda applied in place clashes", "q: { a: (s -> ~%Io./append_file (\"a.log\", s)) \"x\" }\nq: { a: 5 }", "_.q.a", "e0:0/c0:1", "q.a", "_|_ ;; %cause: #conflict"),
+    ("D135: a method of its own record clashes", "q: { a: (f \"x\"), f: (s -> ~%Io./append_file (\"a.log\", s)) }\nq: { a: 5 }", "_.q.a", "e0:0/c0:1", "q.a", "_|_ ;; %cause: #conflict"),
+    ("D135: an environment read clashes (Q147_X=foo)", "q: { a: ~%Env.get \"Q147_X\" }\nq: { a: \"bar\" }", "_.q.a", "e0:0/c0:0", "q.a", "_|_ ;; %cause: #conflict"),
+    ("a clash read without the effect is refused at evolve, no effect done", "q: { a: (g \"x\") = #true }\nq: { a: 5 }", "_.q.a", "e1:0/c1:0", "q.a", "_"),
+];
+
 // g1: (label, steps, the reading); SAME_ROOT names pairs.
 const SHAPES: &[(&str, &[&str], &str)] = &[
     ("I-328 one file", &["q: { a: g \"x\", b: 1 }\nq: { m: 5 }"], "_.q"),
@@ -147,6 +170,7 @@ impl Ws {
             .env("OO_IDENTITY", self.root.join("identity"))
             .env("OO_NODE_HOME", self.root.join("node-home"))
             .env_remove("OO_Q117_SHADOW")
+            .env("Q147_X", "foo")
             .stdin(Stdio::null())
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err));
@@ -346,4 +370,24 @@ fn g1_the_same_writes_one_root() {
         check(&mut bad, &format!("the root and reading of \"{a}\" are those of \"{b}\""), format!("{} | {}", root(a), read(a)), &format!("{} | {}", root(b), read(b)));
     }
     report(bad, got.len() + SAME_ROOT.len());
+}
+
+// ── r5 ── R-1: however the effect field is written ──
+
+#[test]
+fn r5_an_effect_however_written_is_met_once() {
+    let mut bad = Vec::new();
+    for (i, (label, src, q, want_steps, at, want)) in WRITTEN.iter().enumerate() {
+        let w = Ws::new(&format!("r5-{i}"));
+        let src = src.replace("AP", AP);
+        let (st, said) = w.steps(&[src.as_str()]);
+        let names = if at.is_empty() { format!("conflict: {}", said.contains("#conflict")) } else { format!("names {at}: {}", said.contains(&format!("#conflict at {at}"))) };
+        let want_names = if at.is_empty() { "conflict: false".to_string() } else { format!("names {at}: true") };
+        let got = format!("{st} | {names} | {}", w.read(q));
+        if print() {
+            println!("R5\t{label}\t{got}");
+        }
+        check(&mut bad, &format!("{label}: the step | the conflict named | {q}"), got, &format!("{want_steps} | {want_names} | {want}"));
+    }
+    report(bad, WRITTEN.len());
 }
