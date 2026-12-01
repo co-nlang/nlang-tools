@@ -196,16 +196,100 @@
 
 ### 8.1 射程逐項對照
 
+引擎是 `q148-ref` `0be0b7a` 的四個檔，整檔抄入，沒有重打。探針沒有改。
+
+*   **M1。** 十五形兩筆寫法相同的寫入，演化 0、提交 2。九形一筆寫入怎麼讀都是提交 1。三形對照：頂層 `k` 演化 2、提交 2；清單裡兩個演化 2、提交 2；欄位裡的 `&` 演化 0、提交 2。`random` 同檔兩次、以及先寫一次再寫一次，都是演化收下、提交回報 `q.a`、讀到 `_|_ ;; %cause: #conflict`。
+*   **M2。** 兩次演化提交 2；三次演化提交 3；一個檔兩筆再演化一筆，提交 3；提交後再演化兩次是 `e0:0/c0:1 e0:1 e0:1/c0:3`；兩次演化再演化讀者，提交 2。對照：兩次提交 `e0:0/c0:1 e0:1/c0:2`；一筆演化後再演化讀者，提交 1。
+*   **M3。** 之後寫的內建、`~%Env.get`、經 lambda 的環境、`random`，演化都收下、不做效應，提交回報 `q.a`，存 `_|_`。閉包對照是提交 1 並回報。拒絕組：值撞上存著的環境答案、值撞上存著的效應答案、不做效應也讀得出的相撞，都在演化時拒，並點名 `q.a`。
+*   **M4。** `oo eval` 裡兩筆寫法相同的記錄，閉包、箭頭就地施用、自己記錄的方法、內建就地呼叫，都是 2 次。一筆記錄展開同一個字面量兩次，2 次。對照：別名 1 次；欄位裡的 `&` 2 次。
+*   **M5。** 兩筆與一筆同根。一次、同檔兩次、一句 `&`、兩次演化、箭頭就地施用的一次與兩次，根都是 `5d3ce1414c868ee5`，讀 `#true ;; %effect: #io`。呼叫造的一次與兩次 `135f7d475a9d8e2f`。清單裡的一次與兩次 `7d56dc9fe810764e`。加讀者 `0eca3c3147ef594d`。讀宇宙的讀者 `2fbe2a85e409a5cd`。
+*   **宇宙與一般求值裡的交會。** `unify_internal` 強制前、強制後兩處：位址相同仍帶著「寫在兩處、會做效應」的施用時，不回傳一邊。會做效應先看 `holds_an_effect_recipe`；標記沒說時，在簿記下強制那一邊（含它的欄位），`EFFECTS_SKIPPED` 增加就是。同一個框裡的兩個配方做成 `e1 & e2`（`two_applications`）；否則是待決交會。
+*   **D118。** `same_field_of_`：會做效應的配對（標記，或呼叫端已經記錄到）要同一個位置才是同一筆。折疊成員時這一條不要求位置。純的配對仍只看文字與框，讀回來的位置可以不同。
+*   **成員。** 演化把新寫入落在工作集上時設 `LANDING`，`holds_field_` 兩個方向都不把新寫入吸進已有的成員。折疊時設 `FOLDING`：`two_writes` 回假，同一個施用出現在兩份成員裡是後寫的成員帶過來的。`holds_field_` 認得 `e1 & e2` 的各部分。
+*   **判斷收不收、判位置。** `meet_clash` 設 `JUDGING_WRITE`，交會走宇宙合併那條（效應配方留成待決交會）。`settle_pending` 在簿記下做；跳過了效應就保持待決、不當場判相撞。`save_staged` 裡比位置的兩次 `unify` 在簿記下做。
+*   **§6 的展開缺口。** 沒有做。參考未達，這份抄的就是參考。`oo eval` 裡展開同一個字面量兩次是 2（r4）。
+
 ### 8.2 順手改動（逐項指名）
+
+只動四個檔，相對開工單 `c7bfdee`（引擎與 `d369d48` 相同）是 +167／−14：
+
+| 檔 | blob |
+| :-- | :-- |
+| `unify.rs` | `82a85cd2803f1ab00563ca9da23c31bfc0c778a6` |
+| `universe.rs` | `020b82bffc73c720c1372bca985a8111c80e14d9` |
+| `lib.rs` | `3daba506aee87798f660574753b06dc104c61420` |
+| `injections.rs` | `da6de7a773fca4e9afec8f6c5192763b71494b9a` |
+
+與 `0be0b7a` 逐位元組相同。沒有 `rustfmt`。探針 blob 仍是 `361c9916308c6f736fe562cd7d35b7a2418cc54b`。oo 仍是 0.147.0，interpreter 與 parser 仍是 0.2.2。
+
+抄的是整檔，所以工單裡寫明可有可無的那段也在：`meet_clash_` 的 settle 若跳過了效應就提前返回、不判相撞（mL）。座標這一層沒有另做成兩筆（mO）；參考不分，這裡也不分。§6 那個展開字面量寫進宇宙的缺口沒有補。
+
+這次編譯，Linux 上 `nlang-interpreter` 18 條警告（`cargo fix` 13），`oo` 1 條。其中 `holds_field` 未使用，是因為呼叫點走 `holds_field_`。警告沒有改。
 
 ### 8.3 工單哪裡是錯的
 
+工單寫全樹 346 個目標。這次三輪的 `test result:` 是 341、`Running` 338、通過 3082、失敗 0。通過數與工單相同。338 是上一張全樹的 337 加上本探針這一個目標。驗收方留下的 `acc/q148/gate_tree.log` 也是 `Running` 338、`test result` 341、通過 3082。`gate.out` 印的 346 與那份日誌對不上。
+
+其餘沒有。基線的紅格就是工單表上 v0.147.0 的那些數。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1。** v0.147.0 把兩筆合成一筆，走四層，四層都改了。
+
+1. `unify_internal` 強制前（約 735 行）、強制後（約 843 行）兩處「位址相同就回傳一邊」。位址相同而且 `two_writes` 為真時不回傳。兩個 thunk 在同一個框裡做成 `e1 & e2`，否則待決交會。
+2. `same_field_of`。會做效應的配對要同一個 `span` 才算同一筆欄位。
+3. 工作集的成員。落地時不吸收（`LANDING`）；折疊時同一個施用不算第二筆（`FOLDING`）；`holds_field_` 認得 `e1 & e2` 的部分。
+4. 之後寫的那一筆。`meet_clash` 的交會、它的 settle、`save_staged` 判位置，都改成簿記。
+
+**Q2。** 「兩筆寫法相同」是兩處都寫下、而且會做效應：兩個 thunk 的 `span` 都已知且不相同，或這一側的標記已經是效應配方。`two_writes` 在組合裡逐欄往下找這樣的一對。「一筆讀兩次」位址相同，但沒有這樣的一對，早退仍回傳一邊。讀回來的位置不可靠：純的 D118 配對不看 `span`，只看印出來的文字與框（框可以是正在交會的節點，或內容相同）。會做效應的配對才要求同一個寫下的位置。折疊成員時，同一施用在兩份成員裡出現，是後寫的成員把先寫的帶過來，`two_writes` 直接回假。
+
+**Q3。** 標記是 pure 時，`two_writes` 把那一側在簿記下 `force_collapsed`，再 `force_each_cell`。`EFFECTS_SKIPPED` 增加，就是會做效應。簿記裡 `NO_EFFECTS` 大於 0，內建不跑，答 `_`。這個判斷本身不做效應。箭頭就地施用、自己記錄的方法、`oo eval` 裡的欄位都走這裡。
+
+**Q4。** 一個檔裡的兩筆在落地前就在新寫入裡，落地時工作集不把這兩筆吸掉，所以工作集裡是兩筆。下一次演化再落一筆，新的那筆不被已有成員吸掉。折疊時，舊成員裡的施用若出現在新成員裡，算後寫的成員帶過來的，不算多出來的一筆。三次演化之後，折疊出來的那一份裡有三個施用，提交觀測三次。
+
+**Q5。** `meet_clash` 設 `JUDGING_WRITE`。之後寫的內建配方是 thunk，交會因此走宇宙合併：配方留成待決交會，演化不做效應。settle 在簿記下做；跳過了效應就保持這份待決，演化收下。提交在簿記之外觀測那一欄一次，原有的路徑回報座標（這次是 `q.a`），存 `_|_`。不做效應也讀得出的相撞，交會本身就是 ⊥，演化拒。
+
+**Q6。** `cand147.py` 兩邊都是 517 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。沒有一格比 v0.147.0 慢逾 25％ 或大逾 25％（地板 1.0 秒、100 MB）。讀數與 v0.147.0 不同的格子：
+
+*   `I-333` 兩格，提交位元組 1 → 2，根不變：`e1414c868ee5`、`50b8f6be6e0d`。
+*   三格 `random` 的根：`fa28da0c7aab` → `6237ebb6d1b5`，`1562afbba757` → `455f6dac7cac`，`baddcc537d0e` → `98358edfd33f`。讀數相同。
+*   `I-320` 那一格自我讀，兩邊都是 rc 134；配置失敗的片段 `728 bytes` → `1520 bytes`。
 
 ### 8.5 探針
 
+沒有改。blob `361c9916308c6f736fe562cd7d35b7a2418cc54b`。沒有 `rustfmt`，沒有 `#[ignore]`。
+
+基線（開工單上的 v0.147.0 引擎，`2026-12-01T21:51:57`–`21:52:12`，測試 9.91 秒）rc 101：r1 錯 15／27，r1 random 錯 2／2，r2 錯 8／10，r3 錯 4／5，r3 拒絕組綠，r4 錯 5／7，g1 綠。
+
+抄入之後 7／7，rc 0，測試 10.14 秒（`21:52:12`–`21:52:39`）。`Q148_PRINT=1` 再跑一次 rc 0。
+
 ### 8.6 數字
 
+快照 `/home/gali/tmp/q148/oo`：inode 36709974，nlink 1，12331112 位元組，sha256 `7eaa776231e9c7c7268b1b66c3112e088f18a12505eb5df4be3bdbbf4c046b6b`。印出 `oo v0.147.0-1491-gc7bfdee`。建置腳本沿用了抄檔之前那次乾淨樹的 `git describe`，沒有為了這一行重編。v0.147.0 極 inode 36440291，nlink 2，12333952 位元組，sha256 `5f6c0016103d1233ff6367c90e48c08bf64744ae9f619cfbfebacaa7b545ca7d`，每輪之後仍是這顆。每輪開始與結束，快照與 `target/release/oo` `cmp` 相同。
+
+相關探針，`21:52:49`–`21:53:30`，rc 0：Q-145 3／3，5.87 秒；Q-146 4／4，12.01 秒；Q-147 6／6，8.97 秒；`a_name_that_was_two_values` 14／14，12.18 秒，r11 在內。
+
+身分紅線與 v0.147.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`。
+
+Conformance，空目錄 `/home/gali/tmp/q148/conf.d/plain`：前 0、rc 0、後 0，213／213。Windows `cargo check` `21:54:49`–`21:54:52`，rc 0，`^error` 0。`nlang-interpreter` 19 條警告（`cargo fix` 14），`oo` 1 條。
+
+盤點：這次 `21:55:01`–`22:10:03`，v0.147.0 `22:10:03`–`22:24:38`。見 Q6。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`，位址空間 16 GB。
+
+*   第一輪 `22:24:38`–`22:41:07`，rc 0。326680 位元組，raw `8df2f392670f4edac4d1b2504158c8358bd35559615e9c1340a9d9029308329d`，norm `9062ce515a2aa084486c2f9c3003d79a2430eb71ea3e138f027a55eda7fec6eb`，4105 行。results 341，passed 3082，failed 0，test_ok 3082，Running_lstrip 338，running 341，error_prefix 0，BrokenPipe 0，panicked 0。
+*   第二輪 `22:41:07`–`22:56:54`，rc 101。327240 位元組，raw `b1e0bbc5e3327521759c136fa2f9ac3ea0b1eea1deb4aa556bf935c00a313ffd`，norm `76aa8ed8afef8e7554d700770a365f050b61abe5087feebea09bf8ff97fa3a80`。passed 3081，failed 1，panicked 1，error_prefix 2。失敗的是 `a_name_that_was_two_values` 的 `r8_a_table_is_a_function_too`：`mk` 呼叫兩次，要 `[#true , #true , #false ]`，得到 `[#true , #true , #true ]`。`math.random` 取 8 個位元組組成的整數，對 1000 取餘。兩次獨立抽取約有千分之一相同。同一支在相關探針、第一輪、第三輪都是 ok。`math.rs` 不在這次的差異裡。
+*   第三輪 `22:56:54`–`23:12:41`，rc 0。326525 位元組，raw `c616ef1b8cd6cb8b7162061f47f58406aa3b011d1d042addc624abcba38ed2c1`，norm `830ae9c473cfabbf198cbac47bb6e63c07e4f0604ea23a727e799db248fde0b2`。與第一輪一樣 341／3082／0。
+*   第二輪重跑 `2026-12-02T00:00:24`–`00:16:11`，rc 0。326533 位元組，raw `27a8c0a9cdddea5cd6543b4dcbd7e30e648e7aed1b9b2e533920aa929a9ddc54`，norm `0c03e4d6d9a5431f0bc9485c4e5bf7623f138048565342f61bd694d9f6249dc2`，4105 行。results 341，passed 3082，failed 0，test_ok 3082，Running_lstrip 338，panicked 0。`r8_a_table_is_a_function_too` 是 ok。前後 `cmp` 相同，快照與極的 inode 沒有變。
+
+計入的三輪綠是第一輪、第三輪、這次重跑。三輪 norm 雜湊不同，差在計時文字。第二輪那一次 3081 照上面寫明，不計入。
+
+Shadow 全樹 rc 101，`23:12:41`–`23:55:39`。計數 143751 次，內容都是 `hit`。`Q-117 shadow` 0 行。333299 位元組，raw `3d6ef7af11e3f361bb4e5c9b832b6097b2621ec7b1ccbf9a4c4d83b8fb58cf31`，norm `8155c3fa8ef7ecef3857147b46aa22de00bff2f71e1fd1c319afb11734bc754e`，4111 行。results 341，passed 3076，failed 6，Running_lstrip 338，error_prefix 7，panicked 6。3076 是 3082 減六個計時格：Q-117 `r1_coordinates_are_written_in_their_number`（該檔 331.62 秒），Q-120 `r4_a_member_head_already_holds_is_named_however_many_fields`（180.09 秒），Q-130 `r1_a_horizon_lands_at_the_cost_of_its_write`（176.12 秒），Q-129 `r3_a_label_that_goes_on_costs_its_readers`（204.22 秒），Q-128 `r1_a_name_written_after_its_readers`（405.16 秒），Q-127 `r4_the_order_does_not_change_the_cost`（388.53 秒）。
+
+Shadow conformance，空目錄 `/home/gali/tmp/q148/conf.d/shadow`：前 0、rc 0、`23:55:39`–`23:56:05`、後 0，213／213。計數 2564 次，都是 `hit`。panic 0，`Q-117 shadow` 0 行。
+
 ### 8.7 你認為需要改規格之處
+
+無。規格條文不動。重跑 `oo evolve` 會再做一次效應，是工單已經寫明的 D51，收尾時由驗收方寫進 CHANGELOG。
 
 ## 9. 驗收（驗收方填）

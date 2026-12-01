@@ -138,6 +138,13 @@ thread_local! {
     /// bookkeeping (is it ⊥, did it read the universe, did a call make it).
     /// An effect is not done there: the builtin answers `_`.
     pub(crate) static NO_EFFECTS: std::cell::Cell<u32> = std::cell::Cell::new(0);
+    /// Q-148: the working set's members are being folded.
+    pub(crate) static FOLDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Q-148: the universe is judging whether to take a write (meet_clash).
+    pub(crate) static JUDGING_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Q-148: evolve is landing a write on the working set (the right side
+    /// of the meet is the new write; the working set does not hold it).
+    pub(crate) static LANDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-126 / D129: set by `oo evolve` — the working set stays lazy.
     pub(crate) static DEFER_LAZY: std::cell::Cell<bool> = std::cell::Cell::new(false);
     /// Q-126 / D129: above 0 while a definition is tried without effects to
