@@ -262,7 +262,7 @@ fn is_system_axis_lhs_forbidden(key: &FieldKey) -> bool {
 
 /// Q-143: a value that is, or holds at any depth, a lazy field that does an
 /// effect when forced.
-fn holds_an_effect_recipe(v: &Value) -> bool {
+pub(crate) fn holds_an_effect_recipe(v: &Value) -> bool {
     match v {
         Value::Thunk { effect, .. } => !effect.is_pure(),
         Value::Combo(c) => [&c.data, &c.rules, &c.types, &c.meta, &c.system, &c.local].iter().any(|a| a.values().any(holds_an_effect_recipe)),
@@ -1944,7 +1944,8 @@ impl Universe {
             let read_here = |v: &Value, ctx: &mut EvalContext| -> (Value, bool) {
                 let outer = crate::READ_WORLD.with(|c| c.replace(false));
                 // Q-120 / D113: the verdict is bookkeeping; each cell its own budget.
-                let got = engine.force_each_cell(v.clone(), ctx);
+                // Q-147: and no effect is done in it (Q-126 clause 1).
+                let got = crate::bookkeeping(|| engine.force_each_cell(v.clone(), ctx));
                 let read = crate::READ_WORLD.with(|c| c.get());
                 crate::READ_WORLD.with(|c| c.set(outer));
                 (got, read)
