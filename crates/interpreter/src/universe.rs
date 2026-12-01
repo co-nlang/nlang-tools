@@ -1901,11 +1901,13 @@ impl Universe {
                     engine.invalidate_coords(&evolved_coords);
                 }
                 // Merge open partials only (no root Config in the meet).
+                let landing = crate::LANDING.with(|c| c.replace(true));
                 let res = engine.unify_unmetered(
                     Value::Combo((*self.staged).clone()),
                     Value::Combo(incoming_combo.clone()),
                     &mut engine.eval_context(),
                 );
+                crate::LANDING.with(|c| c.set(landing));
                 return match res {
                     Value::Combo(m) => {
                         if let Some(d) = crate::unify::conflict_made(
@@ -2403,10 +2405,12 @@ impl Universe {
             return Ok(());
         }
         self.fast_state = None;
+        let landing = crate::LANDING.with(|c| c.replace(true));
         let res = engine.unify_universe(
             Value::Combo((*self.staged).clone()),
             Value::Combo(incoming.clone()),
         );
+        crate::LANDING.with(|c| c.set(landing));
         match res {
             Value::Combo(m) => {
                 if let Some(d) = crate::unify::conflict_made(
@@ -3306,11 +3310,10 @@ impl Universe {
             return Ok(false);
         }
         let root = Self::root_now(engine, base_dir)?;
-        let before_at = engine
-            .unify(Value::Combo(root.clone()), Value::Combo(before.clone()))
+        // Q-148: judging the position is bookkeeping; it does no effect.
+        let before_at = crate::bookkeeping(|| engine.unify(Value::Combo(root.clone()), Value::Combo(before.clone())))
             .content_hash();
-        let after_at = engine
-            .unify(Value::Combo(root), Value::Combo(after.clone()))
+        let after_at = crate::bookkeeping(|| engine.unify(Value::Combo(root), Value::Combo(after.clone())))
             .content_hash();
         Ok(before_at == after_at)
     }

@@ -156,6 +156,34 @@ pub(crate) fn holds_call_names(v: &Value) -> bool {
     }
 }
 
+/// Q-148: two applications written alike that do an effect (Q-126 clause
+/// 3). In the same frames they are the expression `e1 & e2` there, each
+/// side where it was written: it prints back, and observing it does each.
+/// Otherwise a meet waiting for both.
+fn two_applications(a: Value, b: Value) -> Value {
+    if let (
+        Value::Thunk { expr: e1, closure: c1, context: None, effect: f1 },
+        Value::Thunk { expr: e2, closure: c2, context: None, effect: f2 },
+    ) = (&a, &b)
+    {
+        let same_frames = c1.len() == c2.len()
+            && c1.iter().zip(c2.iter()).all(|(f, g)| std::sync::Arc::ptr_eq(f, g) || f.content_hash() == g.content_hash());
+        let two_places = !e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span;
+        if two_places && same_frames && !c1.iter().any(|f| crate::value::is_meet_frame(f)) {
+            return Value::Thunk {
+                expr: Box::new(nlang_parser::ast::Expr {
+                    kind: nlang_parser::ast::ExprKind::Meet(e1.clone(), e2.clone()),
+                    span: nlang_parser::ast::Span::unknown(),
+                }),
+                closure: c1.clone(),
+                context: None,
+                effect: f1.union(*f2),
+            };
+        }
+    }
+    crate::value::pending_meet(a, b)
+}
+
 /// Q-092: a write that reads the universe met a value whose syntax this
 /// engine cannot write back. Refused rather than kept without one side.
 fn cannot_keep(v: &Value) -> Value {
@@ -365,6 +393,49 @@ impl Ouroboros {
     /// the conjuncts that read the universe (or are open) sorted and
     /// deduplicated by their printed form, and every other conjunct met
     /// now into one answer.
+    /// Q-148 (record, not predict): two values with one address are two
+    /// writes when they hold an application written at two places that does
+    /// an effect — its label says so, or forcing one as bookkeeping skips an
+    /// effect (Q-126 clause 1: nothing is done).
+    fn two_writes(&self, a: &Value, b: &Value, ctx: &mut EvalContext) -> bool {
+        // Q-148: in a fold of members one application seen twice is the
+        // write a later member carries.
+        if crate::FOLDING.with(|f| f.get()) {
+            return false;
+        }
+        fn pairs<'v>(a: &'v Value, b: &'v Value, out: &mut Vec<&'v Value>) {
+            match (a, b) {
+                (Value::Thunk { expr: e1, context: None, .. }, Value::Thunk { expr: e2, context: None, .. }) => {
+                    if !e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span {
+                        out.push(a);
+                    }
+                }
+                (Value::Combo(x), Value::Combo(y)) => {
+                    for (k, v) in x.data.iter() {
+                        if let Some(w) = y.data.get(k) {
+                            pairs(v, w, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if crate::universe::holds_an_effect_recipe(a) {
+            return true;
+        }
+        let mut two = Vec::new();
+        pairs(a, b, &mut two);
+        two.into_iter().any(|v| {
+            let before = crate::EFFECTS_SKIPPED.with(|c| c.get());
+            let mut c = ctx.clone();
+            let _ = crate::bookkeeping(|| {
+                let got = self.force_collapsed(v.clone(), &mut c);
+                self.force_each_cell(got, &mut c)
+            });
+            crate::EFFECTS_SKIPPED.with(|c| c.get()) != before
+        })
+    }
+
     fn meet_coordinate(&self, a: Value, b: Value, ctx: &mut EvalContext) -> Value {
         // Below a coordinate the universe's meet is a meet of that node.
         let outer = IN_COORDINATE.with(|c| c.replace(true));
@@ -656,10 +727,18 @@ impl Ouroboros {
         // preserve thunk, force only when value-judgment needed.
         let id_a = a.content_hash();
         let id_b = b.content_hash();
-        if id_a == id_b && !caid_is_incomplete(&a) && !caid_is_incomplete(&b) {
+        // Q-148: one address is one value, but a recipe that does an effect
+        // is an application: two written alike are two (Q-126 clause 3,
+        // D109). A recipe keeps both sides (the observation does each); what
+        // holds one meets field by field down to it.
+        let two_writes = id_a == id_b && self.two_writes(&a, &b, ctx);
+        if id_a == id_b && !caid_is_incomplete(&a) && !caid_is_incomplete(&b) && !two_writes {
             // Top and TopCaused share a CAID (lattice identity) — prefer
             // caused provenance so static-cycle fields survive combo merge.
             return Self::prefer_caused_top(a, b);
+        }
+        if id_a == id_b && two_writes && matches!(a, Value::Thunk { .. }) && crate::DEFER_RECIPES.with(|c| c.get()) == 0 {
+            return two_applications(a, b);
         }
 
         // Q-092: the universe's own meet. Two roots meet field by field;
@@ -741,7 +820,8 @@ impl Ouroboros {
         // A recipe whose label does not say it does an effect (a lambda
         // applied in place, a method of its own record) is forced here as
         // bookkeeping; one that left an effect undone is an effect recipe.
-        let merging = crate::UNMETERED_MERGE.with(|c| c.get());
+        // Q-148: so is the meet that judges a write (meet_clash, D113).
+        let merging = crate::UNMETERED_MERGE.with(|c| c.get()) || crate::JUDGING_WRITE.with(|c| c.get());
         if merging
             && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure()))
         {
@@ -759,8 +839,12 @@ impl Ouroboros {
         };
         let id_a = a.content_hash();
         let id_b = b.content_hash();
-        if id_a == id_b && !caid_is_incomplete(&a) && !caid_is_incomplete(&b) {
+        let two_writes = id_a == id_b && self.two_writes(&a, &b, ctx);
+        if id_a == id_b && !caid_is_incomplete(&a) && !caid_is_incomplete(&b) && !two_writes {
             return Self::prefer_caused_top(a, b);
+        }
+        if two_writes && matches!(a, Value::Thunk { .. }) {
+            return two_applications(a, b);
         }
 
         // Type-marker × Range (E1) — acceptance repair: this early arm owns
@@ -1235,18 +1319,20 @@ impl Ouroboros {
                 // root) meet at once: the root is the met node (D110).
                 // D118: the same field written once, read in two versions of
                 // the node being met, is one field; the met node reads it.
-                if crate::UNMETERED_MERGE.with(|c| c.get()) && same_field_of(&va, &vb) {
+                if crate::UNMETERED_MERGE.with(|c| c.get())
+                    && same_field_of_(&va, &vb, va.content_hash() == vb.content_hash() && engine.two_writes(&va, &vb, ctx))
+                {
                     out.insert(key.clone(), va);
                     continue;
                 }
                 // A meet already holding the same field absorbs it (a member
                 // written over an earlier one carries that one in it).
                 if crate::UNMETERED_MERGE.with(|c| c.get()) {
-                    if holds_field(&vb, &va) {
+                    if holds_field_(&vb, &va, !crate::LANDING.with(|c| c.get())) {
                         out.insert(key.clone(), vb);
                         continue;
                     }
-                    if holds_field(&va, &vb) {
+                    if holds_field_(&va, &vb, !crate::LANDING.with(|c| c.get())) {
                         out.insert(key.clone(), va);
                         continue;
                     }
@@ -1700,6 +1786,15 @@ impl Ouroboros {
         // the last field of a committed record of four thousand fields ran
         // out, read a horizon instead of the clash, and was taken.
         let free = crate::FREE_MEET.with(|c| c.replace(true));
+        let judging = crate::JUDGING_WRITE.with(|c| c.replace(true));
+        let out = self.meet_clash_(a, b, ctx);
+        crate::JUDGING_WRITE.with(|c| c.set(judging));
+        crate::FREE_MEET.with(|c| c.set(free));
+        out
+    }
+
+    fn meet_clash_(&self, a: Value, b: Value, ctx: &mut EvalContext) -> (Value, Option<BottomDetail>) {
+        let free = crate::FREE_MEET.with(|c| c.get());
         // D127 Q3 (R-2): the writes a coordinate kept beside a horizon still
         // meet each other; a write is judged on every kept write that is
         // decided, as it would be with no horizon there. Then as before.
@@ -1727,7 +1822,14 @@ impl Ouroboros {
         }
         let met = self.unify_internal(a.clone(), b.clone(), ctx);
         crate::FREE_MEET.with(|c| c.set(free));
-        let met = self.settle_pending(met, ctx);
+        // Q-148 (D135): settling is bookkeeping; what only the effect can
+        // tell is taken as it is, for the commit to observe once.
+        let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
+        let settled = crate::bookkeeping(|| self.settle_pending(met.clone(), ctx));
+        if crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped {
+            return (met, None);
+        }
+        let met = settled;
         let clash = conflict_made(&[&a, &b], &met);
         (met, clash)
     }
@@ -1769,6 +1871,11 @@ pub(crate) fn reads_name_in(v: &Value, c: &ComboVal) -> bool {
 /// D118: two lazy fields that are one written field: the same source, read
 /// in the same frames but for versions of the nodes being met.
 fn same_field_of(va: &Value, vb: &Value) -> bool {
+    same_field_of_(va, vb, false)
+}
+
+/// Q-148: `applied`: the caller recorded that the pair does an effect.
+fn same_field_of_(va: &Value, vb: &Value, applied_known: bool) -> bool {
     let (
         Value::Thunk { expr: e1, closure: c1, context: None, .. },
         Value::Thunk { expr: e2, closure: c2, context: None, .. },
@@ -1786,9 +1893,14 @@ fn same_field_of(va: &Value, vb: &Value) -> bool {
                 kf == kg && (same_field_of(sf, sg) || sf.content_hash() == sg.content_hash())
             })
     };
+    // Q-148: an application written twice alike is two (Q-126 clause 3):
+    // a field that does an effect is the same field only where it was
+    // written at one place.
+    let applied = !crate::FOLDING.with(|f| f.get()) && (applied_known || matches!(va, Value::Thunk { effect, .. } if !effect.is_pure()));
     c1.len() == c2.len()
         && c1.iter().any(|f| node(f) || crate::value::is_meet_frame(f))
         && e1.to_nlang(0) == e2.to_nlang(0)
+        && (!applied || e1.span == e2.span)
         && c1.iter().zip(c2.iter()).all(|(f, g)| {
             std::sync::Arc::ptr_eq(f, g) || (node(f) && node(g)) || meet(f, g) || f.content_hash() == g.content_hash()
         })
@@ -1810,14 +1922,42 @@ fn meet_sides(v: &Value, out: &mut Vec<Value>) {
 /// Whether `big`, a meet waiting for the node, has `small` as one of its
 /// sides (at any depth): the same written field.
 fn holds_field(big: &Value, small: &Value) -> bool {
-    let Value::Thunk { closure, .. } = big else {
+    holds_field_(big, small, true)
+}
+
+/// Q-148: `later`: `big` was written over `small` (a member over an earlier one).
+fn holds_field_(big: &Value, small: &Value, later: bool) -> bool {
+    let Value::Thunk { closure, expr: big_expr, .. } = big else {
         return false;
     };
+    // Q-148: two applications kept as `e1 & e2` (one written over the
+    // other) hold each part, as a pending meet holds its sides.
+    if let (true, nlang_parser::ast::ExprKind::Meet(..), Value::Thunk { expr: small_expr, effect, context: None, .. }) = (later, &big_expr.kind, small) {
+        if !closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) {
+            let _ = effect;
+            fn parts(e: &nlang_parser::ast::Expr, out: &mut Vec<String>) {
+                out.push(e.without_spans().to_nlang(0));
+                if let nlang_parser::ast::ExprKind::Meet(l, r) = &e.kind {
+                    parts(l, out);
+                    parts(r, out);
+                }
+            }
+            let mut ps = vec![big_expr.without_spans().to_nlang(0)];
+            if let nlang_parser::ast::ExprKind::Meet(l, r) = &big_expr.kind {
+                parts(l, &mut ps);
+                parts(r, &mut ps);
+            }
+            let want = small_expr.without_spans().to_nlang(0);
+            if ps.iter().any(|p| *p == want) {
+                return true;
+            }
+        }
+    }
     let Some(f) = closure.first().filter(|f| crate::value::is_meet_frame(f)) else {
         return false;
     };
     f.local.values().any(|side| {
-        same_field_of(side, small) || side.content_hash() == small.content_hash() || holds_field(side, small)
+        same_field_of(side, small) || side.content_hash() == small.content_hash() || holds_field_(side, small, later)
     })
 }
 

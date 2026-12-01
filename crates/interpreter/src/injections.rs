@@ -274,7 +274,10 @@ pub fn fold(
     for injection in injections {
         let c = injection.combo;
         members.push(Value::Combo(c.clone()));
-        match engine.unify_universe(Value::Combo(acc), Value::Combo(c)) {
+        let folding = crate::FOLDING.with(|f| f.replace(true));
+        let met = engine.unify_universe(Value::Combo(acc), Value::Combo(c));
+        crate::FOLDING.with(|f| f.set(folding));
+        match met {
             Value::Combo(m) => acc = m,
             Value::Bottom(d) => return Err(*d),
             _ => {
