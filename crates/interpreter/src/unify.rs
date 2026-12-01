@@ -227,11 +227,14 @@ impl Ouroboros {
             _ => {
                 let outer = crate::READ_WORLD.with(|c| c.replace(false));
                 let mut ctx = self.eval_context();
-                let full = self.force_each_cell(v.clone(), &mut ctx);
+                // Q-147: deciding is bookkeeping; no effect is done in it. A
+                // side holding an effect recipe is kept as written: forced
+                // here its effect reads `_`.
+                let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
                 let read = crate::READ_WORLD.with(|c| c.get());
                 crate::READ_WORLD.with(|c| c.set(outer));
                 let horizon = full.contains_blur();
-                (read, horizon, if read { v.clone() } else { full })
+                (read, horizon, if read || crate::universe::holds_an_effect_recipe(v) { v.clone() } else { full })
             }
         }
     }
@@ -248,7 +251,7 @@ impl Ouroboros {
                 let outer = crate::READ_WORLD.with(|c| c.replace(false));
                 let mut ctx = self.eval_context();
                 // Q-120 / D113: deciding is bookkeeping; each cell its own budget.
-                let _ = self.force_each_cell(v.clone(), &mut ctx);
+                let _ = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
                 let read = crate::READ_WORLD.with(|c| c.get());
                 crate::READ_WORLD.with(|c| c.set(outer));
                 read
@@ -267,7 +270,7 @@ impl Ouroboros {
         let src = v.to_nlang(0);
         let e = nlang_parser::parse_expr_only(&src).ok()?;
         let mut ctx = self.eval_context();
-        let read = self.eval(&e, &mut ctx);
+        let read = crate::bookkeeping(|| self.eval(&e, &mut ctx));
         // A recipe read where the universe is not visible reads `_` on both
         // sides, so its answers cannot tell a lost binding (`{ z: x + n }`
         // printed from a call with `x: 1`). Compare what each lazy field
@@ -278,8 +281,8 @@ impl Ouroboros {
         // Q-120 / D113: comparing is bookkeeping; each cell its own budget.
         // On one meter the second walk ran out where the first had not, and
         // a record of four thousand fields "did not print back".
-        let back = self.force_each_cell(read, &mut ctx);
-        let held = self.force_each_cell(v.clone(), &mut ctx);
+        let back = crate::bookkeeping(|| self.force_each_cell(read, &mut ctx));
+        let held = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
         (back.content_hash() == held.content_hash()).then_some(e)
     }
 
@@ -333,17 +336,17 @@ impl Ouroboros {
     }
 
     pub(crate) fn made_in_a_call(&self, v: &Value) -> bool {
-        holds_call_names(&self.force_each_cell(v.clone(), &mut self.eval_context()))
+        holds_call_names(&crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut self.eval_context())))
     }
 
     pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
         let mut ctx = self.eval_context();
-        let full = self.force_each_cell(v.clone(), &mut ctx);
+        let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
         let held = full.content_hash();
         [v.to_nlang(0), full.to_nlang(0)].into_iter().find_map(|src| {
             let e = nlang_parser::parse_expr_only(&src).ok()?;
             let mut c = self.eval_context();
-            let read = self.eval(&e, &mut c);
+            let read = crate::bookkeeping(|| self.eval(&e, &mut c));
             // As in syntax_of: `x + n` bound to `x: 1` and printed alone both
             // read `_` here.
             if !Self::same_reading(v, &read)
@@ -351,7 +354,7 @@ impl Ouroboros {
             {
                 return None;
             }
-            let back = self.force_each_cell(read, &mut c);
+            let back = crate::bookkeeping(|| self.force_each_cell(read, &mut c));
             (back.content_hash() == held).then_some(e)
         })
     }
@@ -511,9 +514,9 @@ impl Ouroboros {
                 }
                 let outer = crate::READ_WORLD.with(|c| c.replace(false));
                 let mut c = self.eval_context();
-                let got = self.eval(&part, &mut c);
+                let got = crate::bookkeeping(|| self.eval(&part, &mut c));
                 // Q-120 / D113: deciding is bookkeeping; each cell its own budget.
-                let _ = self.force_each_cell(got.clone(), &mut c);
+                let _ = crate::bookkeeping(|| self.force_each_cell(got.clone(), &mut c));
                 let read = crate::READ_WORLD.with(|c| c.get());
                 crate::READ_WORLD.with(|c| c.set(outer));
                 // R-3: a conjunct whose answer does not print back keeps its
@@ -735,13 +738,25 @@ impl Ouroboros {
         // (Q-126 clause 1, D113): an effect recipe not yet observed meets the
         // other side as a pending meet, both kept (Q-092), for the commit to
         // observe once.
-        if crate::UNMETERED_MERGE.with(|c| c.get())
+        // A recipe whose label does not say it does an effect (a lambda
+        // applied in place, a method of its own record) is forced here as
+        // bookkeeping; one that left an effect undone is an effect recipe.
+        let merging = crate::UNMETERED_MERGE.with(|c| c.get());
+        if merging
             && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure()))
         {
             return crate::value::pending_meet(a, b);
         }
-        let a = self.force_collapsed(a, ctx);
-        let b = self.force_collapsed(b, ctx);
+        let (a, b) = if merging && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { .. })) {
+            let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
+            let (x, y) = crate::bookkeeping(|| (self.force_collapsed(a.clone(), ctx), self.force_collapsed(b.clone(), ctx)));
+            if crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped {
+                return crate::value::pending_meet(a, b);
+            }
+            (x, y)
+        } else {
+            (self.force_collapsed(a, ctx), self.force_collapsed(b, ctx))
+        };
         let id_a = a.content_hash();
         let id_b = b.content_hash();
         if id_a == id_b && !caid_is_incomplete(&a) && !caid_is_incomplete(&b) {
@@ -1087,7 +1102,9 @@ impl Ouroboros {
                         if let Some(v) = axis.get(&key).cloned() {
                             // Kept as the meet it is (as a metered meet keeps
                             // it); a conflict it makes is made here.
-                            let forced = self.force_recursive(crate::value::rebind_to_met(&met, v), ctx);
+                            // Q-147: deciding is bookkeeping (an effect reads `_`,
+                            // which makes no bottom; D135).
+                            let forced = crate::bookkeeping(|| self.force_recursive(crate::value::rebind_to_met(&met, v), ctx));
                             if forced.bottom_leaves().into_iter().next().is_some() || matches!(forced, Value::Bottom(_)) {
                                 axis.insert(key, forced);
                             }
