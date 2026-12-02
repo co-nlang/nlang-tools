@@ -154,6 +154,8 @@ thread_local! {
     pub(crate) static LAZY_HIT: std::cell::Cell<bool> = std::cell::Cell::new(false);
     /// Q-126: effects left undone by bookkeeping (answered `_`).
     pub(crate) static EFFECTS_SKIPPED: std::cell::Cell<u64> = std::cell::Cell::new(0);
+    /// Q-151: while a whole write is met, the universe it is read in.
+    pub(crate) static WRITE_SEAT: std::cell::RefCell<Option<WriteSeat>> = const { std::cell::RefCell::new(None) };
     /// Q-131: the top-level names of the write being tried.
     pub(crate) static WRITE_NAMES: std::cell::RefCell<Option<HashSet<String>>> = const { std::cell::RefCell::new(None) };
     /// Q-131: of those, effects left undone while another recipe of the
@@ -596,6 +598,22 @@ fn forget_kept_records() {
         m.retain(|_, o| !o.syntax.is_empty());
     });
 }
+/// Q-151: the universe a write is read in — its root and its working set.
+#[derive(Clone)]
+pub(crate) struct WriteSeat {
+    pub(crate) root: Arc<ComboVal>,
+    pub(crate) staged: Option<Arc<ComboVal>>,
+}
+
+/// Q-151: `f` with the seat of the write it meets; the seat is held only
+/// while `f` runs.
+pub(crate) fn in_write<R>(seat: WriteSeat, f: impl FnOnce() -> R) -> R {
+    let outer = WRITE_SEAT.with(|w| w.borrow_mut().replace(seat));
+    let r = f();
+    WRITE_SEAT.with(|w| *w.borrow_mut() = outer);
+    r
+}
+
 thread_local! {
     static OBSERVED: std::cell::RefCell<HashMap<(bool, u64), Observed>> = std::cell::RefCell::new(HashMap::new());
 }
@@ -3777,6 +3795,16 @@ impl Ouroboros {
 
     pub fn supports_standard_root(&self, digest: &str) -> bool {
         self.standard_roots.contains(digest)
+    }
+
+    /// Q-151: a context in the universe of the write being met, if one is.
+    pub(crate) fn write_context(&self) -> Option<EvalContext> {
+        let seat = WRITE_SEAT.with(|w| w.borrow().clone())?;
+        let mut c = self.eval_context();
+        c.root = seat.root;
+        c.staged = seat.staged;
+        c.in_evolve = true;
+        Some(c)
     }
 
     pub fn eval_context(&self) -> EvalContext {

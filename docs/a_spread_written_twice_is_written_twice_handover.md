@@ -148,16 +148,102 @@
 
 ### 8.1 射程逐項對照
 
+M1（r1）。複製前，工單上的引擎跑本探針：r1 錯 19／25。讀數都是 `#true ;; %effect: #io`，次數是 1（同一個檔兩次或三次、兩次或三次演化、`g` 在前或在後、呼叫造的記錄、兩層、清單、兄弟、先提交 `g`、提交後再寫）。複製後，三輪全樹裡本探針都是 4／4。
+
+M2（r2）。複製前錯 1／12，那一格是 `a spread twice, then a later reader of it`：得到 `e0:0/c0:1 e0:1/c0:1`，要 `e0:0/c0:2 e0:2/c0:2`。其餘 11 格在複製前通過，含純的展開再寫為 `already in HEAD`。複製後 r2 在三輪裡通過。
+
+M3（r3）、M4（g1）。複製前通過。三輪全樹通過。
+
+四個入口都在寫入的宇宙裡判。座位是根與工作集兩個 `Arc`，`write_context` 把脈絡的根、工作集設成這兩個，並把 `in_evolve` 設上。
+
+*   一個欄位落地。`universe.rs` 演化的慢路徑，`in_write` 包住 `unify_universe(staged, incoming)`。座位的根是這個宇宙的根，工作集是落地前的 staged。
+*   HEAD 已經有了。`proposals_at` 改呼叫 `unify_universe_in_write(root, injection.combo)`。根是 HEAD 的根，工作集是這筆寫入。
+*   提交的交會。`unify_universe_in_write(root, staged_for_commit)`。根是已提交的根，工作集是這次要提交的寫入。
+*   工作集的成員折疊。`injections.rs` 的 `fold` 改呼叫 `unify_universe_in_write(acc, c)`。根是已經折進來的成員，工作集是當前這個成員。順序由成員的 id 決定。
+
+少一處會錯什麼，工單的變異表寫了：欄位落地少了，r1 與 r2；HEAD 少了，r1；提交的交會少了，r1；成員折疊少了，三次演化大約一半的成員順序變成 `#conflict at q`。這次交的是那份引擎，變異沒有在這台機器上重跑。
+
+`in_write` 只在那次交會的閉包裡放座位，返回就還原。快路徑在安裝座位之前返回。三支成本探針三輪都綠，數字在 8.6。`cand150.py` 對這台機器上新跑的 v0.150.0，`mcmp.py` 0 行，`tcmp.py` 0 行。
+
+`I-341`（寫四次以上只做三次）沒有動。函式本體裡的展開沒有動。oo 仍是 0.150.0，interpreter 0.2.2，parser 0.2.2。
+
 ### 8.2 順手改動（逐項指名）
+
+四個檔整檔複製自 `q151-ref` `7f1de4814f485157d122afdcd6019256d6b04371`，blob：
+
+*   `lib.rs` `49f6e7b412bb40b79483ce567104c333c098ea43`
+*   `unify.rs` `b0de6edda730747fb907553a824c5d9b5bc453cc`
+*   `universe.rs` `e74ca97236f30726307ee1387c599b083c496d9c`
+*   `injections.rs` `2d9979ad2b0c7be1be03a8f9ab711ae21d3f4089`
+
+相對工單 `8f46fd1`，也相對 `6130f88`：4 files changed，79 insertions，17 deletions。沒有 rustfmt。探針 blob 仍是 `a89009c3e05600ac6909c48c3dbaf1ac7e6578de`。規格條文沒改。版本號沒改。
 
 ### 8.3 工單哪裡是錯的
 
+工單沒有寫錯。這台機器上，Linux 的 `^warning:` 是 21，複製前後同一組、同一順序（去掉行號）：interpreter 18 條（`cargo fix` 13），oo 1 條，加上兩條 generated。Windows 的 `^warning:` 是 22：interpreter 19 條（`cargo fix` 14），oo 1 條。四次 `cargo check` rc 0，`^error` 0。全樹 343 個 `test result:`，340 個 `Running`，3 個 `Doc-tests`。第一輪與第三輪 3090 通過、0 失敗。第二輪 3089 通過、1 失敗，是 `advert_persistence_probe_test` 的 `r5_the_rebuilt_index_matches_an_insertion_replay`，單獨重跑通過，見 8.6。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1。** 寫在頂層的展開是沒有閉包的配方。`predict_effect` 不走進展開，標記是純的。`two_writes` 在交會自己的脈絡裡強制它。演化時那個脈絡的根是空的，名字 `g` 讀成 `_`，簿記沒有記到跳過的效應，兩筆就被判成一筆。座標的交會只有標記說有效應才走 Q-147；純標記按印出來的形去重，剩一筆。`g` 先提交進 HEAD 也一樣，強制仍不在那個宇宙裡。
+
+沒有展開的記錄，欄位就是呼叫本身。預測在寫入看得到 `g` 的地方給它效應標記，`holds_an_effect_recipe` 為真，直接走 Q-147。
+
+內建就地呼叫是 `~%` 路徑。預測從標準根讀到這個呼叫自己的標記。展開落地之後，欄位帶著這個標記，走同一條路。`g` 不在標準根上。
+
+**Q2。** 判「會不會做效應」的交會就是 8.1 的四個入口。每一處用的宇宙都是 `write_context`：座位上的根、座位上的工作集、`in_evolve`。`two_writes` 在有座位時用這個脈絡強制。`meet_coordinate_` 三條路：標記說有效應，照舊走 Q-147；標記沒說，而在這個宇宙裡把配方建成記錄、展開落地之後，記錄裡有帶效應的配方，也走；兩筆位址相同，並且 `two_writes` 記錄到效應，也走。建記錄的時候同樣讓展開落地。
+
+少了會錯什麼，工單的變異表：探測不在寫入的宇宙裡（mA），r1、r2；不看「建成的記錄裡有帶效應的配方」（mB），r1；不看「位址相同、探測記錄到效應」（mC），r1；Q-147 建記錄時展開不落地（mD），r1；判斷用的建記錄展開不落地（mK），r1。四個入口少了的後果見 8.1。變異沒有在這台機器上重跑。
+
+**Q3。** 讓預測看穿展開，標記就會改。工單在 v0.150.0 上重建的 p26c：函式本體裡的展開變成 0 次（帶效應標記的待展開不落地，欄位不見），一個記錄裡兩個展開變成 1 次，讀數的根變了。這張卡照 Q-148：先看標記；標記沒說，就在寫入的宇宙裡建成記錄，再記。
+
+**Q4。** v0.150.0 的 `proposals_at` 與提交的交會呼叫 `unify_universe`。新寫的展開在根是空的脈絡裡被強制，`g` 讀成 `_`，交會的位址等於 HEAD 單獨的位址，這筆記成已經持有，下一次提交印 `Nothing to commit`。這份引擎這兩處走 `unify_universe_in_write`：工作集是這筆新寫入，`g` 在裡面，效應被記下來，位址與 HEAD 不同，於是是一次新的提交。沒有展開的記錄走同一條提交：它的標記已經說有效應，Q-147 把兩次寫入都留下。
+
+**Q5。** `WriteSeat` 在四次交會的 `in_write` 裡建立，閉包返回就還原外層的座位。快路徑在安裝座位之前返回，整段欄位寫入不為判斷多持有一份工作集。三支成本探針在三輪全樹裡都通過，時間見 8.6。`cand150.py` 這次 `05:40:04`–`05:55:05`，v0.150.0 極點 `05:55:05`–`06:10:06`，兩邊 555 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv150/wd` 前後都是 0。
 
 ### 8.5 探針
 
+沒有新探針。`crates/oo/tests/a_spread_written_twice_is_written_twice_probe_test.rs` 沒有改，blob `a89009c3e05600ac6909c48c3dbaf1ac7e6578de`。
+
+複製前（`04:49:33`–`04:49:46`，其中測試 8.92s）：r1 錯 19／25，r2 錯 1／12，r3 通過，g1 通過。複製後三輪全樹都是 4 通過、0 失敗：4.91s、4.94s、4.97s。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，磁碟約 793 GB 空。量的是這台機器上這次交付。`ulimit -v 16000000`。
+
+複製前的檢查在乾淨的工單上：Linux `04:49:31`–`04:49:32` rc 0，Windows `04:49:32`–`04:49:33` rc 0。複製後：Linux `04:49:46`–`04:49:50` rc 0，Windows `04:49:50`–`04:49:54` rc 0。去掉行號之後，兩邊的警告多重集合相同、順序相同。`^warning:` Linux 21、Windows 22。`^error` 0。
+
+`git describe --tags --always --dirty=+` 在複製後是 `v0.150.0-1509-g8f46fd1+`。二進位印 `oo v0.150.0-1509-g8f46fd1`。`crates/oo/build.rs` 在複製前的乾淨樹上跑過，HEAD 沒有動，`+` 沒有編進去。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`：
+
+*   第一輪 `04:49:54`–`05:06:49`，rc 0。327754 bytes，raw `55c36ba7d0cb3ac67ff23594155a6f16e27ab1807695b2f1111f9e53d8c011a2`，norm `55adb1dc9fc257398e6cc38e86250e7ddf303916343065678e72624369f504f0`。343 個 `test result:`，340 個 `Running`，3 個 `Doc-tests`，3090 通過，0 失敗。
+*   第二輪 `05:06:49`–`05:22:43`，rc 101。328147 bytes，raw `ad9ca0cade0802513dc80fde7a18d4c9e94a8d050127103901ea24c42bbf5b53`，norm `cd2d975f3d77e962c01fa4ac8b1fc2050de839a672c69e24a4e92b2f9eee79e7`。3089 通過，1 失敗。失敗的是 `advert_persistence_probe_test::r5_the_rebuilt_index_matches_an_insertion_replay`，訊息是 `no bucket overflowed with 60 peers`（`advert_persistence_probe_test.rs:861`）。60 個同儕沒有把任何桶寫滿，探針分不出重建用的是自己的 id 還是零。第一輪與第三輪這支在全樹裡通過。單獨重跑 `06:10` 之後：`cargo test --release --offline --test advert_persistence_probe_test r5_the_rebuilt_index_matches_an_insertion_replay -- --test-threads=1`，編譯 0.07s，測試 3.20s，rc 0，1 通過。這條路是目錄索引，不經過展開的交會。探針沒有改。
+*   第三輪 `05:22:43`–`05:38:36`，rc 0。327500 bytes，raw `146247ef29eda2517d5b734af2f6208aba02c4480594ce6b52085c7c1383efb6`，norm `e23d9e8268ef80204f4d69aab478869e137b22210858c75ffe0f9936a10a8298`。3090 通過，0 失敗。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都沒有紅。
+
+三支成本探針，三輪都是 0 失敗：
+
+*   `a_coordinate_that_redoes_the_rest`：4 通過，38.17s／38.24s／38.26s。
+*   `a_label_that_went_one_reader_deep`：5 通過，29.30s／29.39s／29.14s。
+*   `a_name_read_before_it_was_written`：4 通過，31.20s／31.30s／31.29s。
+
+快照 `/home/gali/tmp/q151/oo`：inode 36700393，nlink 1，size 12306832，sha256 `86b40d5b45ceb940acbd9b0ee7e8338024f4e0784d4624b43f85bcf0454ba2a7`。v0.150.0 極點 inode 36833920，nlink 2，size 12307792，sha256 `bf231527dd780c3a4eba1fc6d53155843da4a15f2b76928b7e1c5aca7ed2b576`，印 `oo v0.150.0`。參考工作樹的 `oo` inode 35784569，nlink 2，size 12306832，沒有動。
+
+Conformance，空目錄 `/home/gali/tmp/q151/conf.d/plain`，`05:38:36`–`05:38:45`：前 0、後 0、rc 0，213／213。
+
+身分紅線與 v0.150.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`（這次 `05:38:47`–`05:39:25`，v0.150.0 `05:39:25`–`05:40:04`）。
+
+盤點 `cand150.py`：這次 `05:40:04`–`05:55:05`，v0.150.0 `05:55:05`–`06:10:06`。兩邊 555 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv150/wd` 前後都是 0。兩份都是這台機器上新跑的：先這次，再極點。`mcmp.py` 與 `tcmp.py` 把極點放在前、這次放在後。
+
+去掉時間、MB、版本字、以及 `memory allocation of N bytes` 這句之後，還差下面這些。
+
+*   `spread literal twice`：提交次數 1 → 2。根仍是 `e1414c868ee5`，讀數仍是 `#true ;; %effect: #io`。這是本卡要改的那一格。
+*   四千長引用鏈，兩邊 rc 134。溢位訊息裡的數字 `3544636` → `3524816`。
+*   三格 `random` 的根：`922027c5fbc5` → `af28ef9c641a`，`0de66f280e40` → `343f60b31263`，`d5cfd5214400` → `3883030663f7`。讀數都是 `#true`。
+
 ### 8.7 你認為需要改規格之處
+
+無。
 
 ## 9. 驗收（驗收方填）

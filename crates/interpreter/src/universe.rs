@@ -2406,10 +2406,11 @@ impl Universe {
         }
         self.fast_state = None;
         let landing = crate::LANDING.with(|c| c.replace(true));
-        let res = engine.unify_universe(
-            Value::Combo((*self.staged).clone()),
-            Value::Combo(incoming.clone()),
-        );
+        // Q-151: the field lands judged in the universe it is read in.
+        let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
+        let res = crate::in_write(seat, || {
+            engine.unify_universe(Value::Combo((*self.staged).clone()), Value::Combo(incoming.clone()))
+        });
         crate::LANDING.with(|c| c.set(landing));
         match res {
             Value::Combo(m) => {
@@ -3105,10 +3106,7 @@ impl Universe {
                 }
                 _ => {
                     engine
-                        .unify_universe(
-                            Value::Combo(root.clone()),
-                            Value::Combo(injection.combo.clone()),
-                        )
+                        .unify_universe_in_write(root.clone(), injection.combo.clone())
                         .content_hash()
                         == at_head
                 }
@@ -3690,10 +3688,7 @@ impl Universe {
                 None => return Err(anyhow::anyhow!("Commit failed")),
             }
         } else {
-            match engine.unify_universe(
-                Value::Combo((*self.root).clone()),
-                Value::Combo(staged_for_commit),
-            ) {
+            match engine.unify_universe_in_write((*self.root).clone(), staged_for_commit) {
                 Value::Combo(m) => (m, CommitKind::Standard),
                 _ => return Err(anyhow::anyhow!("Commit failed")),
             }

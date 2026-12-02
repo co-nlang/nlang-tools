@@ -225,6 +225,14 @@ impl Ouroboros {
         r
     }
 
+    /// Q-151: the meet of a root and a whole write, judged in the universe
+    /// they make (the root, and the write as its working set): a recipe
+    /// written at the top reads its names there.
+    pub fn unify_universe_in_write(&self, root: ComboVal, write: ComboVal) -> Value {
+        let seat = crate::WriteSeat { root: std::sync::Arc::new(root.clone()), staged: Some(std::sync::Arc::new(write.clone())) };
+        crate::in_write(seat, || self.unify_universe(Value::Combo(root), Value::Combo(write)))
+    }
+
     /// D113: a meet the universe makes for itself outside `unify_universe`
     /// (a field or spread staged over what is there, refine's check). It
     /// spends no fuel; a definition forced on the way is metered.
@@ -427,7 +435,9 @@ impl Ouroboros {
         pairs(a, b, &mut two);
         two.into_iter().any(|v| {
             let before = crate::EFFECTS_SKIPPED.with(|c| c.get());
-            let mut c = ctx.clone();
+            // Q-151: forced where the write is read, if it is being met: a
+            // recipe written at the top reads its names there, not here.
+            let mut c = self.write_context().unwrap_or_else(|| ctx.clone());
             let _ = crate::bookkeeping(|| {
                 let got = self.force_collapsed(v.clone(), &mut c);
                 self.force_each_cell(got, &mut c)
@@ -506,7 +516,31 @@ impl Ouroboros {
         // holds effects' answers is (Q-146): its fields stay as written and
         // the commit observes each once. Kept as one `&` of syntax, the
         // commit would observe the whole as one cell.
-        if crate::universe::holds_an_effect_recipe(&a) || crate::universe::holds_an_effect_recipe(&b) {
+        // Q-151 (record, not predict): a recipe whose label does not say it
+        // does an effect (a spread lands what the label does not see) says it
+        // as the record it builds in the write's universe; and two alike are
+        // two writes when the probe sees each skip an effect.
+        let labelled = crate::universe::holds_an_effect_recipe(&a) || crate::universe::holds_an_effect_recipe(&b);
+        let built_in_write = |v: &Value| -> Option<Value> {
+            match v {
+                Value::Combo(_) => Some(v.clone()),
+                Value::Thunk { expr, closure, context: None, .. }
+                    if closure.is_empty() && matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }) =>
+                {
+                    let mut c = self.write_context()?;
+                    Some(match self.eval(expr, &mut c) {
+                        Value::Combo(m) if !m.pending_spreads.is_empty() => self.expand_combo_pending(m, &mut c),
+                        o => o,
+                    })
+                }
+                _ => None,
+            }
+        };
+        let says = !labelled
+            && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { context: None, .. }))
+            && [&a, &b].iter().any(|v| built_in_write(v).is_some_and(|m| crate::universe::holds_an_effect_recipe(&m)));
+        let recorded = !labelled && !says && a.content_hash() == b.content_hash() && self.two_writes(&a, &b, ctx);
+        if labelled || says || recorded {
             let build = |v: &Value| -> Option<Value> {
                 match v {
                     Value::Combo(_) => Some(v.clone()),
@@ -518,8 +552,12 @@ impl Ouroboros {
                             && (matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. })
                                 || (matches!(expr.kind, nlang_parser::ast::ExprKind::List(..)) && effect.is_pure())) =>
                     {
-                        let mut c = self.eval_context();
-                        Some(self.eval(expr, &mut c))
+                        // Q-151: in the write's universe, its spreads landed.
+                        let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
+                        Some(match self.eval(expr, &mut c) {
+                            Value::Combo(m) if !m.pending_spreads.is_empty() => self.expand_combo_pending(m, &mut c),
+                            o => o,
+                        })
                     }
                     _ => None,
                 }
