@@ -155,16 +155,90 @@
 
 ### 8.1 射程逐項對照
 
+引擎是 `q149-ref` `5b5814a` 的兩個檔，整檔抄入，沒有重打。探針沒有改。
+
+*   **M1。** 再寫一次之後施用，效應一次。提交後再寫、同一個檔再寫、演化後再寫、寫三次、記錄裡的方法、表、讀兄弟的閉包、清單裡的函式，提交都是 1，讀 `#true ;; %effect: #io`。整個檔再演化是 `e0:0/c0:1 e0:1/c0:2`。整個檔再演化並另加 `r: { a: g "y" }` 是 `e0:0/c0:1 e0:1/c0:3`。兩個不同本體跨兩次提交是 `e0:0/c0:0 e0:0/c0:0 e0:0/c0:3`。對照仍是一次：兩層的方法、呼叫造的函式、提交前演化兩次、同一個檔寫兩次。
+*   **M2。** 再寫一次回 `already in HEAD`：效應閉包、讀環境的函式（`I-014`）、記錄裡的方法、記錄同時裝著函式與值、表。對照：純函式、使用者顯式寫 `%effect: #io` 的記錄、純記錄，也是 `already in HEAD`。再寫時另加 `k: 1`，照常提交。
+*   **M3。** 存下的函式再寫一次後，`_.g "x"`、`_.r.f "x"` 都是 1 次。對照：只寫一次再 `_.g "x"`，也是 1 次。
+*   **M4。** 再寫一次與寫一次同根。施用的根 `5d3ce1414c868ee5`，讀 `#true ;; %effect: #io`。`_.g` 與 `_.g.%effect` 同根 `d4d839f138e193c4`；`_.g` 仍印出 `%effect: #io`，`.%effect` 仍是 `#io ;; %effect: #io`。方法 `5c505ff742faa005`。讀兄弟 `a240ae720b826564`。讀環境 `26e0bcf819a5f776`，讀 `"foo" ;; %effect: #io`。兩個本體跨兩次提交與同一個檔同根 `1e3201768b99e11c`。
+*   **交會。** `unify_internal` 強制之後、`two_applications` 之後：位址不同，兩邊都是 combo，頂層 `%effect` 欄位恰好一邊有，而且兩邊不都是純的，才比 `for_cas_storage` 的 `content_digest`。相同就是同一個值，回傳帶欄位的那一邊（`one_stored_value`）。
+*   **分支本體。** `join_rule_cocoons` 與 `canonical_bodies` 的鍵是 `body_key`，也就是同一套存下的身分。
+*   **§6。** 沒有做。同一個檔裡記錄中的函式寫兩次、根不同（`I-338`），記錄裡有函式之後寫的讀者被拒，`I-330`，`I-327`，參考都沒有改。
+
 ### 8.2 順手改動（逐項指名）
+
+只動兩個檔，相對開工單 `8caf8d9`（引擎與 `92b271c`、`dafc1b0` 相同）是 +33／−9：
+
+| 檔 | blob |
+| :-- | :-- |
+| `unify.rs` | `bfa3d99039bb35caaa06dc642ad8243274dff4cd` |
+| `dispatch.rs` | `a37e6d8524cf0d1a9a0ae47eac179a09798cb782` |
+
+與 `5b5814a` 逐位元組相同。沒有 `rustfmt`。探針 blob 仍是 `a6f585266b64bb18b08aa5c06161f92d10a328c0`。oo 仍是 0.148.0，interpreter 與 parser 仍是 0.2.2。
+
+抄的是整檔。`join_rule_cocoons` 與 `canonical_bodies` 都用 `body_key`。工單寫 join 那一處可有可無（mI，無探針）；參考兩處都改了，這裡也兩處都在。兩個便宜的前置條件留著（頂層欄位一有一無、兩邊不都是純的；mF、mG，無探針），存下的身分留在這兩個條件之後。強制之前那一處不在這份裡（精簡時拿掉的 mB）。§6 沒有補。
+
+這次編譯，Linux 上 `nlang-interpreter` 18 條警告（`cargo fix` 13），`oo` 1 條。其中 `holds_field` 未使用。警告沒有改。
 
 ### 8.3 工單哪裡是錯的
 
+沒有。全樹三輪都是 `test result:` 342、`Running` 339、`Doc-tests` 3、通過 3086、失敗 0。與工單寫的 342 個目標、3086 通過相同。基線的紅格就是工單表上 v0.148.0 的那些數：r1 錯 10／15，r2 錯 5／9，r3 錯 2／3，g1 錯 9／25。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1。** 存檔時 `for_cas_storage` 把不純 combo 的效應標記寫成 `%effect` 欄位（O61）。讀回來，欄位留在值上。新寫的同一個函式只在標記上帶效應，沒有這個欄位。`content_hash` 兩邊不同，`unify_internal` 不把兩邊當同一個位址，於是走進合併。`join_rule_cocoons` 以本體當時的 `content_digest` 為鍵，鍵不同，兩個本體都留下，施用時各套一次。合併出來的值與 HEAD 存的不同，再寫一次就產生新提交。純函式沒有這個欄位：純的標記不寫欄位，顯式的 `#pure` 欄位在投影時會拿掉，兩種寫法的雜湊相同，再寫一次就是 HEAD 已有的值。
+
+**Q2。** 在 `unify_internal`，強制之後、位址相同的早退與 `two_applications` 之後。位址不同、兩邊都是 combo、`%effect` 欄位恰好一邊有、而且兩邊不都是純的，才比 `for_cas_storage` 的 `content_digest`。相同就是同一個值，回傳帶欄位的那一邊。只判強制之前不夠：記錄的欄位在強制前是配方，歷史存的是它的答案。參考在精簡時拿掉強制前那一處（mB 存活、無探針），這份沒有那一處。
+
+**Q3。** 使用者寫下的 `%effect` 欄位，新寫的值與讀回來的值兩邊都有。前置條件不成立，交會不走這條，仍按原位址認成同一個值，再寫一次仍是 `already in HEAD`，`#io` 還在。讀數不變，是因為同一個值時回傳帶欄位的那一邊，也就是歷史存下的那一邊。`_.g` 仍印出 `%effect: #io`，`.%effect` 仍是 `#io`。解碼時不拿掉欄位。
+
+**Q4。** `body_key` 是 `for_cas_storage` 的 `content_digest`。`join_rule_cocoons` 與 `canonical_bodies` 都用它。新寫的本體與讀回來的同一個本體，投影之後是同一把鍵，集合裡留一筆。兩個不同本體，新寫的與讀回來的，是兩把鍵，與同一個檔裡寫下的那兩筆同一套鍵。鍵會排序，哪一邊先到不進位元組。
+
+**Q5。** 存下的身分只在便宜的前置條件過了之後才算：兩邊都是 combo、頂層 `%effect` 欄位一有一無、兩邊不都是純的。那是一次複製（`for_cas_storage`）加一次走訪（`content_digest`）。本體的鍵只在合併分支、以及把本體收成集合時算。
+
+`cand148.py` 兩邊都是 537 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 1 行。那一行是 `table 4000` 的演化 1.37 秒 → 1.88 秒。同格提交 2.76 秒 → 2.77 秒，記憶體 311／481 MB → 311／482 MB，三筆讀數的位址相同。同組的 `table 1000`、`1900`、`2000` 演化時間兩邊相同。全樹結束後交替重測這一格四輪：這次 1.37、1.36、1.36、1.36 秒，v0.148.0 1.34、1.36、1.36、1.36 秒。1.88 沒有再出現。計入的時間比較是這四輪。套裡那一行照上面寫明，不計入。
+
+讀數與 v0.148.0 不同的格子：
+
+*   `I-335` `g` 再寫一次再寫 `q`：位元組 2 → 1，根 `2e4d8b5826aa` → `e1414c868ee5`，第二次提交結束碼 1。
+*   `I-014` 再寫同一個 IO 函式：`e0 c0 e0 c0`、根 `5e7d8261a856` → `e0 c0 e0 c1:HEAD`、根 `4e3dbe47f3ba`。旁邊的純函式兩邊都是 `e0 c0 e0 c1:HEAD`、根 `1529c1b3a814`。
+*   三格 `random` 的根：`d3d3d5504152` → `e7c50527da40`，`547cc9ad7d35` → `a79fddf79f33`，`ccf642457691` → `3ed7fbeb5c34`。讀數相同。
+*   四千長引用鏈，兩邊都是 rc 134；溢位訊息裡截斷的大小 `3111148` → `3092667`。
 
 ### 8.5 探針
 
+沒有改。blob `a6f585266b64bb18b08aa5c06161f92d10a328c0`。沒有 `rustfmt`，沒有 `#[ignore]`。
+
+基線（開工單上的 v0.148.0 引擎，`2026-12-02T09:35:39`–`09:35:54`，測試 10.81 秒）rc 101：r1 錯 10／15，r2 錯 5／9，r3 錯 2／3，g1 錯 9／25。四支都失敗。
+
+抄入之後 4／4，rc 0，測試 10.95 秒（`09:35:55`–`09:36:23`，編譯 17.18 秒）。`Q149_PRINT=1` 再跑一次 rc 0（`09:36:23`–`09:36:34`）。
+
 ### 8.6 數字
 
+快照 `/home/gali/tmp/q149/oo`：inode 36724321，nlink 1，12335576 位元組，sha256 `941ea4d2bd2788ad4819dc50a13b7db5fb8a4fd76afec733d65f2e9c22096ecd`。印出 `oo v0.148.0-1497-g8caf8d9`。建置腳本沿用開工單那次乾淨樹的 `git describe`，沒有為了這一行重編。v0.148.0 極 inode 36722044，nlink 2，12337928 位元組，sha256 `268a1955ad8ea9e718b3c4ef02b4bd1ac05a28b91a61ec66eac43b95ab57165f`，每輪之後仍是這顆。每輪開始與結束，快照與 `target/release/oo` `cmp` 相同。
+
+相關探針，`09:36:34`–`09:37:18`，rc 0：`a_name_that_was_two_values` 14／14，12.12 秒；Q-146 4／4，11.96 秒；Q-147 6／6，9.00 秒；Q-148 7／7，10.11 秒。
+
+身分紅線與 v0.148.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`。
+
+Conformance，空目錄 `/home/gali/tmp/q149/conf.d/plain`：前 0、rc 0、`09:38:41` 起、後 0，213／213。Windows `cargo check` `09:38:38`–`09:38:41`，rc 0，`^error` 0。`nlang-interpreter` 19 條警告（`cargo fix` 14），`oo` 1 條。
+
+盤點：這次 `09:38:50`–`09:53:49`，v0.148.0 `09:53:49`–`10:08:45`。見 Q5。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`，位址空間 16 GB。
+
+*   第一輪 `10:08:45`–`10:25:22`，rc 0。327172 位元組，raw `d9de830e3255bb15c838ba6d6bd03a49f34390efb6ce20827a392bbb696fcf91`，norm `5fff37e92131b168ca0157ad35e9e7f3edb2fbdced1745e38ed958d8e7aa6073`，4112 行。results 342，passed 3086，failed 0，test_ok 3086，Running_lstrip 339，running 342，error_prefix 0，BrokenPipe 0，panicked 0。
+*   第二輪 `10:25:22`–`10:41:11`，rc 0。327017 位元組，raw `df9a42eafb139f1759dfc9ede96e92da5554c3fe6509bacb0f3c5434833efa72`，norm `c20bae82eb8306cb1ab5e211d6ac5ec265b195a898d0187bbcff3e9fe9221612`。與第一輪一樣 342／3086／0。
+*   第三輪 `10:41:11`–`10:57:06`，rc 0。327024 位元組，raw `c964d9afa363883a718cb981e93ab0e4babe319f5686e1cc4cca069f3f75b373`，norm `b6e4b8231810b50cdd0c079b7136c600178879168ff4508779b8074e30bb9f70`。與第一輪一樣 342／3086／0。
+
+三輪 norm 雜湊不同，差在計時文字。三輪都計入。
+
+Shadow 全樹 rc 101，`10:57:06`–`11:40:06`。計數 143610 次，內容都是 `hit`。`Q-117 shadow` 0 行。333878 位元組，raw `f888d517ca901113ad724b7ab60cb7f09818416ad6ba01ed9f1cadaf208ef948`，norm `620cc5a5abba14c7218bef261ebd717a81e7379406aa5fd4bf9c70f2e9d2acd1`，4119 行。results 342，passed 3080，failed 6，Running_lstrip 339，error_prefix 7，panicked 6。3080 是 3086 減六個計時格：Q-117 `r1_coordinates_are_written_in_their_number`（該檔 331.33 秒），Q-120 `r4_a_member_head_already_holds_is_named_however_many_fields`（180.07 秒），Q-130 `r1_a_horizon_lands_at_the_cost_of_its_write`（176.09 秒），Q-129 `r3_a_label_that_goes_on_costs_its_readers`（204.34 秒），Q-128 `r1_a_name_written_after_its_readers`（405.14 秒），Q-127 `r4_the_order_does_not_change_the_cost`（387.99 秒）。
+
+Shadow conformance，空目錄 `/home/gali/tmp/q149/conf.d/shadow`：前 0、rc 0、`11:40:06`–`11:40:32`、後 0，213／213。計數 2564 次，都是 `hit`。panic 0，`Q-117 shadow` 0 行。
+
 ### 8.7 你認為需要改規格之處
+
+無。規格條文不動。
 
 ## 9. 驗收（驗收方填）
