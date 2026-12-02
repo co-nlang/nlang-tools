@@ -18,11 +18,17 @@
 // writes do an effect reads it where no name is bound: `g` reads `_`.
 //
 // r1 — done twice: a spread written twice, however grouped and whatever it
-//      spreads; bytes after each step and the reading.
+//      spreads, wherever `g` is written; bytes after each step and the
+//      reading. Three evolves are run four times: the commit folds the
+//      members in an order their ids give.
 // r2 — the other half: one write read many ways is done once; a pure spread
 //      written again is already in HEAD; spreads in a function body.
 // r3 — `oo eval` (as v0.150.0).
 // g1 — roots and readings: twice is one `&` sentence; pure twice is once.
+//      (Green at v0.150.0 too: the roots were already one; g1 guards them.)
+//
+// Not here (named in the order): a record written four or more times, plain
+// or spread, is done three times (v0.150.0 too; a new Inbox row).
 
 use std::fs;
 use std::process::{Command, Stdio};
@@ -45,6 +51,14 @@ const TWICE: &[Case] = &[
     ("a literal spread three times in one file", &["{G}\n{S}\n{S}\n{S}"], "_.q.a", "e0:0/c0:3", T),
     ("two evolves, one commit", &["+{G}\n{S}", "{S}"], "_.q.a", "e0:0 e0:0/c0:2", T),
     ("three evolves, one commit", &["+{G}\n{S}", "+{S}", "{S}"], "_.q.a", "e0:0 e0:0 e0:0/c0:3", T),
+    // The commit folds the members in an order their ids give, which is not fixed: the same three evolves, three times more.
+    ("three evolves, one commit (another order)", &["+{G}\n{S}", "+{S}", "{S}"], "_.q.a", "e0:0 e0:0 e0:0/c0:3", T),
+    ("three evolves, one commit (a third order)", &["+{G}\n{S}", "+{S}", "{S}"], "_.q.a", "e0:0 e0:0 e0:0/c0:3", T),
+    ("three evolves, one commit (a fourth order)", &["+{G}\n{S}", "+{S}", "{S}"], "_.q.a", "e0:0 e0:0 e0:0/c0:3", T),
+    ("g, a spread, a spread: three evolves", &["+{G}", "+{S}", "{S}"], "_.q.a", "e0:0 e0:0 e0:0/c0:2", T),
+    ("a spread, g, a spread: three evolves", &["+{S}", "+{G}", "{S}"], "_.q.a", "e0:0 e0:0 e0:0/c0:2", T),
+    ("g written after the spread, twice", &["{S}\n{S}\n{G}"], "_.q.a", "e0:0/c0:2", T),
+    ("a spread then g, the spread again in a second evolve", &["+{S}\n{G}", "{S}"], "_.q.a", "e0:0 e0:0/c0:2", T),
     ("a record a call made, spread twice", &["{G}\nmk: (s -> { a: g s })\nq: { ...(mk \"x\") }\nq: { ...(mk \"x\") }"], "_.q.a", "e0:0/c0:2", T),
     ("two levels of spread, twice", &["{G}\nq: { ...{ ...{ a: g \"x\" } } }\nq: { ...{ ...{ a: g \"x\" } } }"], "_.q.a", "e0:0/c0:2", T),
     ("a spread in a list, twice", &["{G}\nl: [{ ...{ a: g \"x\" } }]\nl: [{ ...{ a: g \"x\" } }]"], "_.l.0.a", "e0:0/c0:2", T),
@@ -59,6 +73,7 @@ const TWICE: &[Case] = &[
     ("a builtin applied in place, spread twice (as v0.150.0)", &["q: { ...{ a: ~%Io./append_file (\"a.log\", \"x\") } }\nq: { ...{ a: ~%Io./append_file (\"a.log\", \"x\") } }"], "_.q.a", "e0:0/c0:2", T),
     ("a plain record twice (as v0.150.0)", &["{G}\n{Q}\n{Q}"], "_.q.a", "e0:0/c0:2", T),
     ("a plain record committed, written again (as v0.150.0)", &["{G}\n{Q}", "{Q}"], "_.q.a", "e0:0/c0:1 e0:1/c0:2", T),
+    ("a plain record in three evolves (as v0.150.0)", &["+{G}\n{Q}", "+{Q}", "{Q}"], "_.q.a", "e0:0 e0:0 e0:0/c0:3", T),
 ];
 
 // r2: the other half. (label, steps, the reading, the steps' bytes, what it reads); a reading adds nothing.
