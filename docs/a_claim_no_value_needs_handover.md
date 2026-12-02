@@ -90,16 +90,79 @@
 
 ### 8.1 射程逐項對照
 
+引擎是 `q150-ref` `ee8f9d4` 的 `lib.rs`，整檔抄入。探針沒有改。
+
+*   **R1。** 只為認領存在的都拿掉了：`force_once` 開頭那一處呼叫、`read_in_written_records`、`WRITTEN_IN` 與 `forget_kept_records` 裡清它的那一行、`WrittenIn`、`written_in`、`found_written_in`、`closes_over_a_frame_with_no_node`、`holds_node`、`written_fields`、`frame_fields`、`literals_reading_as`、`field_written_as`、`records_reading_as`、`own_frame`。拿掉前每個名字的讀者見 Q1。抄入的檔裡這些名字出現 0 次。
+*   **R2。** `PROJECTING_ROOT` 留著，讀者見 Q2。`frame_node` 留在 `lib.rs`，`is_meet_frame` 留在 `value.rs`。`forget_kept_records` 的註解仍是 Q-126 那句。
+*   **R3。** 拿掉前後，去掉行號，警告逐條相同，順序也相同。Linux 的 `^warning:` 21 條：解譯器 18 條（`cargo fix` 13）、`oo` 1 條，另兩條是 cargo 的 generated 摘要。Windows 解譯器 19 條（`cargo fix` 14）、`oo` 1 條。兩邊 `^error` 0。
+*   **R4。** 見 §8.6。全樹第二、三輪是 342 個目標、3086 通過、0 失敗。第一輪有一支同儕 advertise 回 `#peer_closed`，單獨重跑通過。`I-339` 的 r3 三輪都沒有紅。身分紅線只差版本字。IO 根 `577a47a8feb1021a`。`cand149` 555 行，`mcmp` 0 行，`tcmp` 0 行。四十份掃描只差 `q117/outside` 的亂數位址。
+
 ### 8.2 順手改動（逐項指名）
+
+只動 `lib.rs`。相對開工單 `aa50661`（引擎與 `d4dafe4`、`e0177c3` 相同）是 +0／−247。blob `a66f0103c88601e7aec6473d532370077c20df1e`，與 `ee8f9d4` 逐位元組相同。沒有 `rustfmt`。oo 仍是 0.149.0，interpreter 與 parser 仍是 0.2.2。旁邊的註解與命名留著。
 
 ### 8.3 工單哪裡是錯的
 
+沒有。工單寫的 21 條警告就是這台機器上 v0.149.0 的 Linux `^warning:` 條數，拿掉之後仍是這 21 條。全樹的 342 個目標、339 個 `Running`、3 個 `Doc-tests`、3086 通過，在第二、三輪成立。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1。** 拿掉前在 `nlang-tools` 的 `*.rs` 以詞邊界搜。下面每個名字只出現在 `lib.rs`，呼叫都在認領自己裡面。
+
+*   `read_in_written_records`：定義，以及唯一呼叫，在 `force_once` 開頭（原 4532）。
+*   `closes_over_a_frame_with_no_node`：定義，以及那個條件（原 4531）。
+*   `WRITTEN_IN`：定義、`written_in`、`found_written_in`，以及 `forget_kept_records` 裡清它的一行（原 588）。
+*   `WrittenIn`：`written_in`、`found_written_in`、`read_in_written_records`。
+*   `written_in`：定義，呼叫在 `read_in_written_records`（原 4723、4755）。
+*   `found_written_in`：定義，呼叫在 `read_in_written_records`（原 4738、4761、4785）。
+*   `holds_node`：自身遞迴，外部呼叫在 `read_in_written_records`（原 4774）。
+*   `written_fields`：`frame_fields`、`records_reading_as`、`read_in_written_records`（原 4730）。
+*   `frame_fields`：`field_written_as`、`read_in_written_records`（原 4724、4759）。
+*   `literals_reading_as`：自身遞迴，外部呼叫在 `field_written_as`（原 786）。
+*   `field_written_as`：定義，唯一外部呼叫在 `read_in_written_records`（原 4758）。
+*   `records_reading_as`：自身遞迴，外部呼叫在 `read_in_written_records`（原 4778）。
+*   `own_frame`：定義，呼叫在 `read_in_written_records`（原 4735、4780）。
+
+抄入的檔裡這些名字是 0 次。
+
+**Q2。** `PROJECTING_ROOT` 是 Q-138 的旗標：提交投影根時設上，投影結束時清掉。另外兩個讀者還在。`force_once` 裡 Q-140 那一處：讀回來的根的欄位沒有框，就以投影中的根為它的節點。`resolve_path` 裡 Q-134 的座標記憶：工作集正在提交，或正在投影根，同一個座標在這一次觀察裡是一個值。認領也讀過這個旗標，那一處隨函式一起拿掉了。
+
+**Q3。** 是同一批。`61cd8ed` 在 `lib.rs` 加 247 行、刪 0 行。`ee8f9d4` 相對 `d4dafe4` 刪 247 行、加 0 行。兩批行的多重集合相等。
+
+**Q4。** 數字在 §8.6。警告與 v0.149.0 的比較：拿掉前的 `cargo check` 就是開工單上的 v0.149.0 引擎（`20:15:03`–`20:15:11`），拿掉後（`20:15:12`–`20:15:19`）去掉行號逐條相同，順序也相同。Linux 解譯器 18 條、`oo` 1 條；Windows 解譯器 19 條、`oo` 1 條。四次檢查 rc 都是 0，`^error` 0。
 
 ### 8.5 探針
 
+本卡沒有新探針。既有探針沒有改。
+
 ### 8.6 數字
 
+主機 `gali-pc-26`，rustc 1.96.1。快照 `/home/gali/tmp/q150/oo`：inode 36725839，nlink 1，12302136 位元組，sha256 `f6fb3c4355b64a847c37ade5fe75582613c81827b45e70e88223c4d22441db91`。印出 `oo v0.149.0-1502-gaa50661`。建置當下 `git describe` 是 `v0.149.0-1502-gaa50661+`。二進位沒有 `+`：`oo` 的建置腳本在抄入之前的乾淨樹上跑過，抄入 `lib.rs` 沒有讓它重跑。沒有為了這一行重編。v0.149.0 極 inode 36728558，nlink 2，12338384 位元組，sha256 `91248a9b7bb9330b6d83eefe330838552903e4de49034cc82af3c4ccbbdc8aa5`，印出 `oo v0.149.0`。鏈結束時仍是這顆。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`，位址空間 16 GB。
+
+*   第一輪 `20:15:19`–`20:32:05`，rc 101。327916 位元組，raw `dbc06a1815e2a9ed0cc0b5fd3d7b525e319c3d8ed5bc6d18cdb42e2790aeecbc`，norm `c9684801e0ba7063588bd1e36aaadd84ab71853234973b1bd536e7f9b96a1733`，4112 行。results 342，passed 3085，failed 1，test_ok 3085，Running_lstrip 339，running 342，error_prefix 2，BrokenPipe 0，panicked 1。失敗的是 `what_it_says_is_what_happened_probe_test::r13_an_accepted_peer_is_recorded_or_the_command_says_it_was_not`：advertise 回 `Error: #peer_closed`。`21:44` 單獨重跑這一支，rc 0，0.19 秒。
+*   第二輪 `20:32:05`–`20:47:58`，rc 0。327016 位元組，raw `23059adc8fb8c53b5e8f91c523e8ca9e31a9471ed64dc65d70e2778b6d0ff05c`，norm `103ff01bad2ac3ed5ef3774c8a84038378591c094e1cf371016f6c12ec6f17a0`，4112 行。results 342，passed 3086，failed 0，test_ok 3086，Running_lstrip 339，running 342，Doc-tests 3，error_prefix 0，BrokenPipe 0，panicked 0。
+*   第三輪 `20:47:58`–`21:03:47`，rc 0。327024 位元組，raw `b05b4adfb899ef1f73624798791a8a47b02f84bd481f610ab6ddd85afc9743fe`，norm `0b0d3762d6daada1741397cd005496084c137b69dda821655d69471ce75fbb82`，4112 行。與第二輪一樣 342／3086／0。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都沒有紅。
+
+Conformance，空目錄 `/home/gali/tmp/q150/conf.d/plain`，`21:03:47`–`21:03:56`：前 0、後 0、rc 0，213／213。
+
+身分紅線與 v0.149.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`（這次 `21:03:58`–`21:04:37`，v0.149.0 `21:04:37`–`21:05:16`）。
+
+盤點 `cand149.py`：這次 `21:05:16`–`21:20:18`，v0.149.0 `21:20:18`–`21:35:24`。兩邊 555 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv149/wd` 前後都是 0。
+
+去掉時間、MB、版本字、以及 `memory allocation of N bytes` 這句之後，還差下面這些。兩邊的結束碼與讀到的值相同。
+
+*   四千長引用鏈，兩邊 rc 134。溢位訊息裡的數字 `1106868` → `1087138`。
+*   `self a`，兩邊演化 rc 0、提交 rc 0。配置失敗訊息裡的位元組數 `75` → `1520`，截到固定寬度之後尾巴是 `failed not` 與 `failed n`。
+*   三格 `random` 的根：`80aecb6c96fb` → `322db0fe5104`，`15c7525f9b48` → `70c03d7e6ace`，`007518af8a10` → `47f368236ea0`。讀數都是 `#true`。
+
+四十份掃描 `21:35:24`–`21:42:59`，rc 0，40 份對 `pre149`。去掉時間、MB、版本字之後，39 份逐行相同。`q117/outside` 有兩行的位址不同，讀數仍是 `2` 與 `2 ;; %effect: #nondet`：`effect then reader`、`effect reader same file`。
+
 ### 8.7 你認為需要改規格之處
+
+無。
 
 ## 9. 驗收（驗收方填）
