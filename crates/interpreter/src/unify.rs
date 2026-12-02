@@ -846,6 +846,16 @@ impl Ouroboros {
         if two_writes && matches!(a, Value::Thunk { .. }) {
             return two_applications(a, b);
         }
+        // Q-149: a value written now and the same value read back from
+        // history are one value. History spells a combo's effect as its
+        // `%effect` field (O61); the value written now carries it in its tag.
+        // Judged once forced: a record's field is a recipe until then, and
+        // history holds its answer.
+        if id_a != id_b {
+            if let Some(stored_is_a) = one_stored_value(&a, &b) {
+                return if stored_is_a { a } else { b };
+            }
+        }
 
         // Type-marker × Range (E1) — acceptance repair: this early arm owns
         // ONLY the new value kind (Range). Every other kind DECLINES to the
@@ -2007,4 +2017,18 @@ fn holds_a_node(v: &Value, depth: u8) -> bool {
         Value::Union(members) => members.iter().any(inside),
         _ => false,
     }
+}
+
+/// Q-149: `Some(a holds the field)` when `a` and `b` differ only in how their
+/// effect is spelled: one carries O61's `%effect` field, the other the tag,
+/// and their stored identities are the same.
+fn one_stored_value(a: &Value, b: &Value) -> Option<bool> {
+    let (Value::Combo(ca), Value::Combo(cb)) = (a, b) else { return None };
+    let (fa, fb) = (ca.meta.contains_key("effect"), cb.meta.contains_key("effect"));
+    if fa == fb || (ca.effect.is_pure() && cb.effect.is_pure()) {
+        return None;
+    }
+    let da = crate::bn_serial::content_digest(&a.for_cas_storage());
+    let db = crate::bn_serial::content_digest(&b.for_cas_storage());
+    (da == db).then_some(fa)
 }

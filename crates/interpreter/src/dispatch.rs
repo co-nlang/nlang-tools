@@ -177,6 +177,13 @@ pub(crate) fn is_rule_cocoon(c: &ComboVal) -> bool {
             || c.get_field("%bodies").is_some())
 }
 
+/// Q-149: a body's key is the identity history stores for it (spans
+/// unknown, effects written as `%effect`), so a body written now and the
+/// same body read back are one entry.
+fn body_key(v: &Value) -> String {
+    format!("{{{}}}", hex::encode(crate::bn_serial::content_digest(&v.for_cas_storage())))
+}
+
 /// Bodies of one branch are a set keyed by each body's content digest.
 /// The key sorts, so which side arrived first is not in the bytes, and a
 /// body already in the set is the same entry. One body is that body.
@@ -193,10 +200,7 @@ pub(crate) fn join_rule_cocoons(a: ComboVal, b: ComboVal) -> Value {
             }
         } else {
             let v = Value::Combo(c);
-            set.insert(
-                format!("{{{}}}", hex::encode(crate::bn_serial::content_digest(&v))),
-                v,
-            );
+            set.insert(body_key(&v), v);
         }
     }
     if set.len() == 1 {
@@ -364,11 +368,7 @@ pub(crate) fn canonical_bodies(v: Value) -> Value {
                     std::collections::BTreeMap::new();
                 for (_, b) in bs.data.iter() {
                     let b = canonical_bodies(b.clone());
-                    let key = format!(
-                        "{{{}}}",
-                        hex::encode(crate::bn_serial::content_digest(&b))
-                    );
-                    set.insert(key, b);
+                    set.insert(body_key(&b), b);
                 }
                 if set.len() == 1 {
                     return set.into_values().next().unwrap();
