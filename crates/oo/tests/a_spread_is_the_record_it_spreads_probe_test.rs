@@ -18,7 +18,8 @@
 // appends 3 bytes, `x, yy` in two evolves 1; alike, three or four spreads
 // append as two; written again over a commit, "Nothing to commit". With
 // `r: mk "x"`, `q: { ...r }` written twice appends `r`'s effect again, and
-// so does `q: { ...r }` met with `q: { b: 1 }`. Q-151 builds two writes of a
+// so does `q: { ...r }` met with `q: { b: 1 }`; `...r` written twice at the
+// root appends it three times (v0.150.0 too). Q-151 builds two writes of a
 // coordinate into records in the write's universe: the fields a call built
 // carry its input, and the universe's own merge forced two such effect
 // applications as bookkeeping, answering `_`, so the field went; a name's
@@ -37,8 +38,8 @@
 // Not here (named in the order, new Inbox rows): a field a call spread wrote,
 // read by a reader written later (`q: { m: a }`), is done again, and so is a
 // name's call-made record spread through a function that returns it (v0.151.0
-// on; v0.150.0 right); a name spread at the root twice (`...r`) is done again
-// (v0.150.0 too).
+// on; v0.150.0 right); a name spread in a list element written twice reads
+// `_` (v0.150.0 too).
 
 use std::fs;
 use std::process::{Command, Stdio};
@@ -256,6 +257,7 @@ const NAMES: &[Case] = &[
     ("a name beside a field of its own, then a sibling", &["{G}\n{MK}\nr: mk \"x\"\nq: { ...r, c: g \"zzz\" }\nq: { b: 1 }"], "[_.q.a, _.q.c]", "e0:0/c0:4", T2),
     ("a name spread, then a reader", &["{G}\n{MK}\nr: mk \"x\"\nq: { ...r }\nq: { m: a }"], "[_.q.a, _.q.m]", "e0:0/c0:1", T2),
     ("a literal record through a function that returns it, then a sibling", &["{G}\nr: { a: g \"x\" }\nf: (x -> x)\nq: { ...(f r) }\nq: { b: 1 }"], "_.q.a", "e0:0/c0:1", T),
+    ("a name spread at the root, twice", &["{G}\n{MK}\nr: mk \"x\"\n...r\n...r"], "_.a", "e0:0/c0:1", T),
     // As v0.152.0.
     ("a name spread once (as v0.152.0)", &["{G}\n{H}\nq: { ...r }"], "_.q.a", "e0:0/c0:3", T),
     ("two names, not spread (as v0.152.0)", &["{G}\n{H}\nq: r\nq: s"], "_.q.a", "e0:0/c0:3", T),
