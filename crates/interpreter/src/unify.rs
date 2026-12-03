@@ -558,10 +558,12 @@ impl Ouroboros {
                     if closure.is_empty() && matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }) =>
                 {
                     let mut c = self.write_context()?;
-                    Some(match self.eval(expr, &mut c) {
+                    // Q-153: building is bookkeeping (D46 (2)): a call it
+                    // applies does no effect at evolve.
+                    Some(crate::bookkeeping(|| match self.eval(expr, &mut c) {
                         Value::Combo(m) if !m.pending_spreads.is_empty() => self.expand_combo_pending(m, &mut c),
                         o => o,
-                    })
+                    }))
                 }
                 _ => None,
             }
@@ -584,10 +586,11 @@ impl Ouroboros {
                     {
                         // Q-151: in the write's universe, its spreads landed.
                         let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
-                        Some(match self.eval(expr, &mut c) {
+                        // Q-153: bookkeeping, as above.
+                        Some(crate::bookkeeping(|| match self.eval(expr, &mut c) {
                             Value::Combo(m) if !m.pending_spreads.is_empty() => self.expand_combo_pending(m, &mut c),
                             o => o,
-                        })
+                        }))
                     }
                     _ => None,
                 }
@@ -889,9 +892,12 @@ impl Ouroboros {
         // applied in place, a method of its own record) is forced here as
         // bookkeeping; one that left an effect undone is an effect recipe.
         // Q-148: so is the meet that judges a write (meet_clash, D113).
+        // Q-153: an application that carries a call's input (a field a call
+        // built, landed by a spread) is one too: forced here it answered `_`
+        // and the field was dropped.
         let merging = crate::UNMETERED_MERGE.with(|c| c.get()) || crate::JUDGING_WRITE.with(|c| c.get());
         if merging
-            && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure()))
+            && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, .. } if !effect.is_pure()))
         {
             if let Some(m) = more_applications(&a, &b) {
                 return m;
@@ -1415,9 +1421,10 @@ impl Ouroboros {
                     }
                     // Q-152: a write landing is a new write: an effect
                     // application it brings is not one the working set holds,
-                    // however alike (Q-126 clause 3).
+                    // however alike (Q-126 clause 3), with a call's input or not
+                    // (Q-153).
                     let fresh_effect = crate::LANDING.with(|c| c.get())
-                        && matches!(&vb, Value::Thunk { effect, context: None, .. } if !effect.is_pure());
+                        && matches!(&vb, Value::Thunk { effect, .. } if !effect.is_pure());
                     if !fresh_effect && holds_field_(&va, &vb, !crate::LANDING.with(|c| c.get())) {
                         out.insert(key.clone(), va);
                         continue;

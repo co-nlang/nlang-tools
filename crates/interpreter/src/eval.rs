@@ -1283,7 +1283,8 @@ impl Ouroboros {
                 let forced = self.force_spread_source(src.clone(), ctx);
                 match forced {
                     Value::Top | Value::TopCaused { .. } => still.push((src, orig)),
-                    v => landed.push(v),
+                    // Q-153: what a name brings in is read there.
+                    v => landed.push(readers_of_a_name(&orig, v)),
                 }
             }
             if landed.is_empty() {
@@ -3747,4 +3748,42 @@ thread_local! {
 thread_local! {
     /// D131: `own_effect` is predicting (names read outside a call are pure).
     static OWN_EFFECT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Q-153: a spread of a name brings in that name's fields as readings of
+/// them (Q-145: a field a spread brings in is written in its source and
+/// read in its holder), as `q: r` holds a reading of `r`. Met and built into
+/// a record, or spread at the root again, the holder keeps what its writes
+/// wrote, not the name's own effect applications written again.
+fn readers_of_a_name(orig: &Value, v: Value) -> Value {
+    let Value::Thunk { expr, closure, .. } = orig else {
+        return v;
+    };
+    let core = match &expr.kind {
+        ExprKind::Spread(inner) => inner.as_ref(),
+        _ => expr.as_ref(),
+    };
+    let ExprKind::Path(p) = &core.kind else {
+        return v;
+    };
+    if p.anchor != PathAnchor::Bare || p.segments.is_empty() {
+        return v;
+    }
+    let Value::Combo(mut c) = v else {
+        return v;
+    };
+    for (k, f) in c.data.iter_mut() {
+        if f.effect().is_pure() || k.starts_with(['%', '/', '@', '~']) {
+            continue;
+        }
+        let mut q = p.clone();
+        q.segments.push(k.clone());
+        *f = Value::Thunk {
+            expr: Box::new(Expr { kind: ExprKind::Path(q), span: nlang_parser::ast::Span::unknown() }),
+            closure: closure.clone(),
+            context: None,
+            effect: f.effect(),
+        };
+    }
+    Value::Combo(c)
 }
