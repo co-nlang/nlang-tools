@@ -184,6 +184,36 @@ fn two_applications(a: Value, b: Value) -> Value {
     crate::value::pending_meet(a, b)
 }
 
+/// Q-152: two effect applications met in the universe's own merge are one
+/// expression `e1 & e2` (an `e1 & … & en` already kept takes one more):
+/// observing it does each once (Q-126 clause 3). Kept as a meet left for the
+/// node, two sides stored alike were one field to the observation, done
+/// once: a record written four times did three. Their frames are one: alike,
+/// or each the written node the two writes meet on (D118: a field of a met
+/// node reads its names there); a call's input is not joined to another.
+fn more_applications(a: &Value, b: &Value) -> Option<Value> {
+    let (
+        Value::Thunk { expr: e1, closure: c1, context: None, effect: f1 },
+        Value::Thunk { expr: e2, closure: c2, context: None, effect: f2 },
+    ) = (a, b)
+    else {
+        return None;
+    };
+    let one_frame = c1.len() == c2.len()
+        && c1.iter().zip(c2.iter()).all(|(f, g)| {
+            std::sync::Arc::ptr_eq(f, g) || f.content_hash() == g.content_hash() || (f.node_id != 0 && g.node_id != 0)
+        });
+    one_frame.then(|| Value::Thunk {
+        expr: Box::new(nlang_parser::ast::Expr {
+            kind: nlang_parser::ast::ExprKind::Meet(e1.clone(), e2.clone()),
+            span: nlang_parser::ast::Span::unknown(),
+        }),
+        closure: c1.clone(),
+        context: None,
+        effect: f1.union(*f2),
+    })
+}
+
 /// Q-092: a write that reads the universe met a value whose syntax this
 /// engine cannot write back. Refused rather than kept without one side.
 fn cannot_keep(v: &Value) -> Value {
@@ -863,6 +893,9 @@ impl Ouroboros {
         if merging
             && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure()))
         {
+            if let Some(m) = more_applications(&a, &b) {
+                return m;
+            }
             return crate::value::pending_meet(a, b);
         }
         let (a, b) = if merging && [&a, &b].iter().any(|v| matches!(v, Value::Thunk { .. })) {
@@ -1380,7 +1413,12 @@ impl Ouroboros {
                         out.insert(key.clone(), vb);
                         continue;
                     }
-                    if holds_field_(&va, &vb, !crate::LANDING.with(|c| c.get())) {
+                    // Q-152: a write landing is a new write: an effect
+                    // application it brings is not one the working set holds,
+                    // however alike (Q-126 clause 3).
+                    let fresh_effect = crate::LANDING.with(|c| c.get())
+                        && matches!(&vb, Value::Thunk { effect, context: None, .. } if !effect.is_pure());
+                    if !fresh_effect && holds_field_(&va, &vb, !crate::LANDING.with(|c| c.get())) {
                         out.insert(key.clone(), va);
                         continue;
                     }

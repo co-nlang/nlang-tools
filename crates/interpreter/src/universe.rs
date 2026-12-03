@@ -1205,7 +1205,11 @@ fn refresh_thunk_effects(engine: &Ouroboros, ctx: &crate::EvalContext, val: &mut
             let now = engine.predict_effect(expr, ctx);
             // Q-132: the frame it carries, whether or not its own label moved.
             in_frames(2, closure, |v| refresh_thunk_effects(engine, ctx, v));
-            *effect = now;
+            // Q-152: a meet left for the node does what its sides do; its
+            // label is theirs, not the prediction of the two names it reads.
+            let sides = closure.first().filter(|f| crate::value::is_meet_frame(f))
+                .map_or(EffectTag::Pure, |f| f.local.values().fold(EffectTag::Pure, |e, v| e.union(v.effect())));
+            *effect = now.union(sides);
         }
         Value::Combo(c) => {
             let q129_before = fields_effect(c);
