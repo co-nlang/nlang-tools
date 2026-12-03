@@ -275,7 +275,8 @@ pub fn fold(
         let c = injection.combo;
         members.push(Value::Combo(c.clone()));
         let folding = crate::FOLDING.with(|f| f.replace(true));
-        let met = engine.unify_universe(Value::Combo(acc), Value::Combo(c));
+        // Q-151: judged in the write: the members so far, and this one.
+        let met = engine.unify_universe_in_write(acc, c);
         crate::FOLDING.with(|f| f.set(folding));
         match met {
             Value::Combo(m) => acc = m,
