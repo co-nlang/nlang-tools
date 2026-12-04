@@ -3780,6 +3780,13 @@ fn readers_of_a_name(orig: &Value, v: Value) -> Value {
         let h = w.segments[0].trim();
         closure.iter().any(|f| f.data.contains_key(h) || f.local.contains_key(h))
     });
+    // Q-156: a parameter written there with no name's mark is not read as
+    // itself: the field stays the argument's own (each call's record is
+    // its own write).
+    let param = written.as_ref().is_some_and(|w| {
+        let h = w.segments[0].trim();
+        closure.iter().rev().find(|f| f.data.contains_key(h) || f.local.contains_key(h)).is_some_and(|f| f.node_id == 0)
+    });
     if marked.is_none() && written.is_none() {
         return v;
     }
@@ -3808,6 +3815,7 @@ fn readers_of_a_name(orig: &Value, v: Value) -> Value {
         let e = f.effect();
         *f = if os.is_empty() {
             match &written {
+                Some(_) if param => continue,
                 Some(w) => reader(w, k, closure, e),
                 None => continue,
             }
