@@ -2371,7 +2371,8 @@ impl Ouroboros {
                     Value::Thunk { context: None, .. } if ctx.context_value.is_some() => {
                         self.force_once(v, ctx)
                     }
-                    other => other,
+                    // Q-155: a record read by a name says so.
+                    other => crate::value::read_as_name(other, expr, &ctx.scopes),
                 }
             }
             ExprKind::Apply(f, a) => {
@@ -3763,26 +3764,55 @@ fn readers_of_a_name(orig: &Value, v: Value) -> Value {
         ExprKind::Spread(inner) => inner.as_ref(),
         _ => expr.as_ref(),
     };
-    let ExprKind::Path(p) = &core.kind else {
-        return v;
+    // Q-155: a record a name reads as brings in readings of that name's
+    // fields, whatever the source is written as (`f r`; `h r` with
+    // `h: (x -> { ...x })`, where `x` is bound in the spread's own scope).
+    // A name written there and not bound in that scope reads as itself.
+    let marked = match &v {
+        Value::Combo(c) => c.read_as.clone(),
+        _ => None,
     };
-    if p.anchor != PathAnchor::Bare || p.segments.is_empty() {
+    let written = match &core.kind {
+        ExprKind::Path(p) if p.anchor == PathAnchor::Bare && !p.segments.is_empty() => Some(p.clone()),
+        _ => None,
+    };
+    let local = written.as_ref().is_some_and(|w| {
+        let h = w.segments[0].trim();
+        closure.iter().any(|f| f.data.contains_key(h) || f.local.contains_key(h))
+    });
+    if marked.is_none() && written.is_none() {
         return v;
     }
     let Value::Combo(mut c) = v else {
         return v;
     };
+    let reader = |p: &nlang_parser::ast::Path, k: &str, cl: &Vec<std::sync::Arc<crate::value::ComboVal>>, e: crate::value::EffectTag| {
+        let mut q = p.clone();
+        q.segments.push(k.to_string());
+        Value::Thunk {
+            expr: Box::new(Expr { kind: ExprKind::Path(q), span: nlang_parser::ast::Span::unknown() }),
+            closure: cl.clone(),
+            context: None,
+            effect: e,
+        }
+    };
     for (k, f) in c.data.iter_mut() {
         if f.effect().is_pure() || k.starts_with(['%', '/', '@', '~']) {
             continue;
         }
-        let mut q = p.clone();
-        q.segments.push(k.clone());
-        *f = Value::Thunk {
-            expr: Box::new(Expr { kind: ExprKind::Path(q), span: nlang_parser::ast::Span::unknown() }),
-            closure: closure.clone(),
-            context: None,
-            effect: f.effect(),
+        let os = match (&marked, &written) {
+            (_, Some(_)) if !local => Vec::new(),
+            (Some(m), _) => m.of(k),
+            _ => Vec::new(),
+        };
+        let e = f.effect();
+        *f = if os.is_empty() {
+            match &written {
+                Some(w) => reader(w, k, closure, e),
+                None => continue,
+            }
+        } else {
+            os.iter().map(|o| reader(&o.path, k, &o.scopes, e)).reduce(crate::value::pending_meet).expect("an origin")
         };
     }
     Value::Combo(c)

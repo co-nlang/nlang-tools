@@ -1244,12 +1244,16 @@ impl Ouroboros {
             d
         });
         SETTLE.with(|t| t.borrow_mut().push(Vec::new()));
+        // Q-155: what of the meet is a name's record.
+        let read_as = if a.read_as.is_some() || b.read_as.is_some() { crate::value::read_as_met(&a, &b) } else { None };
         let inner = self.unify_combo_inner(a, b, ctx);
         let settle = SETTLE.with(|t| t.borrow_mut().pop()).unwrap_or_default();
         MEETING.with(|m| m.borrow_mut().truncate(depth));
         match inner {
             Value::Combo(c) => {
                 let mut c = self.normalize_table(c, ctx);
+                // Q-155: a meet is a name's record where its sides are.
+                c.read_as = read_as;
                 if !from.is_empty() {
                     from.sort_unstable();
                     from.dedup();

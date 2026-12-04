@@ -4432,6 +4432,21 @@ impl Ouroboros {
     }
 
     pub(crate) fn force_once(&self, val: Value, ctx: &mut EvalContext) -> Value {
+        // Q-155: a recipe a name read, forced, is that name's record.
+        let recipe = match &val {
+            Value::Thunk { expr, closure, .. } if crate::value::recipes_read_as() => {
+                crate::value::recipe_key(expr, closure).map(|k| (k, closure.last().cloned()))
+            }
+            _ => None,
+        };
+        let out = self.force_once_unmarked(val, ctx);
+        match recipe {
+            Some((k, last)) => crate::value::read_as_recipe(out, Some(k), last.as_ref()),
+            None => out,
+        }
+    }
+
+    fn force_once_unmarked(&self, val: Value, ctx: &mut EvalContext) -> Value {
         if APPLIED.with(|c| c.replace(false)) {
             return self.force_once_metered(val, ctx);
         }
@@ -6513,6 +6528,31 @@ impl Ouroboros {
     }
 
     fn navigate_segments(
+        &self,
+        start: Value,
+        segments: &[String],
+        ctx: &mut EvalContext,
+        path_prefix: &str,
+    ) -> Value {
+        // Q-155: a field of a record a name reads as reads as that name's
+        // field (`x.r` with `x` given `p` is `p.r`).
+        let head = match &start {
+            Value::Combo(c) => c.read_as.clone(),
+            _ => None,
+        };
+        let out = self.navigate_segments_unmarked(start, segments, ctx, path_prefix);
+        let first = segments.first().map(|s| s.trim().to_string());
+        match head.as_ref().zip(first.as_ref()).map(|(h, f)| h.of(f)) {
+            Some(os) if os.len() == 1 => {
+                let mut p = os[0].path.clone();
+                p.segments.extend(segments.iter().map(|s| s.trim().to_string()));
+                crate::value::read_as_path(out, &p, &os[0].scopes)
+            }
+            _ => out,
+        }
+    }
+
+    fn navigate_segments_unmarked(
         &self,
         start: Value,
         segments: &[String],
