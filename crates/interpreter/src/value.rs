@@ -1280,6 +1280,144 @@ pub struct ComboVal {
     pub node_id: u64,
     #[serde(skip, default)]
     pub merged_from: Vec<u64>,
+    /// Q-155: the name this record was read as, and the scope it was read
+    /// in. Evaluation machinery only — not identity, not equality.
+    #[serde(skip, default)]
+    pub read_as: Option<Arc<ReadAs>>,
+}
+
+/// Q-155: where a record was read by name: each name it is, with the
+/// fields that are that name's (`None`: all of them).
+pub struct ReadAs {
+    pub origins: Vec<Origin>,
+}
+
+pub struct Origin {
+    pub path: nlang_parser::ast::Path,
+    pub scopes: Vec<Arc<ComboVal>>,
+    pub only: Option<Vec<String>>,
+}
+
+impl ReadAs {
+    pub(crate) fn of(&self, k: &str) -> Vec<&Origin> {
+        self.origins.iter().filter(|o| o.only.as_ref().is_none_or(|x| x.iter().any(|y| y == k))).collect()
+    }
+}
+
+impl std::fmt::Debug for ReadAs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ps: Vec<_> = self.origins.iter().map(|o| (&o.path.segments, &o.only)).collect();
+        write!(f, "ReadAs({ps:?})")
+    }
+}
+
+/// Q-155: a meet of records is a name's record in the fields every side
+/// that holds them reads as a name.
+pub(crate) fn read_as_met(a: &ComboVal, b: &ComboVal) -> Option<Arc<ReadAs>> {
+    fn same(x: &Origin, y: &Origin) -> bool {
+        x.path.segments == y.path.segments
+            && x.scopes.len() == y.scopes.len()
+            && x.scopes.iter().zip(&y.scopes).all(|(p, q)| Arc::ptr_eq(p, q))
+    }
+    let of = |c: &ComboVal, k: &str| -> Vec<Origin> {
+        c.read_as
+            .as_ref()
+            .map(|r| r.of(k).into_iter().map(|o| Origin { path: o.path.clone(), scopes: o.scopes.clone(), only: None }).collect())
+            .unwrap_or_default()
+    };
+    let mut out: Vec<Origin> = Vec::new();
+    let keys: Vec<&String> = a.data.keys().chain(b.data.keys().filter(|k| !a.data.contains_key(*k))).collect();
+    for k in keys {
+        let (ina, inb) = (a.data.contains_key(k), b.data.contains_key(k));
+        let (xa, xb) = (if ina { of(a, k) } else { Vec::new() }, if inb { of(b, k) } else { Vec::new() });
+        if (ina && xa.is_empty()) || (inb && xb.is_empty()) {
+            continue;
+        }
+        for o in xa.into_iter().chain(xb) {
+            match out.iter_mut().find(|e| same(e, &o)) {
+                Some(e) => e.only.get_or_insert_with(Vec::new).push(k.clone()),
+                None => out.push(Origin { only: Some(vec![k.clone()]), ..o }),
+            }
+        }
+    }
+    (!out.is_empty()).then(|| Arc::new(ReadAs { origins: out }))
+}
+
+/// Q-155: a record a name reads as is that name's record: it says so. The
+/// first name it was read as stays (`f: (x -> x)` gives back `r`'s record).
+pub(crate) fn read_as_name(v: Value, expr: &nlang_parser::ast::Expr, scopes: &[Arc<ComboVal>]) -> Value {
+    let nlang_parser::ast::ExprKind::Path(p) = &expr.kind else {
+        return v;
+    };
+    if p.anchor != nlang_parser::ast::PathAnchor::Bare || p.segments.is_empty() {
+        return v;
+    }
+    let first = p.segments[0].trim();
+    if first == "_" || first.starts_with(['~', '%', '@', '#', '/', '$']) {
+        return v;
+    }
+    read_as_path(v, p, scopes)
+}
+
+/// Q-155: mark `v` as read by the path `p` in `scopes` (first mark stays).
+pub(crate) fn read_as_path(v: Value, p: &nlang_parser::ast::Path, scopes: &[Arc<ComboVal>]) -> Value {
+    match v {
+        Value::Combo(mut c) if c.read_as.is_none() => {
+            c.read_as = Some(Arc::new(ReadAs { origins: vec![Origin { path: p.clone(), scopes: scopes.to_vec(), only: None }] }));
+            Value::Combo(c)
+        }
+        // A recipe not yet forced: the record it forces to says the name.
+        Value::Thunk { ref expr, ref closure, .. } => {
+            if let Some(k) = recipe_key(expr, closure) {
+                let ra = Arc::new(ReadAs { origins: vec![Origin { path: p.clone(), scopes: scopes.to_vec(), only: None }] });
+                let w = Arc::downgrade(closure.last().expect("key"));
+                RECIPE_READ_AS.with(|m| {
+                    m.borrow_mut().entry(k).or_insert((w, ra));
+                });
+            }
+            v
+        }
+        o => o,
+    }
+}
+
+thread_local! {
+    /// Q-155: recipes a name read before they were forced, by where the
+    /// recipe is written and the frame it closes over.
+    static RECIPE_READ_AS: std::cell::RefCell<std::collections::HashMap<(usize, usize, usize, usize), (std::sync::Weak<ComboVal>, Arc<ReadAs>)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+pub(crate) fn recipe_key(expr: &nlang_parser::ast::Expr, closure: &[Arc<ComboVal>]) -> Option<(usize, usize, usize, usize)> {
+    if expr.span.is_unknown() {
+        return None;
+    }
+    let last = closure.last()?;
+    Some((expr.span.start, expr.span.end, Arc::as_ptr(last) as usize, closure.len()))
+}
+
+/// Q-155: a recipe a name read, forced, is that name's record.
+pub(crate) fn read_as_recipe(v: Value, key: Option<(usize, usize, usize, usize)>, last: Option<&Arc<ComboVal>>) -> Value {
+    let (Some(k), Some(last)) = (key, last) else {
+        return v;
+    };
+    match v {
+        Value::Combo(mut c) if c.read_as.is_none() => {
+            let ra = RECIPE_READ_AS.with(|m| {
+                let m = m.borrow();
+                m.get(&k).and_then(|(w, ra)| w.upgrade().filter(|f| Arc::ptr_eq(f, last)).map(|_| ra.clone()))
+            });
+            if ra.is_some() {
+                c.read_as = ra;
+            }
+            Value::Combo(c)
+        }
+        o => o,
+    }
+}
+
+pub(crate) fn recipes_read_as() -> bool {
+    RECIPE_READ_AS.with(|m| !m.borrow().is_empty())
 }
 
 static NEXT_NODE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -1692,6 +1830,7 @@ impl Clone for ComboVal {
             legacy_local: self.legacy_local.clone(),
             node_id: self.node_id,
             merged_from: self.merged_from.clone(),
+            read_as: self.read_as.clone(),
         }
     }
 }
@@ -1717,6 +1856,7 @@ impl Default for ComboVal {
             legacy_local: IndexMap::new(),
             node_id: 0,
             merged_from: Vec::new(),
+            read_as: None,
         }
     }
 }
@@ -4639,6 +4779,7 @@ impl ComboVal {
             legacy_local: self.legacy_local.clone(),
             node_id: 0,
             merged_from: Vec::new(),
+            read_as: None,
         }));
         let h = ContentHash {
             algorithm: HashAlgorithm::Sha256,
