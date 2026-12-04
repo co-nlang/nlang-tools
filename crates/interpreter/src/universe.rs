@@ -2596,7 +2596,9 @@ impl Universe {
             effect: te,
         });
         let outer = crate::READ_WORLD.with(|c| c.replace(false));
+        let outer_spread = crate::ROOT_SPREAD.with(|c| c.replace(true));
         let expanded = engine.expand_combo_pending(holder, &mut ctx);
+        crate::ROOT_SPREAD.with(|c| c.set(outer_spread));
         let read = crate::READ_WORLD.with(|c| c.get());
         crate::READ_WORLD.with(|c| c.set(outer || read));
         // D110: `...s` that read the universe lands each field as a reading

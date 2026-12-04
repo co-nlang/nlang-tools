@@ -1356,6 +1356,17 @@ pub(crate) fn read_as_name(v: Value, expr: &nlang_parser::ast::Expr, scopes: &[A
     if first == "_" || first.starts_with(['~', '%', '@', '#', '/', '$']) {
         return v;
     }
+    // Q-156: a parameter (bound in a call's frame, no written node) is no
+    // name a record is read as: two calls with alike arguments have alike
+    // frames, and their readings were met into one.
+    if scopes
+        .iter()
+        .rev()
+        .find(|f| f.data.contains_key(first) || f.local.contains_key(first))
+        .is_some_and(|f| f.node_id == 0)
+    {
+        return v;
+    }
     read_as_path(v, p, scopes)
 }
 

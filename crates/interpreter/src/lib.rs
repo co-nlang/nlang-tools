@@ -140,6 +140,8 @@ thread_local! {
     /// bookkeeping (is it ⊥, did it read the universe, did a call make it).
     /// An effect is not done there: the builtin answers `_`.
     pub(crate) static NO_EFFECTS: std::cell::Cell<u32> = std::cell::Cell::new(0);
+    /// Q-156: a root's spread is being expanded (evolve lands its keys).
+    pub(crate) static ROOT_SPREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-148: the working set's members are being folded.
     pub(crate) static FOLDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-148: the universe is judging whether to take a write (meet_clash).
@@ -4244,8 +4246,11 @@ impl Ouroboros {
                 // walked every record the argument reaches (two ways back:
                 // 2^L). Outside it, forcing them is observable (an effect in
                 // an inline record's field) and stays as it was.
+                // Q-156: nor while a root's spread is expanded: evolve forced
+                // the copy's effects with nothing kept, and the fields the
+                // spread lands were done again by the commit.
                 let rules_dispatch = matches!(c.get_field("%rules"), Some(Value::Combo(_)))
-                    && WALK_KEPT.with(|k| k.borrow().is_some());
+                    && (WALK_KEPT.with(|k| k.borrow().is_some()) || ROOT_SPREAD.with(|r| r.get()));
                 if let (Value::Combo(ref ac), false) = (&arg, rules_dispatch) {
                     for (k, v) in &ac.fields() {
                         if k.starts_with('%') {
