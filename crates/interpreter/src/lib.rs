@@ -131,6 +131,8 @@ thread_local! {
     /// Q-126: the next force is a chosen branch doing its body: an
     /// application, not a field of the node the table was written in.
     pub(crate) static APPLIED: std::cell::Cell<bool> = std::cell::Cell::new(false);
+    /// Q-154: the written record whose field, as written, is being forced.
+    static FIELD_OF: std::cell::RefCell<Option<(std::sync::Arc<ComboVal>, Expr)>> = const { std::cell::RefCell::new(None) };
     /// Q-126: the last application's number. Each binding of `$` (a pipe, a
     /// call, a thunk carrying its input) is one application.
     pub(crate) static APPLICATIONS: std::cell::Cell<u64> = std::cell::Cell::new(0);
@@ -623,6 +625,40 @@ fn field_carries_an_input(frame: &ComboVal, expr: &Expr) -> bool {
     [&frame.data, &frame.rules, &frame.types, &frame.meta, &frame.system, &frame.local]
         .iter()
         .any(|a| a.values().any(|v| matches!(v, Value::Thunk { expr: e, context: Some(_), .. } if **e == *expr)))
+}
+
+/// Q-154: a field whose frame is no written node: it carries a call's
+/// input on the frame that call made (built in a write's universe and
+/// read back, Q-151), or it is a pending meet (its frame is the meet's).
+/// Forced alone, what it did would be kept on no frame.
+fn kept_on_no_node(v: &Value) -> bool {
+    match v {
+        Value::Thunk { context: Some(_), closure, .. } => {
+            closure.last().is_some_and(|f| !crate::value::is_meet_frame(f) && !frame_node(f).0)
+        }
+        Value::Thunk { closure, .. } => closure.last().is_some_and(|f| crate::value::is_meet_frame(f)),
+        _ => false,
+    }
+}
+
+/// Q-154: a written record holding such a field: the node it is kept on.
+fn holder_of(c: &ComboVal) -> Option<std::sync::Arc<ComboVal>> {
+    (c.node_id != 0 && c.data.values().any(kept_on_no_node)).then(|| std::sync::Arc::new(c.clone()))
+}
+
+/// Q-154: `f` forcing `v`, a field of `holder` as written.
+fn as_field_of<R>(holder: &Option<std::sync::Arc<ComboVal>>, v: &Value, f: impl FnOnce() -> R) -> R {
+    let set = match (holder, v) {
+        (Some(h), Value::Thunk { expr, .. }) if kept_on_no_node(v) => Some((h.clone(), (**expr).clone())),
+        _ => None,
+    };
+    if set.is_none() {
+        return f();
+    }
+    let outer = FIELD_OF.with(|w| w.replace(set));
+    let r = f();
+    FIELD_OF.with(|w| *w.borrow_mut() = outer);
+    r
 }
 
 /// Q-126: which written node a frame is a view of (D118 `node_id`); a frame
@@ -4423,6 +4459,14 @@ impl Ouroboros {
                 {
                     fs.push(f.clone());
                 }
+                // Q-154: a field that would be kept on no frame, forced as a
+                // field of a written record, is that record's field: a reader
+                // that finds it there by name reads what it did.
+                if kept_on_no_node(&val) {
+                    if let Some(h) = FIELD_OF.with(|w| w.borrow().as_ref().filter(|(_, e)| *e == **expr).map(|(h, _)| h.clone())) {
+                        fs.push(h);
+                    }
+                }
                 // Q-140: a field of a root read back from the store closes
                 // over no frame: the root projected is the node it was
                 // written on.
@@ -5638,10 +5682,16 @@ impl Ouroboros {
                         let is_rule = crate::dispatch::is_rule_cocoon(&c);
                         // Q-146: a met node.
                         let met_node = !node.merged_from.is_empty();
+                        // Q-154: the record its fields are written on.
+                        let holder = holder_of(&node);
                         for (k, v) in std::mem::take(&mut c.data) {
                             let p = parent_c.and_then(|pc| pc.data.get(&k));
                             PROJ_PATH.with(|p| p.borrow_mut().push(k.clone()));
-                            let mut projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            let mut projected = if reads_node(&v) {
+                                v
+                            } else {
+                                as_field_of(&holder, &v.clone(), || self.project_for_commit(v, p, ctx))
+                            };
                             // Q-146: in a met node a field that reads its own
                             // record's names and reads an effect's answer there
                             // stores that answer, as written into the record at
