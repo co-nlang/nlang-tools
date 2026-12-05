@@ -105,16 +105,83 @@
 
 ### 8.1 射程逐項對照
 
+M1（r1）。複製前，工單上的引擎重編後跑本探針：r1 錯 10／15。失敗文字裡「as v0.156.0」是 0 行。`/sort ([10, 9, 100, 2])` 得到 `[10, 100, 2, 9]`。`([-1, -10, 2])` 得到 `[-1, -10, 2]`。`([2.5, 10, 1])` 得到 `[1, 10, 2.5]`。標籤得到 `[#a, #b]`，布林得到 `[#false, #true]`，清單得到 `[[2], [1]]`，數字與字串得到 `[1, "b"]`，數字與標籤得到 `[#a, 1]`，單一標籤得到 `[#a]`。`([1 / 0, 3])` 得到 `[3, _|_ ;; %cause: #numerical_error ;; integer division by zero]`。複製後，單獨再跑與三輪全樹裡本探針都是 3／3。
+
+M2（r2）。複製前錯 12／13。失敗文字裡「as v0.156.0」是 0 行。`(x -> x)` 得到 `[3, 1, 2]`。`(x -> 0 - x)` 得到 `[3, 1, 2]`。`(x -> x.k)` 得到 `[{ k: 2 }, { k: 1 }]`。字串鍵得到 `[{ n: "b" }, { n: "a" }]`。`[10, 9, 100, 2]` 得到 `[10, 9, 100, 2]`。相等鍵三筆得到 `[{ k: 1 n: "a" }, { k: 0 n: "b" }, { k: 1 n: "c" }]`。三十筆兩種鍵仍從 `{ k: 0 n: 0 }, { k: 1 n: 1 }` 交錯排起。字串與數字得到 `["b", 1]`。標籤得到 `[#b, #a]`。鍵是 ⊥ 得到 `[1, 2]`。poset 得到 `[#low, #high, #mid]`。`(p -> p.0 - p.1)` 得到 `[1, 2, 3]`。複製後 r2 通過。
+
+M3（r3）。複製前錯 6／10。失敗文字裡「as v0.156.0」是 0 行。字串鍵的 `/max_by`、`/min_by`，標籤鍵的 `/min_by`，鍵是 ⊥ 的 `/max_by`，讀數都是未施用的內建（以 `%builtin: "list.max_by"` 或 `"list.min_by"` 起頭）。字串與數字的 `/max_by` 得到 `1`。數字與標籤的 `/max_by` 得到 `3`。複製後 r3 通過。
+
+這一處在這份複製裡。`ordered` 看一組讀成的值：⊥ 的鍵回那個 ⊥；有一個既不是數字也不是字串，或數字與字串同在，回 ⊥ `#conflict`。`order_cmp` 數字走 `num_cmp`（Q-115，精確），字串比位元組。`/sort` 的鍵從 `to_string_plain()` 換成讀成的值。`/sort_by` 每個元素施用鍵函式一次，再以穩定的 `sort_by` 排留下的鍵。`/max_by`、`/min_by` 先收齊鍵、判序，再取第一個嚴格更大或更小的。`Signed` 從 `use` 拿掉。
+
+少一處會錯什麼，工單的變異表寫了：mS 照印出的字串比，r1 10 格；mN 數字經 f64，r1 1 格、r3 1 格；mH 數字與字串同在也排，r1、r2、r3 各 1 格；mT 標籤當字串，r1 3 格、r2 2 格、r3 1 格；mB ⊥ 鍵改答 `#conflict`，r1、r2、r3 各 1 格；mU `/sort_by` 不穩定，r2 1 格；mF 平手取最後一個，r3 1 格；mM `/max_by` 不判序，r3 3 格。這次交的是那份引擎，變異沒有在這台機器上重跑。
+
+oo 仍是 0.156.0，interpreter 0.2.2，parser 0.2.2。
+
+三支成本探針三輪都綠，數字在 8.6。`cand156.py` 對這台機器上同時跑的 v0.156.0，`mcmp.py` 0 行，`tcmp.py` 0 行，見 8.6。
 ### 8.2 順手改動（逐項指名）
 
+`crates/interpreter/src/builtins/list.rs` 整檔複製自 `q157-ref` 的引擎 `bb8694b2f698b2ec39480c8da6b95fc60855c15f`，blob `13f0cb344cbb526c6730925d5a7ed74a4a78b2c3`。
+
+相對工單 `a35120f`，也相對 `9d66b4c`：1 file changed，88 insertions，53 deletions。沒有 rustfmt。探針 blob 仍是 `b0b770fe47c4576da62e289c38c8c4aad91d893a`。規格條文沒改。版本號沒改。驗收方改過的兩個釘沒有再動。
 ### 8.3 工單哪裡是錯的
 
+工單沒有寫錯。這台機器上，Linux 的 `^warning:` 是 21，複製前後同一組、同一順序（去掉行號）：interpreter 18 條（`cargo fix` 13），oo 1 條，加上兩條 generated。Windows 的 `^warning:` 是 22：interpreter 19 條（`cargo fix` 14），oo 1 條。四次 `cargo check` rc 0，`^error` 0。全樹 349 個 `test result:`，346 個 `Running`，3 個 `Doc-tests`。三輪都是 3110 通過、0 失敗。
 ### 8.4 工單指名要你回答的問題
 
+**Q1。** v0.156.0 的 `list.sort` 把元素讀成的值用 `to_string_plain()` 當鍵（工單上的 `list.rs` 248 行），再以字串比（251 行 `a.0.cmp(&b.0)`）。整數印成十進位。`"10" < "100" < "2" < "9"`，所以 `[10, 9, 100, 2]` 排成 `[10, 100, 2, 9]`。複製前這一格就是這個讀數。
+
+**Q2。** v0.156.0 的 `list.sort_by`（工單上的 1181–1201 行）把 callback 施在一對值上。回傳的整數，負是較小、正是較大，其餘當相等。`(x -> x)` 拿到的是那一對，回傳的不是整數，每一對都當相等，清單留在 `[3, 1, 2]`。`(p -> p.0 - p.1)` 回的是整數，排成 `[1, 2, 3]`。複製前兩格都是這樣。
+
+這份引擎把 callback 當鍵函式，每個元素施用一次。`(p -> p.0 - p.1)` 施在數字上，`p.0` 讀的是數字的欄位，還不是值。`value_of` 見 `is_top` 或 `not_yet_a_value` 就回 None，`/sort_by` 回 `Value::Top`，印成 `_`。複製後這一格在探針裡通過。
+
+**Q3。** 一次。`/sort_by` 先走一遍元素，每個元素 `apply_morphism` 一次，鍵留下。其後的 `sort_by` 只拿留下的鍵呼叫 `order_cmp`。`/max_by`、`/min_by` 同樣先收齊；判序之後的那一趟只比留下的鍵，平手留著先遇到的那一個。鍵函式的次數是元素的次數。本項沒有探針。這次沒有另做效應計數。
+
+**Q4。** 元素自己的那個 ⊥，原因留著。`ordered` 遇到 `Value::Bottom` 就回那一個值。`/sort ([1 / 0, 3])` 是 `_|_ ;; %cause: #numerical_error ;; integer division by zero`。複製前這一格是 `[3, ⊥]`，⊥ 被當成印出的字串排到後面。複製後探針通過，讀數是那個 `#numerical_error`。
+
+兩個不同的 ⊥：`ordered` 按元素次序走，答案是先遇到的那個 ⊥，帶它自己的原因。這一格沒有探針。
+
+**Q5。** 三支成本探針在三輪全樹裡都通過，時間見 8.6。`cand156.py` 這次與 v0.156.0 極點同時跑，`2026-12-05 14:48:35` 起（pid 2682460、2682461）。這次檔 `15:07:51`，極點檔 `15:07:57`。兩邊 674 行、rc 0。`mcmp.py` 0 行。`tcmp.py` 0 行。`inv156/wd` 前後都是 0。
 ### 8.5 探針
 
+沒有新探針。`crates/oo/tests/a_list_sorts_by_its_values_probe_test.rs` 沒有改，blob `b0b770fe47c4576da62e289c38c8c4aad91d893a`。
+
+複製前（重編工單引擎，`2026-12-05 13:55:42`–`13:56:01`，其中編譯 17.19s、測試 1.56s）：r1 錯 10／15，r2 錯 12／13，r3 錯 6／10。日誌第一行是 `Compiling nlang-interpreter v0.2.2`。複製後單獨再跑 3 通過、0 失敗，1.56s（編譯 17.30s）。三輪全樹裡都是 3 通過、0 失敗：0.61s、0.62s、0.62s。
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，磁碟起始約 785 GB 空、結束約 785 GB 空。量的是這台機器上這次交付。`ulimit -v 16000000`。
+
+複製前的檢查：Linux `2026-12-05 13:55:38`–`13:55:42` rc 0，Windows `13:55:42`–`13:55:42` rc 0。複製後：Linux `13:56:01`–`13:56:05` rc 0，Windows `13:56:05`–`13:56:09` rc 0。去掉行號之後，兩邊的警告多重集合相同、順序相同。`^warning:` Linux 21、Windows 22。`^error` 0。
+
+`git describe --tags --always --dirty=+` 在複製後是 `v0.156.0-1551-ga35120f+`。二進位印 `oo v0.156.0-1551-ga35120f`。`crates/oo/build.rs` 在複製前的乾淨樹上跑過，HEAD 沒有動，`+` 沒有編進去。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`：
+
+*   第一輪 `2026-12-05 13:56:28`–`14:13:50`，rc 0。331231 bytes，raw `cfbac30a7a9e3a9e2d0447a11052a81a53b7926867f2bd00e424591c606b6900`，norm `b5fa087eb85468675ae6a6e94769a76b72b6c2adafa14c7e27c9eb4b47cdb683`。349 個 `test result:`，346 個 `Running`，3 個 `Doc-tests`，3110 通過，0 失敗。
+*   第二輪 `2026-12-05 14:13:50`–`14:30:27`，rc 0。331084 bytes，raw `01ae9b185aada760553413a55a56131fe0b88cebee8868d9cb6369b6b3f64d98`，norm `515ab835f3ba7193bd7cec61a1c3452a72dcc745f18392b74b2798a4eaf2487b`。3110 通過，0 失敗。
+*   第三輪 `2026-12-05 14:30:27`–`14:47:04`，rc 0。331076 bytes，raw `a38be4a40cf8860e047db18960de3d9ce186303e979a5269a66fdaf7cfd1af48`，norm `f7412b05e09fcec852d4dbd6937d7675b7abc811ad9edc36f6d2af640b1b2f9d`。3110 通過，0 失敗。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都通過。`advert_persistence_probe_test` 的 r5 三輪都通過。`r13_an_accepted_peer_is_recorded_or_the_command_says_it_was_not` 三輪都通過。重跑沒有發生。
+
+三支成本探針，三輪都是 0 失敗：
+
+*   `a_coordinate_that_redoes_the_rest`：4 通過，38.46s／38.46s／38.63s。
+*   `a_label_that_went_one_reader_deep`：5 通過，30.19s／30.34s／30.30s。
+*   `a_name_read_before_it_was_written`：4 通過，32.07s／32.14s／32.01s。
+
+快照 `/home/gali/tmp/q157/oo`：inode 36834110，nlink 1，size 12367272，sha256 `e9d8ec1f1412d785fa88cf2f2b5432229d0f05db065cdd0a71360a751cc479da`。v0.156.0 極點 inode 33852404，nlink 2，size 12353712，sha256 `bd426de7435f506324a05a3a2f8578ebed08565ea3fb2d19bcba24a203ebe08d`，印 `oo v0.156.0`。參考工作樹的 `oo` inode 33852789，nlink 2，size 12372216，sha256 `6f9e7a8ab79fe1e223ffeb92cc30934b53e80d508519cb5b2b07e1ac967a9621`，印 `oo v0.156.0-1549-g0c5df11`。收尾時兩極的 inode、nlink、size、sha256 仍是這些。
+
+Conformance，空目錄 `/home/gali/tmp/q157/conf.d/plain`，`2026-12-05 14:47:04`–`14:47:13`：前 0、後 0、rc 0，213／213。
+
+身分紅線與 v0.156.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`（這次 `14:47:15`–`14:47:55`，v0.156.0 `14:47:55`–`14:48:35`）。
+
+盤點 `cand156.py`：這次與 v0.156.0 同時跑，`2026-12-05 14:48:35` 起（pid 2682460、2682461）。這次檔 `15:07:51`，極點檔 `15:07:57`。兩邊 674 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv156/wd` 前後都是 0。兩份都是這台機器上新跑的。`mcmp.py` 與 `tcmp.py` 把極點放在前、這次放在後。
+
+去掉時間、MB、版本字、以及 `memory allocation of N bytes` 這句之後，還差下面這些。
+
+*   四千長引用鏈，兩邊 rc 134。溢位訊息裡的數字 `2690401` → `2690430`。
+*   `self a` 那格，配置失敗訊息裡可見的位元組數 `1` → `112`，尾巴 `note` → `no`。
+*   六格 `random` 的根：`2164dfc886ed` → `d2699301594c`，`d09ab59012e9` → `d04fca149a64`，`e6028b22a62b` → `5cae0e98b52a`，`56bba4a407a6` → `49676d77c5a9`，`6965bed34a5c` → `24eac8abf2ce`，`0e42d23e49cd` → `12beb907db2d`。讀數都是 `#true`。
 ### 8.7 你認為需要改規格之處
 
+無。
 ## 9. 驗收（驗收方填）

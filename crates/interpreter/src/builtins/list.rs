@@ -3,7 +3,7 @@ use crate::{BuiltinFn, EvalContext, Ouroboros};
 use indexmap::IndexMap;
 use nlang_parser::ast::AtomKind;
 use num_bigint::BigInt;
-use num_traits::{Signed, ToPrimitive};
+use num_traits::ToPrimitive;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -245,10 +245,15 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     let Some(key) = super::value_of(oo, item.clone(), ctx) else {
                         return Value::Top;
                     };
-                    items.push((key.to_string_plain(), item));
+                    items.push((key, item));
                     i += 1;
                 }
-                items.sort_by(|a, b| a.0.cmp(&b.0));
+                // Q-157 (D136): by the values' order, stable.
+                let keys: Vec<Value> = items.iter().map(|(k, _)| k.clone()).collect();
+                if let Err(b) = ordered(&keys) {
+                    return b;
+                }
+                items.sort_by(|a, b| order_cmp(&a.0, &b.0));
                 let items: Vec<Value> = items.into_iter().map(|(_, v)| v).collect();
                 let mut res = IndexMap::new();
                 for (idx, v) in items.into_iter().enumerate() {
@@ -875,25 +880,27 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
-                    let items = extract_list_items(&list);
-                    let mut best_elem: Option<Value> = None;
                     // Q-115: keys by value, exactly — never through f64.
-                    let mut best_key = AtomKind::Float(f64::INFINITY);
-                    for item in items {
+                    // Q-157 (D136): in the values' order; the first best.
+                    let mut keyed = Vec::new();
+                    for item in extract_list_items(&list) {
                         let k = oo.apply_morphism(key_f.clone(), item.clone(), ctx);
                         let Some(k) = super::value_of(oo, k, ctx) else {
                             return Value::Top;
                         };
-                        let kf = match k {
-                            Value::Atom(k @ (AtomKind::Float(_) | AtomKind::Int(_)), _, _) => k,
-                            _ => continue,
-                        };
-                        if crate::value::num_cmp(&kf, &best_key) == Some(std::cmp::Ordering::Less) {
-                            best_key = kf;
-                            best_elem = Some(item);
+                        keyed.push((k, item));
+                    }
+                    let keys: Vec<Value> = keyed.iter().map(|(k, _)| k.clone()).collect();
+                    if let Err(b) = ordered(&keys) {
+                        return b;
+                    }
+                    let mut best: Option<(Value, Value)> = None;
+                    for (k, item) in keyed {
+                        if best.as_ref().is_none_or(|(bk, _)| order_cmp(&k, bk) == std::cmp::Ordering::Less) {
+                            best = Some((k, item));
                         }
                     }
-                    return best_elem.unwrap_or(Value::Top);
+                    return best.map(|(_, v)| v).unwrap_or(Value::Top);
                 }
             }
             Value::Top
@@ -910,25 +917,27 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
-                    let items = extract_list_items(&list);
-                    let mut best_elem: Option<Value> = None;
                     // Q-115: keys by value, exactly — never through f64.
-                    let mut best_key = AtomKind::Float(f64::NEG_INFINITY);
-                    for item in items {
+                    // Q-157 (D136): in the values' order; the first best.
+                    let mut keyed = Vec::new();
+                    for item in extract_list_items(&list) {
                         let k = oo.apply_morphism(key_f.clone(), item.clone(), ctx);
                         let Some(k) = super::value_of(oo, k, ctx) else {
                             return Value::Top;
                         };
-                        let kf = match k {
-                            Value::Atom(k @ (AtomKind::Float(_) | AtomKind::Int(_)), _, _) => k,
-                            _ => continue,
-                        };
-                        if crate::value::num_cmp(&kf, &best_key) == Some(std::cmp::Ordering::Greater) {
-                            best_key = kf;
-                            best_elem = Some(item);
+                        keyed.push((k, item));
+                    }
+                    let keys: Vec<Value> = keyed.iter().map(|(k, _)| k.clone()).collect();
+                    if let Err(b) = ordered(&keys) {
+                        return b;
+                    }
+                    let mut best: Option<(Value, Value)> = None;
+                    for (k, item) in keyed {
+                        if best.as_ref().is_none_or(|(bk, _)| order_cmp(&k, bk) == std::cmp::Ordering::Greater) {
+                            best = Some((k, item));
                         }
                     }
-                    return best_elem.unwrap_or(Value::Top);
+                    return best.map(|(_, v)| v).unwrap_or(Value::Top);
                 }
             }
             Value::Top
@@ -1166,41 +1175,33 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         }) as Arc<BuiltinFn>,
     );
 
-    // list.sort_by: {0: cmp_fn, 1: list} → sorted list (stable sort)
+    // list.sort_by: {0: key_fn, 1: list} → sorted list (stable sort).
+    // Q-157 (D136): the callback gives each element's key, once; keys in
+    // the values' order.
     m.insert(
         "list.sort_by".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vf), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
-                    let cmp_fn = vf.clone();
+                    let key_f = vf.clone();
                     let list = oo.force(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
-                    let mut items = extract_list_items(&list);
-                    items.sort_by(|a, b| {
-                        let mut pair = IndexMap::new();
-                        pair.insert("0".to_string(), a.clone());
-                        pair.insert("1".to_string(), b.clone());
-                        let pair_val = Value::Combo(ComboVal::new(
-                            pair,
-                            true,
-                            IndexMap::new(),
-                            EffectTag::Pure,
-                            vec![],
-                        ));
-                        let result = oo.apply_morphism(cmp_fn.clone(), pair_val, ctx);
-                        match result.collapse() {
-                            Value::Atom(AtomKind::Int(n), _, _) if n.is_negative() => {
-                                std::cmp::Ordering::Less
-                            }
-                            Value::Atom(AtomKind::Int(n), _, _) if n.is_positive() => {
-                                std::cmp::Ordering::Greater
-                            }
-                            _ => std::cmp::Ordering::Equal,
-                        }
-                    });
-                    return build_list_value(items);
+                    let mut keyed = Vec::new();
+                    for item in extract_list_items(&list) {
+                        let k = oo.apply_morphism(key_f.clone(), item.clone(), ctx);
+                        let Some(k) = super::value_of(oo, k, ctx) else {
+                            return Value::Top;
+                        };
+                        keyed.push((k, item));
+                    }
+                    let keys: Vec<Value> = keyed.iter().map(|(k, _)| k.clone()).collect();
+                    if let Err(b) = ordered(&keys) {
+                        return b;
+                    }
+                    keyed.sort_by(|a, b| order_cmp(&a.0, &b.0));
+                    return build_list_value(keyed.into_iter().map(|(_, v)| v).collect());
                 }
             }
             Value::Top
@@ -1445,4 +1446,38 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             build_list_value(result)
         }) as Arc<BuiltinFn>,
     );
+}
+
+/// Q-157 (D136): a list's values have an order when they are all numbers
+/// (by value, exactly: Q-115) or all strings (by code point). A value that
+/// is neither, or numbers and strings together, have none: ⊥ `#conflict`.
+/// A key that is ⊥ is the answer.
+fn ordered(keys: &[Value]) -> Result<(), Value> {
+    let (mut num, mut text) = (false, false);
+    for k in keys {
+        match k {
+            Value::Bottom(_) => return Err(k.clone()),
+            Value::Atom(AtomKind::Int(_) | AtomKind::Float(_), _, _) => num = true,
+            Value::Atom(AtomKind::Str(_) | AtomKind::MultilineStr(_), _, _) => text = true,
+            _ => return Err(crate::value::BottomCause::Conflict.into()),
+        }
+    }
+    if num && text {
+        return Err(crate::value::BottomCause::Conflict.into());
+    }
+    Ok(())
+}
+
+/// Q-157 (D136): two values `ordered` accepted, in the values' order.
+fn order_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a, b) {
+        (Value::Atom(x, _, _), Value::Atom(y, _, _)) => match (x, y) {
+            (
+                AtomKind::Str(s) | AtomKind::MultilineStr(s),
+                AtomKind::Str(t) | AtomKind::MultilineStr(t),
+            ) => s.cmp(t),
+            _ => crate::value::num_cmp(x, y).unwrap_or(std::cmp::Ordering::Equal),
+        },
+        _ => std::cmp::Ordering::Equal,
+    }
 }
