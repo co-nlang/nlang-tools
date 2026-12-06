@@ -109,9 +109,9 @@ fn test_list_enumerate_empty() {
 
 #[test]
 fn test_list_sort_by_ascending() {
+    // Q-157 (D136): the callback is a key function, not a pair comparator.
     let oo = make_oo();
     let mut ctx = oo.eval_context();
-    let cmp_fn = oo.builtin_registry.get("math.sub").unwrap().clone();
     let cmp_val = Value::Combo(ComboVal::new(
         IndexMap::from_iter(vec![
             (
@@ -120,7 +120,7 @@ fn test_list_sort_by_ascending() {
             ),
             (
                 "%builtin".to_string(),
-                Value::Atom(AtomKind::Str("math.sub".to_string()), EffectTag::Pure, None),
+                Value::Atom(AtomKind::Str("math.abs".to_string()), EffectTag::Pure, None),
             ),
         ]),
         true,
