@@ -99,16 +99,87 @@
 
 ### 8.1 射程逐項對照
 
+M1（r1）。複製前，工單上的引擎重編後跑本探針：r1 錯 10／10。失敗文字裡「as v0.157.0」是 0 行。`ext: { ...(1, 2) } |> { s: $.0 + $.1 }` 得到 `{ 0: 1 1: 2 s: _ }`。記錄展開得到 `{ a: 1 b: 2 s: _ }`。兩個展開得到 `{ a: 1 b: 2 s: _ }`。括號裡得到 `{ 0: 1 1: 2 s: _ }`。展開的展開得到 `{ a: 1 s: _ }`。整個 `$` 得到 `{ a: 1 s: {} }`。`$` 在記錄裡讀得到 `{ a: 1 s: _ }`。巢狀記錄得到 `{ a: 1 s: _ w: { x: _ } }`。清單的欄位得到 `_`。QUICK_REFERENCE 那行得到 `_`。複製後，單獨再跑與三輪全樹裡本探針都是 3／3。
+
+M2（r2）。複製前錯 9／22。失敗文字裡「as v0.157.0」是 0 行。展開之外有鍵得到 `{ a: 1 k: 5 s: _ }`。私有欄位得到 `{ a: 1 s: _ }`。清單元素得到 `[{ a: 1 s: _ }]`。聯集輸入寫在檔案裡得到 `{ a: 1 s: _ } | { a: 2 s: _ }`。兩次管道得到 `{ a: 1 s: _ t: _ }`。讀者得到 `[_, _]`。右邊是交會得到 `{ a: 1 s: _ u: 2 }`。自己的欄位讀展開進來的兄弟得到 `{ a: 1 b: 2 s: _ }`。`oo eval` 的聯集得到 `{ a: 1 s: 1 } | { a: 2 s: 1 }`。複製後 r2 通過。
+
+M3（r3）。複製前錯 3／7。失敗文字裡「as v0.157.0」是 0 行。三格同根對不上。記錄展開讀 `$.a` 的尾巴是 `ec6c6a89ba726bed` 對寫出來的 `d988a1ae21bc29fd`。整個 `$` 是 `15ae72612e94b488` 對 `52c33ca749fade93`。清單元素是 `aaed005144ea62c5` 對 `6f1860116f7eb076`。複製後 r3 通過。
+
+這一處在 `pipe_apply` 綁 `$` 之前。左邊是帶 `pending_spreads` 的記錄，先 `expand_combo_pending`，與同一個函式裡右邊早已做的一樣。落地後的值同時給脈絡槽、開放項綁定、合併。落地成 ⊥ 就跟著左邊往下走。
+
+少一處會錯什麼，工單的變異表寫了：mK 只落地沒有自己鍵的記錄，r2 1 格；mD 脈絡槽留未落地的，r1 10、r2 7、r3 3 格；mI 落地但不 reseal，r2 1 格；mE 只在右邊寫成記錄時落地，r2 1 格；mC 脈絡槽用落地的、綁開放項與合併用未落地的，存活。4 個擋下、1 個存活。這次交的是那份引擎，變異沒有在這台機器上重跑。
+
+oo 仍是 0.157.0，interpreter 0.2.2，parser 0.2.2。
+
+三支成本探針三輪都綠，數字在 8.6。`cand157.py` 對這台機器上同時跑的 v0.157.0，`mcmp.py` 0 行，`tcmp.py` 0 行，見 8.6。
 ### 8.2 順手改動（逐項指名）
 
+`crates/interpreter/src/eval.rs` 整段複製自 `q158-ref` 的 `a2257613b2b0c09ba9d0d7ce13f3be009ef2cd04`，blob `dd4086abd2060f42a1a40c18ffcc6d69c021cc0a`。
+
+相對工單 `b5e9ef3`，也相對 `21a9cd9`：1 file changed，8 insertions。沒有 rustfmt。探針 blob 仍是 `295f2afaef5e6951e664ead8709651cd50dc6f72`。規格條文沒改。版本號沒改。
 ### 8.3 工單哪裡是錯的
 
+工單沒有寫錯。這台機器上，Linux 的 `^warning:` 是 21，複製前後同一組、同一順序（去掉行號）：interpreter 18 條（`cargo fix` 13），oo 1 條，加上兩條 generated。Windows 的 `^warning:` 是 22：interpreter 19 條（`cargo fix` 14），oo 1 條。四次 `cargo check` rc 0，`^error` 0。全樹 350 個 `test result:`，347 個 `Running`，3 個 `Doc-tests`。三輪都是 3113 通過、0 失敗。
 ### 8.4 工單指名要你回答的問題
 
+**Q1。** v0.157.0 的 `pipe_apply` 把左邊原樣放進 `call_ctx.context_value`（工單上的 `eval.rs` 1831 行）。字面記錄的展開留在 `pending_spreads`，不在 `data`。右邊記錄的欄位在建構時把這個脈絡抓進 Thunk。提交時 `land_staged_spreads` 把結果自己的展開落地，所以 `0` 與 `1` 進得了倉。Thunk 抓的是另一份，展開只在 `pending_spreads`。`ComboVal::pending_spreads` 是 `#[serde(skip)]`（`value.rs` 1259 行）。存進去的 `$` 沒有那些欄位，讀回來是 `{}`。`$.0` 不在，`s` 是 `_`。複製前這一格就是 `{ 0: 1 1: 2 s: _ }`。整個 `$` 那格是 `s: {}`。
+
+`oo eval` 不進倉。印的時候強迫 `s`，脈絡上的 `pending_spreads` 還在。`navigate_segments_unmarked`（`lib.rs` 6577 行）讀欄位前先 `expand_combo_pending`。`0` 與 `1` 都在，和是 `3`。這一格標「as v0.157.0」，複製前不在失敗裡。
+
+包在記錄裡時，`ext` 是外層記錄的欄位 Thunk，管道的式子還沒跑。`q` 自己沒有 `pending_spreads`，`land_staged_spreads` 不動它。讀 `_.q.ext` 才跑管道，跟 `oo eval` 同一條路，`s` 在同一次觀察裡算出來。這一格複製前通過。
+
+**Q2。** 聯集在 `ExprKind::Pipe` 逐支呼叫 `pipe_apply`（工單上 2421 行）。各支的 `$` 是自己那份還沒落地的記錄。兩份的 `data` 都是空的。`pending_spreads` 不進 `serialize_combo`（`bn_serial.rs`），內容雜湊相同。`$.a` 是 tier M（`classify_tier`：有 `$`，路徑在白名單），`force` 的 memo 鍵帶這份雜湊（`context_caid`）。第一支展開後讀到 `1`，第二支撞上同一個鍵，拿回 `1`。結果自己的展開仍落地，所以印出來是 `{ a: 1 s: 1 } | { a: 2 s: 1 }`。複製前 `oo eval` 這一格就是這個讀數。寫在檔案裡是 `{ a: 1 s: _ } | { a: 2 s: _ }`：`a` 進了倉，`s` 的脈絡在 serde 裡沒有留下展開。
+
+**Q3。** 施用在 `apply_morphism_dispatch` 進入本體之前先 `force` 引數（`lib.rs` 4154 行）。帶 `pending_spreads` 的記錄，`force` 呼叫 `expand_combo_pending`（5046 行）。分派表的 `$` 與箭頭的參數都是這份落地後的引數。這份複製的那一次落地在 `pipe_apply` 綁 `$` 之前（1834–1836 行）。施用仍是 `apply_morphism_dispatch` 裡原來的那次 `force`。引數已經落地時 `pending_spreads` 是空的，`expand_combo_pending` 原樣返回。
+
+根，v0.157.0 與這次快照相同，五格都是 e0／c0。分派表 `$.a`：`b35166f2a63481c472697cb04d634e2da08cb264807a82734113e431e2e4d27c`，讀數 `3`。列本體是記錄：`6e0d1da16924e54d1a1713771e9d7f690e5eeab60bf442a88c8a066eea792d51`，讀數 `{ s: 1 }`。箭頭：`85c186f5317e085b47bed948aa40096fb09472649b883badc79613c5bfcb5ce3`，讀數 `1`。箭頭回傳記錄：`42dd2a10ec7d121a95da3a773524e696e2bfa850eac05a3d12935d42057832fe`，讀數 `{ s: 1 }`。管道進回傳記錄的箭頭：`eeeeeb215c15a270043abd72ad23624218503202ee98acdb1ede3e32ba94cc39`，讀數 `{ a: 1 s: 1 }`。
+
+**Q4。** `t: { s: $.a }` 是開放項。evolve 時沒有 `$`，存成 context 為 None 的 Thunk（`is_open_term`）。`ext: { ...{ a: 1 } } |> t` 讀到座標 `t`，`mark_world_read` 把這次標成讀了宇宙。`recipe_instead_of_pure_answer` 因此進倉的是管道的式子。讀 `_.ext` 時管道才跑。`$.a` 在同一次觀察裡被強迫，左邊的 `pending_spreads` 還在記憶體裡，導航先展開。serde 會跳過的那份脈絡沒有寫進倉。欄位 `q.t` 同樣是讀一個座標。這兩格標「as v0.157.0」，複製前不在那 9 格失敗裡。
+
+mC 把脈絡槽換成落地的，開放項與合併仍用未落地的，探針仍過。名字與欄位走開放項綁定；字面記錄的欄位在建構時已經抓住脈絡槽。開放項綁到未落地的記錄，強迫發生在展開還在的那次觀察裡，就讀得到。參考讓兩處用同一個落地後的值。這份複製也是：`lv` 落地之後才放進 `context_value`，`pipe_apply_value` 的綁定與合併拿的是同一個 `lv`。
+
+**Q5。** 三支成本探針在三輪全樹裡都通過，時間見 8.6。`cand157.py` 這次與 v0.157.0 極點同時跑，`2026-12-06 15:04:56` 起（pid 1286732、1286733）。這次檔 `15:24:42`，極點檔 `15:24:27`。兩邊 694 行、rc 0。`mcmp.py` 0 行。`tcmp.py` 0 行。`inv157/wd` 前後都是 0。
 ### 8.5 探針
 
+沒有新探針。`crates/oo/tests/a_spread_piped_is_the_record_it_spreads_probe_test.rs` 沒有改，blob `295f2afaef5e6951e664ead8709651cd50dc6f72`。
+
+複製前（重編工單引擎，`2026-12-06 14:10:59`–`14:11:22`，其中編譯 17.60s、測試 5.17s）：r1 錯 10／10，r2 錯 9／22，r3 錯 3／7。日誌第一行是 `Compiling nlang-interpreter v0.2.2`。複製後單獨再跑 3 通過、0 失敗，5.08s（編譯 17.63s，`14:11:29`–`14:11:52`）。三輪全樹裡都是 3 通過、0 失敗：2.65s、2.65s、2.66s。
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，磁碟起始 780G 空、結束 780G 空。量的是這台機器上這次交付。`ulimit -v 16000000`。
+
+複製前的檢查：Linux `2026-12-06 14:10:54`–`14:10:58` rc 0，Windows `14:10:58`–`14:10:59` rc 0。複製後：Linux `14:11:22`–`14:11:26` rc 0，Windows `14:11:26`–`14:11:29` rc 0。去掉行號之後，兩邊的警告多重集合相同、順序相同。`^warning:` Linux 21、Windows 22。`^error` 0。
+
+`git describe --tags --always --dirty=+` 在複製後是 `v0.157.0-1558-gb5e9ef3+`。二進位印 `oo v0.157.0-1558-gb5e9ef3`。`crates/oo/build.rs` 在複製前的乾淨樹上跑過，HEAD 沒有動，`+` 沒有編進去。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`：
+
+*   第一輪 `2026-12-06 14:11:52`–`14:29:22`，rc 0。331689 bytes，raw `c0d94eea727b4f2b1613208606635877c5a40818fb607b3cc7561a9e0aa900d5`，norm `106e798a5d2ef4b50c58c6dd11edf5df9b6eb1b9ace1454502a09565fa61d623`。350 個 `test result:`，347 個 `Running`，3 個 `Doc-tests`，3113 通過，0 失敗。
+*   第二輪 `2026-12-06 14:29:22`–`14:46:20`，rc 0。331534 bytes，raw `48ecc1e2ff899cb87629e5faa803aeb4772163bf6dc23f0de434e2b5dbe69c37`，norm `4c2b4b90f6728d833a84e84be61d06182dbd5c3f9e3f33bb4c03e6da7007338e`。3113 通過，0 失敗。
+*   第三輪 `2026-12-06 14:46:20`–`15:03:19`，rc 0。331534 bytes，raw `6b94cb51d9695df6b2db2bd1a55fc495556a8d634ca1c536fbffc040a0ad88c4`，norm `275ae9fa6511b6e3c7f3a9c9888a53ae596c413b16fae32b3b381062db92c067`。3113 通過，0 失敗。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都通過。`advert_persistence_probe_test` 的 r5 三輪都通過。`r13_an_accepted_peer_is_recorded_or_the_command_says_it_was_not` 三輪都通過。重跑沒有發生。
+
+三支成本探針，三輪都是 0 失敗：
+
+*   `a_coordinate_that_redoes_the_rest`：4 通過，38.72s／38.63s／39.24s。
+*   `a_label_that_went_one_reader_deep`：5 通過，30.01s／31.84s／31.38s。
+*   `a_name_read_before_it_was_written`：4 通過，32.20s／32.36s／33.09s。
+
+快照 `/home/gali/tmp/q158/oo`：inode 36836405，nlink 1，size 12366616，sha256 `981c912e8d4bf929b8cac83a3673fd3c825f145a53d5f664272c2a12900a7d18`。v0.157.0 極點 inode 34099388，nlink 2，size 12370936，sha256 `53eb1dc62bd480537a90455b5e84cc6e1a3478b756aae51191c5c63cf21bf6f8`，印 `oo v0.157.0`。參考工作樹的 `oo` inode 34101923，nlink 2，size 12371552，sha256 `74a69c6e96f278de5c5ecd47843abd964c55092bb375c17d4a86eb5226b2658e`，印 `oo v0.157.0-1557-ga225761`。收尾時兩極的 inode、nlink、size、sha256 仍是這些。
+
+Conformance，空目錄 `/home/gali/tmp/q158/conf.d/plain`，`2026-12-06 15:03:20`–`15:03:29`：前 0、後 0、rc 0，213／213。
+
+身分紅線與 v0.157.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`（這次 `15:03:31`–`15:04:13`，v0.157.0 `15:04:13`–`15:04:54`）。
+
+盤點 `cand157.py`：這次與 v0.157.0 同時跑，`2026-12-06 15:04:56` 起（pid 1286732、1286733）。這次檔 `15:24:42`，極點檔 `15:24:27`。兩邊 694 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv157/wd` 前後都是 0。兩份都是這台機器上新跑的。`mcmp.py` 與 `tcmp.py` 把極點放在前、這次放在後。
+
+去掉時間、MB、版本字、以及 `memory allocation of N bytes` 這句之後，還差下面這些。
+
+*   四千長引用鏈，兩邊 rc 134。溢位訊息裡的數字 `1295107` → `1295429`。
+*   `self a` 那格，配置失敗訊息裡可見的位元組數 `736` → `112`，尾巴兩邊都是 `no`。
+*   六格 `random` 的根：`59d9540628b9` → `44e5e2b09718`，`7367c866a6dd` → `68b93d928929`，`9ae4de5c441c` → `107aabc39e59`，`4af45ae93417` → `6a9214d8ea8a`，`04524229658a` → `558a6eb5fdd0`，`227d3b7a0d1f` → `d6863cf87cfa`。讀數都是 `#true`。
 ### 8.7 你認為需要改規格之處
 
+無。
 ## 9. 驗收（驗收方填）
