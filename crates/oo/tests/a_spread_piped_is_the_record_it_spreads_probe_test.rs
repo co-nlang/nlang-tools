@@ -22,6 +22,7 @@
 // r1 — a literal spread piped into a record, written at the root: `$` reads
 //      its fields.
 // r2 — the same wherever it stands: a list element, a union, two pipes, a
+//      meet on the right, an own field reading a sibling the spread brings, a
 //      spread with a key, a reader of the field; and the forms that were
 //      already right stay so.
 // r3 — the spread is the record it spreads: the same root as the record
@@ -181,6 +182,11 @@ const WHERE: &[Case] = &[
     ("a union input", "ext: ({ ...{ a: 1 } } | { ...{ a: 2 } }) |> { s: $.a }", "_.ext", "{ a: 1 s: 1 } | { a: 2 s: 2 }"),
     ("two pipes", "ext: { ...{ a: 1 } } |> { s: $.a } |> { t: $.s }", "_.ext", "{ a: 1 s: 1 t: 1 }"),
     ("a reader of the field", "ext: { ...{ a: 1 } } |> { s: $.a }\nm: ext.s", "[_.m, _.ext.s]", "[1, 1]"),
+    ("the right side a meet", "ext: { ...{ a: 1 } } |> ({ s: $.a } & { u: 2 })", "_.ext", "{ a: 1 s: 1 u: 2 }"),
+    ("an own field reading a sibling the spread brings", "ext: { ...{ a: 1 }, b: a + 1 } |> { s: $.b }", "_.ext", "{ a: 1 b: 2 s: 2 }"),
+    ("the right side a name (as v0.157.0)", "t: { s: $.a }\next: { ...{ a: 1 } } |> t", "_.ext", "{ a: 1 s: 1 }"),
+    ("the right side a field (as v0.157.0)", "q: { t: { s: $.a } }\next: { ...{ a: 1 } } |> q.t", "_.ext", "{ a: 1 s: 1 }"),
+    ("an own field reading a spread sibling, into a name (as v0.157.0)", "t: { s: $.b }\next: { ...{ a: 1 }, b: a + 1 } |> t", "_.ext", "{ a: 1 b: 2 s: 2 }"),
     ("in a record (as v0.157.0)", "q: { ext: { ...{ a: 1 } } |> { s: $.a } }", "_.q.ext", "{ a: 1 s: 1 }"),
     ("a name of it (as v0.157.0)", "x: { ...{ a: 1 } }\next: x |> { s: $.a }", "_.ext", "{ a: 1 s: 1 }"),
     ("a name spread (as v0.157.0)", "r: { a: 1 }\next: { ...r } |> { s: $.a }", "_.ext", "{ a: 1 s: 1 }"),
