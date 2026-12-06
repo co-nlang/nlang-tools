@@ -1827,6 +1827,14 @@ impl Ouroboros {
             };
             return handle_resource_exhausted(e, ctx.strategy, &*ctx, partial, lv.effect());
         }
+        // Q-158: `$` is the input with its spreads landed. A literal record
+        // holds its spreads pending (SPEC_03 §3.1 timing); bound as is, an
+        // open term on the right keeps a record whose spread fields are not
+        // there yet, and the store, which skips pending spreads, keeps none.
+        let lv = match lv {
+            Value::Combo(c) if !c.pending_spreads.is_empty() => self.expand_combo_pending(c, ctx),
+            other => other,
+        };
         let mut call_ctx = self.sub_context(ctx);
         call_ctx.context_value = Some(lv.clone());
         call_ctx.application = crate::next_application();
