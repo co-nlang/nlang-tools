@@ -99,16 +99,86 @@
 
 ### 8.1 射程逐項對照
 
+M1（r1）。複製前，工單上的引擎重編後跑本探針：r1 錯 8／8。失敗文字裡「as v0.158.0」是 0 行。八格都是提交成功，讀的時候 `#caid_mismatch`，之後寫 `z: 5` 也失敗。`q: { u: () }` 要的物件是 `59cd3e75642df596e1a91ebe723c37e2a11fe4410ef8678296dec61680bc55f5`。旁邊有 `v: 2` 是 `1f0cdfa1a71e759f0962546858e4ed420db6c9f98008eaa88fb325bdcaf9d249`。另一個根名字 `y: 1` 是 `a3b7208f5abf3684e6eaa57eb3edb53068dd77bf219c44d9f6927ee271bd01b9`。清單裡的記錄是 `c6b57b726af0d12e0418407669d5e1452e215d7e60baef896a5cf79d6066c04b`。根上的記錄是 `9dff1f4ca2818eef01ac1e50250a03a3fa3c53545700961ea914f4d97f6cc2a3`。Unit 與空記錄並存是 `504a5af5de31de326bf29528ba3f5e811be87ef0976dc1a5395662e05174f64c`。欄位讀與 `== ()` 跟第一格是同一個物件。複製後，單獨再跑與三輪全樹裡本探針都是 3／3。
+
+M2（r2）。複製前錯 12／17。失敗文字裡「as v0.158.0」是 0 行。頂層 `x: ()` 得到 `e0/c1`、讀 `_`。頂層 `== ()` 同樣。帶兄弟得到 `[_, 1]`。清單得到 `[_]`。清單元素 `== ()` 得到 `_`。混合清單得到 `[1, _, #a]`。清單裡的清單得到 `[[_]]`。元組的第二格得到 `_`。聯集得到 `e0/c1`、讀 `_`。閉合記錄得到 `_`。混血得到 `[_, 1]`。引數得到 `e0/c1`、讀 `_`。複製後 r2 通過。
+
+M3（r3）。複製前錯 3／3。三格都是同一個根。複製後 r3 通過。
+
+這一處在 `expr_to_value` 讀原子。`()` 交回 Unit 原子（`Value::Atom(AtomKind::Unit, EffectTag::Pure, None)`，1035 行）。Top 仍走自己的那支（1032 行）。寫的那邊不動，本來就寫 `()`。
+
+少一處會錯什麼，工單的變異表寫了：mT 修正撤回，r1 8、r2 12、r3 3 格；mX Top 也讀回 Unit，r1 8、r2 17、r3 3 格；mA 讀回時帶 `#io`，r1 6、r2 12 格；mE 讀回成空的開放記錄，r1 8、r2 12 格；mW 讀照參考、寫的那邊把 Unit 寫成 `_`，r1 8、r2 12、r3 3 格。5 個全擋下。這次交的是那份引擎，變異沒有在這台機器上重跑。
+
+oo 仍是 0.158.0，interpreter 0.2.2，parser 0.2.2。
+
+三支成本探針三輪都綠，數字在 8.6。`cand158.py` 對這台機器上同時跑的 v0.158.0，`mcmp.py` 0 行，`tcmp.py` 0 行，見 8.6。
 ### 8.2 順手改動（逐項指名）
 
+`crates/interpreter/src/store_codec.rs` 整段複製自 `q159-ref` 的 `4ff6ed1cf536ace9654bb436d4dbba50dc49dd2e`，blob `2d07a058764ff2e1b9baa76fb87cbcb272c6e537`。
+
+相對工單 `aa3193b`，也相對 `d4543b8`：1 file changed，4 insertions，1 deletion。沒有 rustfmt。探針 blob 仍是 `a0c427f8637b6eb5c86c5f1c65ca1f3d9ff1ce15`。規格條文沒改。版本號沒改。
 ### 8.3 工單哪裡是錯的
 
+工單沒有寫錯。這台機器上，Linux 的 `^warning:` 是 21，複製前後同一組、同一順序（去掉行號）：interpreter 18 條（`cargo fix` 13），oo 1 條，加上兩條 generated。Windows 的 `^warning:` 是 22：interpreter 19 條（`cargo fix` 14），oo 1 條。四次 `cargo check` rc 0，`^error` 0。全樹 351 個 `test result:`，348 個 `Running`，3 個 `Doc-tests`。三輪都是 3116 通過、0 失敗。
+
+複製前的對照格（兩層深、`() & ()`、函式交回、欄位裡的 Top、其餘每一種原子）沒有出現在那 12 格失敗裡。這次跑過的格子裡，往返對不上的只有 Unit。
 ### 8.4 工單指名要你回答的問題
 
+**Q1。** 提交時記憶體裡的值仍是 Unit。`bn_serial` 把 Unit 與 Top 分成 `TAG_UNIT`、`TAG_TOP`（`bn_serial.rs` 381、379 行），位址照 Unit 算。文字把 Unit 寫成 `()`（`store_codec.rs` 695 行，這次沒動）。`encode_readable_cas_value`（`storage.rs` 1280 行）把這段文字解一次，只看解不解開；`()` 解成 Top 仍算成功，寫下去的仍是 `()`。所以 `q: { u: () }` 提交印 `Commit successful`，物件 `59cd3e75642df596e1a91ebe723c37e2a11fe4410ef8678296dec61680bc55f5`。下一次 `get_value`（`storage.rs` 769 行）照字解成 Top，`reject_unless_stored_address`（166 行）重算不符，就是 `#caid_mismatch`。這台機器上，複製前這一格就是這個錯，之後寫 `z: 5` 也撞上同一個物件。
+
+**Q2。** 演化寫下的存檔，頂層是 `{ x: () }`，清單是 `{ l: { %kind: #list 0: () } }`，閉合記錄是 `{ q: {{ u: () }} }`，引數是 `{ y: () }`，聯集是 `{ x: (() | 1) }`。提交載入存檔走 `decode_staged`（`savepoint.rs` 687 行、`injections.rs` 198 行），`()` 在這裡就變成 Top。頂層只剩 Top，`injection_has_committable_content`（`universe.rs` 193 行）跟空記錄交會之後沒有可提交的內容，所以 `Nothing to commit`，`_.x` 是 `_`。清單的殼還在，元素已經是 `_`，寫進去的就是 `_`，位址對得上，讀 `[_]`，倉沒壞。閉合記錄在建構時 `force_recursive`（`eval.rs` 2336 行），存檔裡已是原子 `()`，載入時同樣變成 `_`。
+
+兩層深的存檔把內層留成 Thunk，`~%__nlang_expr` 是 `{ b: () }`。`decode_thunk`（1301 行）留著這棵式子，不把裡面的 `()` 當成已經落地的值。讀的時候 `eval` 的原子臂把 Unit 留成 Unit（`eval.rs` 2033 行）。`() & ()`、函式交回的 `f 1` 同樣是 Thunk，式子在讀的時候才跑。這三格複製前就通過。
+
+聯集載入後一支是 Top。跟空記錄交會時，缺的欄位當成 Top（`unify.rs` 1366 行），Top 吸掉其餘分支（`eval.rs` 1155 行），欄位沒了，所以也是 `Nothing to commit`、讀 `_`。
+
+**Q3。** v0.158.0 寫下的 `q: { u: () }`，這次的快照讀得回 `{ u: Unit }`，`_.q.u` 是 `Unit`，根尾巴仍是 `96dec61680bc55f5`。接著寫 `z: 5`，演化、提交、讀都成功。欄位那格的位址本來就是 Unit 的位址，讀法改了，字與位址都沒改，所以根不變。這次自己再寫一次，根還是 `96dec61680bc55f5`。
+
+頂層與清單元素在 v0.158.0 提交時已經存成 Top。舊倉用這次的快照讀，單獨的 `x: ()` 仍是 `_`（當時沒有提交）；帶兄弟的根尾巴仍是 `c3a0b7f6ee298db0`，與 `x: _` 帶同一個兄弟相同；清單仍是 `[_]`，根尾巴 `50afa22ea425c42f`。這次自己寫，頂層帶兄弟的根是 `b1d27d3c01068685`，清單是 `e58e3ea11543120b`，讀 `Unit`、`[Unit]`。`l: [_]` 帶兄弟，兩邊都是 `4910725a9cbcadde`。閉合記錄的舊倉仍讀 `_`、根 `103a867e4dc26658`；這次自己寫讀 `Unit`、根 `f3be01b69b48fdda`。
+
+**Q4。** `git log -L` 這一行出自 `68ea03d`（2026-08-26，`impl: Q-012 — a store written in another language`），出生就是 `AtomKind::Top | AtomKind::Unit => Ok(Value::Top)`，其後沒有改過。那次提交說明沒有把 Unit 與 Top 寫成同一個值。位址本來就分開。樹裡沒有第二處把 Unit 讀成 Top。`decode_atom_wrap` 跟著 `expr_to_value` 走；Thunk 的式子不走這支。這次全樹 0 失敗。沒有別的探針在靠 Unit 讀成 Top 通過。
+
+**Q5。** 三支成本探針在三輪全樹裡都通過，時間見 8.6。`cand158.py` 這次與 v0.158.0 極點同時跑，`2026-12-06 22:27:39` 起（pid 4029618、4029619）。這次檔 `22:46:28`，極點檔 `22:46:59`。兩邊 702 行、rc 0。`mcmp.py` 0 行。`tcmp.py` 0 行。`inv158/wd` 前後都是 0。
 ### 8.5 探針
 
+沒有新探針。`crates/oo/tests/a_unit_written_is_a_unit_read_probe_test.rs` 沒有改，blob `a0c427f8637b6eb5c86c5f1c65ca1f3d9ff1ce15`。
+
+複製前（重編工單引擎，`2026-12-06 21:34:16`–`21:34:40`，其中編譯 17.48s、測試 6.53s）：r1 錯 8／8，r2 錯 12／17，r3 錯 3／3。日誌第一行是 `Compiling nlang-interpreter v0.2.2`。複製後單獨再跑 3 通過、0 失敗，6.82s（編譯 17.21s，`21:34:48`–`21:35:12`）。三輪全樹裡都是 3 通過、0 失敗：4.21s、4.19s、4.23s。
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，磁碟起始 778G 空、結束 778G 空。量的是這台機器上這次交付。`ulimit -v 16000000`。
+
+複製前的檢查：Linux `2026-12-06 21:34:12`–`21:34:15` rc 0，Windows `21:34:15`–`21:34:16` rc 0。複製後：Linux `21:34:40`–`21:34:44` rc 0，Windows `21:34:44`–`21:34:48` rc 0。去掉行號之後，兩邊的警告多重集合相同、順序相同。`^warning:` Linux 21、Windows 22。`^error` 0。
+
+`git describe --tags --always --dirty=+` 在複製後是 `v0.158.0-1564-gaa3193b+`。二進位印 `oo v0.158.0-1564-gaa3193b`。`crates/oo/build.rs` 在複製前的乾淨樹上跑過，HEAD 沒有動，`+` 沒有編進去。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`：
+
+*   第一輪 `2026-12-06 21:35:12`–`21:52:42`，rc 0。332113 bytes，raw `a19edd09448c9d39baecd86a6a9bc75c5cd0d98a464c95bc9cda83062ac943f7`，norm `ea3a033760a05e820e4fc7e5152b89f620994312bfaf40255cc2bbbdb3b49f12`。351 個 `test result:`，348 個 `Running`，3 個 `Doc-tests`，3116 通過，0 失敗。
+*   第二輪 `2026-12-06 21:52:42`–`22:09:23`，rc 0。331950 bytes，raw `e03041def348d1664f0c71c42942baa50122b7b1ae10df0c4787e55613489a61`，norm `49f3492b9c3d13339a79cb7d48cfd5fd27166a13be9ae7221808e5fa936a0897`。3116 通過，0 失敗。
+*   第三輪 `2026-12-06 22:09:23`–`22:26:02`，rc 0。331950 bytes，raw `f1446c68d2e8f082e171ec5bdd8158ef05aeeb192b93ad4d932ec5de949cd2ed`，norm `323b9970052a79ae3456b392f943a00996a8564952462db418158e69c68e1fbe`。3116 通過，0 失敗。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都通過。`advert_persistence_probe_test` 的 r5 三輪都通過。`r13_an_accepted_peer_is_recorded_or_the_command_says_it_was_not` 三輪都通過。重跑沒有發生。
+
+三支成本探針，三輪都是 0 失敗：
+
+*   `a_coordinate_that_redoes_the_rest`：4 通過，38.23s／38.44s／38.40s。
+*   `a_label_that_went_one_reader_deep`：5 通過，29.63s／29.99s／30.00s。
+*   `a_name_read_before_it_was_written`：4 通過，32.09s／31.61s／31.49s。
+
+快照 `/home/gali/tmp/q159/oo`：inode 36844428，nlink 1，size 12367536，sha256 `9d27fe2d35faaec27a1ba983acb678698f6e0b6117df0f5abbcbfa839c3a307f`。v0.158.0 極點 inode 34109715，nlink 2，size 12372104，sha256 `2e5767c5c5f055d97d792f5846e8f380acc7586dd614a9650e269a4163588227`，印 `oo v0.158.0`。收尾時極點的 inode、nlink、size、sha256 仍是這些。
+
+Conformance，空目錄 `/home/gali/tmp/q159/conf.d/plain`，`2026-12-06 22:26:03`–`22:26:12`：前 0、後 0、rc 0，213／213。
+
+身分紅線與 v0.158.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`（這次 `22:26:14`–`22:26:53`，v0.158.0 `22:26:53`–`22:27:33`）。
+
+盤點 `cand158.py`：這次與 v0.158.0 同時跑，`2026-12-06 22:27:39` 起（pid 4029618、4029619）。這次檔 `22:46:28`，極點檔 `22:46:59`。兩邊 702 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv158/wd` 前後都是 0。兩份都是這台機器上新跑的。`mcmp.py` 與 `tcmp.py` 把極點放在前、這次放在後。
+
+去掉時間、MB、版本字、以及 `memory allocation of N bytes` 這句之後，還差下面這些。`self a` 那格兩邊都是 `memory allocation of 112 bytes failed`，尾巴都是 `no`。
+
+*   四千長引用鏈，兩邊 rc 134。溢位訊息裡的數字 `4037699` → `4037491`。
+*   六格 `random` 的根：`7f9cdbe72f4c` → `31f081a55282`，`db02455777ad` → `dee71fe493e4`，`8d7f81876994` → `c54f101c0729`，`1b6f2683e71a` → `166cc787956e`，`260ca12ae16c` → `2932bb98fdf6`，`226b80036e37` → `086175e976a2`。讀數都是 `#true`。
 ### 8.7 你認為需要改規格之處
 
+無。
 ## 9. 驗收（驗收方填）
