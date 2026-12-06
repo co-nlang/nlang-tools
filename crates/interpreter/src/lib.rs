@@ -6532,6 +6532,56 @@ impl Ouroboros {
         false
     }
 
+    /// Q-160: `%len` of a numeric combo, computed at observation (SPEC_03 §5.5):
+    /// max index + 1, `0` when empty. A list (`%kind: #list`) or a tuple (a
+    /// closed combo of numeric keys, SPEC_03 §5.3). Other combos: `None`.
+    fn derived_len(c: &ComboVal) -> Option<usize> {
+        let is_list = c
+            .get_field("%kind")
+            .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
+            .unwrap_or(false);
+        if !is_list && !Self::is_tuple_shape(c) {
+            return None;
+        }
+        Some(c.data.keys().filter_map(|k| k.parse::<usize>().ok()).map(|i| i + 1).max().unwrap_or(0))
+    }
+
+    fn is_tuple_shape(c: &ComboVal) -> bool {
+        c.closed
+            && !c.data.is_empty()
+            && c.relations.is_empty()
+            && c.get_field("%kind").is_none()
+            && c.data.keys().all(|k| k.parse::<usize>().is_ok())
+    }
+
+    /// Q-160: `%kind` derived at observation when not declared (SPEC_05 §4,
+    /// SPEC_03 §4): logic, type, data (`%val`), enum (poset), tuple, else combo.
+    fn derived_kind(&self, c: &ComboVal, ctx: &mut EvalContext) -> &'static str {
+        if c.get_field("%morphism").is_some() || !c.rules.is_empty() {
+            "logic"
+        } else if is_type_value_combo(c)
+            || is_user_field_type_combo(c)
+            || self.combo_embeds_type_marker_shallow(c, ctx)
+        {
+            "type"
+        } else if c.get_field("%val").is_some() {
+            "data"
+        } else if !c.relations.is_empty()
+            || (!c.data.is_empty()
+                && c.data.iter().all(|(k, v)| {
+                    matches!(v, Value::Atom(AtomKind::Tag(_), _, Some(_))) && *k == v.to_string_plain()
+                }))
+        {
+            // A poset read back from the store keeps its members, each under
+            // its own spelling with its rank, not its relations.
+            "enum"
+        } else if Self::is_tuple_shape(c) {
+            "tuple"
+        } else {
+            "combo"
+        }
+    }
+
     fn navigate_segments(
         &self,
         start: Value,
@@ -6638,6 +6688,24 @@ impl Ouroboros {
                 if let Value::Atom(_, _, Some(r)) = current {
                     return Value::Atom(AtomKind::Int(BigInt::from(r)), EffectTag::Pure, None)
                         .with_effect(accumulated_effect);
+                }
+            }
+            // Q-160: an atom's reflection — `%kind` is #data (SPEC_03 §4),
+            // a string's `%len` counts its characters (SPEC_09 §6).
+            if let Value::Atom(ref k, _, _) = current {
+                if !matches!(k, AtomKind::Top | AtomKind::Bottom) {
+                    if seg == "%kind" {
+                        return Value::Atom(AtomKind::Tag("data".to_string()), EffectTag::Pure, None)
+                            .with_effect(accumulated_effect);
+                    }
+                    if let (true, AtomKind::Str(s)) = (seg == "%len", k) {
+                        return Value::Atom(
+                            AtomKind::Int(BigInt::from(s.chars().count())),
+                            EffectTag::Pure,
+                            None,
+                        )
+                        .with_effect(accumulated_effect);
+                    }
                 }
             }
             // SPEC_08 §4.1 元欄觀測 (effect_meta): `.%effect` → effect tag
@@ -6768,6 +6836,17 @@ impl Ouroboros {
                         Some(v) => v,
                         None if seg == "%effect" => {
                             return effect_tag_atom(c.effect);
+                        }
+                        // Q-160: reflection fields answered at observation.
+                        None if seg == "%len" && Self::derived_len(&c).is_some() => {
+                            let n = Self::derived_len(&c).unwrap_or(0);
+                            return Value::Atom(AtomKind::Int(BigInt::from(n)), EffectTag::Pure, None)
+                                .with_effect(accumulated_effect);
+                        }
+                        None if seg == "%kind" => {
+                            let k = self.derived_kind(&c, ctx);
+                            return Value::Atom(AtomKind::Tag(k.to_string()), EffectTag::Pure, None)
+                                .with_effect(accumulated_effect);
                         }
                         None if seg == "%super" => {
                             if is_type_value_combo(&c) {
