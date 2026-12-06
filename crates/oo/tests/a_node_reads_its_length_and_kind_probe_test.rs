@@ -31,7 +31,9 @@
 // Not here: a record's or an interval's `%len` (the spec says "container" in
 // one place and "numeric combo" in another); `%kind` of a union of different
 // kinds, of Top, of the root; `~%Str./len` counting bytes; a type in a field
-// read through a path (`<<_.q.t>>.%name` reads `_` on v0.159.0 too).
+// read through a path (`<<_.q.t>>.%name` reads `_` on v0.159.0 too); a
+// name written as another name (`q: _.x`) read structurally — `<<_.q>>.a`
+// reads `_` on v0.159.0 too, a plain field as well as a meta one.
 
 use std::fs;
 use std::process::{Command, Stdio};
@@ -164,6 +166,7 @@ const LEN: &[Case] = &[
     ("a list holding Top", "l: [1, _]", "<<_.l>>.%len", "2"),
     ("a list of lists", "l: [[1], [2, 3]]", "[<<_.l>>.%len, <<_.l.1>>.%len]", "[2, 2]"),
     ("a list a builtin built", "l: ~%List./reverse ([1, 2, 3])", "<<_.l>>.%len", "3"),
+    ("a list written past its end: max index + 1", "l: [1, 2]\nl.4: 5", "<<_.l>>.%len", "5"),
     ("a tuple", "t: (1, \"a\", #t)", "<<_.t>>.%len", "3"),
     ("a string", "s: \"abc\"", "<<_.s>>.%len", "3"),
     ("an empty string", "s: \"\"", "<<_.s>>.%len", "0"),
@@ -199,6 +202,7 @@ const KIND: &[Case] = &[
     ("a poset", "x: #{ #a < #b }", "<<_.x>>.%kind", "#enum"),
     ("a declared poset", "~P: #{ #a <= #b < #c }\ny: 1", "<<~P>>.%kind", "#enum"),
     ("tags picked from a poset", "~P: #{ #a < #b }\nq: { m: ~P.#a, n: ~P.#b }", "<<_.q>>.%kind", "#combo"),
+    ("ranked tags read from a poset by path", "x: #{ #a < #b }\nq: { m: _.x.#a, n: _.x.#b }", "<<_.q>>.%kind", "#combo"),
     ("a type the file declares", "@User: { name: @str }", "<<_.@User>>.%kind", "#type"),
     ("the SYNTAX_07 lines", "@User: { name: @str }\nkind: <<@User>>.%kind       ;; #type", "_.kind", "#type"),
     ("a list (as v0.159.0)", "l: [1, 2]", "<<_.l>>.%kind", "#list"),
@@ -224,6 +228,7 @@ const EVAL: &[(&str, &str)] = &[
     ("<<[1, 2, 3]>>.%len", "3"),
     ("<<[]>>.%len", "0"),
     ("[1, 2, 3].%len + 1", "4"),
+    ("<<[1, 2] & { 4: 5 }>>.%len", "5"),
     ("<<(1, 2)>>.%len", "2"),
     ("<<\"héllo\">>.%len", "5"),
     ("<<{ a: 1 }>>.%kind", "#combo"),
