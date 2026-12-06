@@ -1029,7 +1029,10 @@ fn effect_names(e: EffectTag) -> Vec<&'static str> {
 fn expr_to_value(expr: &Expr) -> Result<Value> {
     match &expr.kind {
         ExprKind::Atom(kind) => match kind {
-            AtomKind::Top | AtomKind::Unit => Ok(Value::Top),
+            AtomKind::Top => Ok(Value::Top),
+            // Q-159: `()` is the Unit atom (SYNTAX_02 §4 #1), not Top. Read back as Top,
+            // an object holding a Unit recomputes to another hash and the store is corrupt.
+            AtomKind::Unit => Ok(Value::Atom(AtomKind::Unit, EffectTag::Pure, None)),
             AtomKind::Bottom => Ok(Value::Bottom(Box::new(BottomDetail {
                 cause: BottomCause::Conflict,
                 ..Default::default()
