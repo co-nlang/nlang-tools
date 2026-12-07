@@ -107,16 +107,89 @@
 
 ### 8.1 射程逐項對照
 
+M1（r1）。複製前，工單上的引擎重編後跑本探針：r1 錯 6／8。失敗文字裡 r2、r4 沒有出現。六千次裡落在 [0, 1) 外的是 5995 個，前五個是 `872`、`789`、`105`、`947`、`600`；已經出現過的值是 5005 次；四個四分位都是 `false`。複製後單獨再跑 4 通過、0 失敗。三輪全樹裡本探針都是 4 通過、0 失敗。
+
+M2（r2）。複製前通過，3 格守衛。複製後 r2 通過。
+
+M3（r3）。複製前錯 2／11。兩格目標是 `_.q.a` 在 [0, 1)、`/floor (a * 6)` 在 0–5，讀到的都是 `false`。其餘九格沒有出現在失敗文字裡。複製後 r3 通過。
+
+M4（r4）。複製前通過，9 格對照。複製後 r4 通過。
+
+產生答案的地方是 `math.random`（`builtins/math.rs` 634–641 行）。8 個隨機位元組成 `u64`，右移 11 位留下 53 位，除以 2⁵³，答 `AtomKind::Float`，`EffectTag::NonDet` 照舊。
+
+少這一段會怎樣，工單的變異表寫了：7 個擋 5，m64 實際上等價，mS 不違反規格。這次沒有重跑變異。
+
+oo 仍是 0.162.0，interpreter 0.2.2，parser 0.2.2。
+
+三支成本探針三輪都綠，數字在 8.6。`cand162.py` 對這台機器上同時跑的 v0.162.0，`mcmp.py` 0 行，`tcmp.py` 2 行，見 8.6。
 ### 8.2 順手改動（逐項指名）
 
+`crates/interpreter/src/builtins/math.rs` 整段複製自 `q163-ref` 的 `d03d3970c3be1e7eb6e83fb08fd4d601c5bbc772`，blob `4de5f4abe010f81116921087dcc83c90a64824e5`。相對工單 `ebfb6daebd6b4de80266aa94a8bab3c5f1766d1e`：6 insertions，2 deletions。
+
+一份檔。沒有 rustfmt。本探針 blob 仍是 `d50d47c4373f9c01c73f43b6f631602f596446bb`。規格條文沒改。版本號沒改。
 ### 8.3 工單哪裡是錯的
 
+缺陷表的形跟這台機器上的 v0.162.0 一致。`~%Math./random ()` 這次是 `726 ;; %effect: #nondet`。`~%Math./random _` 是 `133`，`() |> ~%Math./random` 是 `403`，函式裡是 `31`，記錄裡是 `84`，都帶 `#nondet`。`/floor (~%Math./random () * 10)` 是 `2830`。存下的 `_.q.a` 讀兩次都是 `986`。六千次裡 [0, 1) 外 5995 個、重複 5005 次。
+
+產生 `/random` 答案的函式是 `math.random`。量到的入口：`~%Math./random ()` 得到 `0.5768056489736512`，`~%Math./random _` 得到 `0.20993686050649507`，`() |> ~%Math./random` 得到 `0.7893080333796315`，函式裡得到 `0.11935951961209412`，記錄裡得到 `0.7017798965510161`，`/floor` 乘 10 得到 `2`。提交後的欄位讀兩次都是 `0.5739064925297589`。`oo eval` 與提交都進這一個內建。`oo run` 對 `out: ~%Math./random ()` 兩極都是 rc 0，文字是空的。`oo repl` 兩極都把那一行拒掉（expected program）。沒有另找一條產生隨機值、答得不一樣的路。
+
+編譯警告的集合沒有變，見 8.6。
 ### 8.4 工單指名要你回答的問題
 
+**Q1。** `injections.rs` 的 `mint_id`（75 行）拿 16 個位元組成 32 個十六進位字，當注入的本地名字。`oodp.rs` 的 `random_below`（1185 行）在發現回應裡抽同伴的下標。`Identity::new_random`（`value.rs` 3562 行）鑄 Ed25519 金鑰。這三條都不是 `/random` 的數。`static_analyzer.rs` 把 `~%Math./random_int` 列進非決定性函式；引擎裡沒有這個內建，`math.rs` 只登記 `math.random`。
+
+**Q2。** 印出走 `Value::to_nlang` 的 `f64` 顯示（`value.rs` 4295 行）。歷史的二進位是 `bn_serial` 的 `TAG_FLOAT`（0x13）：整數部用有號 LEB128，小數部乘 2⁶⁴ 存成 `u64`（`encode_fixed128`，804–808 行）。2⁻⁵³ 格點上、落在 [0, 1) 的數，這個乘積是雙精度裝得下的整數。
+
+這份存下的一次抽取印 `0.5739064925297589`，讀兩次相同。寫回那個字：`==` 是 `#true`，`&` 得到它自己，`+ 1` 與印出的數加 1 相等，`/floor (a * 6)` 與照印出的數算都是 `1`。`~%Json./stringify` 是 `"0.5739064925297589"`，`~%Json./parse` 回到同一個數，`==` 是 `#true`。`=` 是 `#false`（`I-069`；極上的整數 `991` 寫回去，`=` 也是 `#false`）。
+
+字面 `0.5`、`0.1`、`0.13847264945426851` 兩極讀回、`==`、JSON 往返都相同。`1.0` 兩極都印 `1`，`== 1.0` 與 `== 1` 都是 `#true`，JSON 是 `"1.0"`（`I-089`）。`1e-20` 兩極都是 `_|_ ;; %cause: #conflict`。`0.0` 兩極都印 `0`。
+
+**Q3。** 同意。mS 在 [0, 1)、位址是 2⁻⁶⁴ 的整數倍；規格沒寫解析度。六千次裡相同的期望約一對，這一次沒抽到，探針就不紅。m64 把 `u64` 轉成雙精度再除以 2⁶⁴：結果仍是整數除以 2⁶⁴，小數部是 2⁻⁶⁴ 的整數倍；約 2⁻⁵⁴ 的機會捨入成 `1.0`，這次的探針看不到。分佈取均勻，探針用四分位釘。平方會偏離四分位（工單的 mL）。這是規格沒寫、參考引擎要寫進去的選擇。
+
+**Q4。** 既有探針讀的是兩次抽取相不相等，或 `%effect`。`an_arrow_reads_what_its_record_stored` 裡的 `k: @int` 是旁邊的欄位，之後交會成 `5`。`q.a + 0` 比的是與存下的答案相等。樹裡沒有一格把抽取取餘、當索引、或寫成長度。三輪全樹 3132 通過、0 失敗。這些探針現在讀到的抽取是 [0, 1) 的小數，相等與 `%effect` 的答案照舊。
+
+**Q5。** 讀數變的是抽取本身。`I-336` 三個、各截 12 個字：`648 ;; %effe`、`652 ;; %effe`、`842 ;; %effe` 到 `0.4969088516`、`0.0057988108`、`0.1088927527`。根變的是盤點裡六個含 `random` 的列：`74255ee115dc` → `f0e312576dd7`、`7b5b108157d5` → `e553ecb2afd5`、`9ccd81aa9e09` → `2d96d3c1b2c7`、`6d27416bd0fb` → `c22ee443cd05`、`b9a610378f17` → `e7a4520ae245`、`1018b57bcc17` → `72250f7bec8c`。那六列的讀數仍是 `#true` 帶效應標記。旁邊留著的根有 `54e465f70b92`、`4398dc365668`、`c1ba5ed88515`、`e1414c868ee5`、`3c3147ef594d`、`bd087ef0f776`、`50b8f6be6e0d`、`904947525a21`、`b30761bc7abf`、`71595e91c2da`、`3fb2703ad77d`、`b6442a43ee22`、`6814e24c1be8`、`e505735e6c41`、`af9183abc8b2`、`93cc2a4461b5`、`70215e0503e8`、`c5c70ecbf822`。`I-357` 擴寫仍是 `2`、`1`、`2`、`#data`、`2`、`1`。
+
+`cand162.py` 與 v0.162.0 同時跑，各 767 行，`mcmp.py` 0 行，`tcmp.py` 2 行。兩行都是純的巢狀，檔裡沒有 `random`。`pure [x] N=250` 的演化：極 1.41s、這份 0.89s；同一列較早的一次是 0.97s 與 0.92s。`pure rec N=100` 的提交：極 0.86s、215MB，這份 1.44s、216MB。三支成本探針的秒數在 8.6。
 ### 8.5 探針
 
+沒有新探針。`crates/oo/tests/a_random_draw_lies_below_one_probe_test.rs` 沒有改，blob `d50d47c4373f9c01c73f43b6f631602f596446bb`。
+
+複製前（重編工單引擎，`2026-12-08 00:21:40`–`00:22:02`，其中編譯 17.50s、測試 3.84s）：r1 錯 6／8，r3 錯 2／11，r2、r4 通過。日誌有 `Compiling nlang-interpreter v0.2.2`。`test result: FAILED. 2 passed; 2 failed`。複製後單獨再跑 4 通過、0 失敗，3.82s（編譯 17.49s，`00:22:09`–`00:22:31`）。三輪全樹裡都是 4 通過、0 失敗：1.37s、1.34s、1.35s。
+
+Q-162 探針單獨再跑 4 通過、0 失敗，4.52s（編譯 0.41s，`2026-12-08 00:22:31`–`00:22:36`）。三輪全樹裡 1.97s、1.99s、1.95s。
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，磁碟起始 773G 空、結束 773G 空。量的是這台機器上這次交付。`ulimit -v 16000000`。
+
+複製前的檢查：Linux `2026-12-08 00:21:36`–`00:21:40` rc 0，Windows `00:21:40`–`00:21:40` rc 0。複製後：Linux `00:22:02`–`00:22:06` rc 0，Windows `00:22:06`–`00:22:09` rc 0。去掉行號之後，兩邊的警告多重集合相同、順序相同。`^warning:` Linux 21、Windows 22。`^error` 0。Linux 的摘要是 interpreter 18 條（`cargo fix` 13 條）加 oo 1 條。Windows 是 interpreter 19 條（`cargo fix` 14 條）加 oo 1 條。
+
+`git describe --tags --always --dirty=+` 在複製後是 `v0.162.0-1591-gebfb6da+`。二進位印 `oo v0.162.0-1591-gebfb6da`。`crates/oo/build.rs` 在複製前的乾淨樹上跑過，HEAD 沒有動，`+` 沒有編進去。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`：
+
+*   第一輪 `2026-12-08 00:22:36`–`00:40:09`，rc 0。333979 bytes，raw `067258296e2a9ba670ad0c1ac8cf0e61394fe611fedc8d4bd43f978069222cf5`，norm `e5dec4cc82a6c4fe45113a384988d9eda64e4220f9c4db92cc35aca7d2c69c98`。355 個 `test result:`，352 個 `Running`，3 個 `Doc-tests`，3132 通過，0 失敗。
+*   第二輪 `2026-12-08 00:40:09`–`00:57:04`，rc 0。333816 bytes，raw `916c9562df10fe854a17d2eaa6aebdc8ebb5ab8510b3e56bdad7215daa1ddaa7`，norm `d6ef8b567573e995272a7b8c508d9e523df1f6e4d89906ea85626cde7e03f4f0`。3132 通過，0 失敗。
+*   第三輪 `2026-12-08 00:57:04`–`01:13:56`，rc 0。333824 bytes，raw `746c84840fcede92f85e6edeca3678c82e10112b686027a0251fb29fc685ebcb`，norm `2f818697853ee4881396ae02d29eb957368ada249c353ee7719b821c03035380`。3132 通過，0 失敗。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都通過。`advert_persistence_probe_test` 的 r5 三輪都通過。`r13_an_accepted_peer_is_recorded_or_the_command_says_it_was_not` 三輪都通過。重跑沒有發生。
+
+三支成本探針，三輪都是 0 失敗：
+
+*   `a_coordinate_that_redoes_the_rest`：4 通過，38.28s／38.37s／38.55s。
+*   `a_label_that_went_one_reader_deep`：5 通過，29.70s／30.47s／30.08s。
+*   `a_name_read_before_it_was_written`：4 通過，31.64s／31.49s／31.75s。
+
+快照 `/home/gali/tmp/q163/oo`：inode 36846684，nlink 1，size 12405184，sha256 `f74c08f9dd824c1b4868bd161c29beaa5978e4e3e5f426aa295eb6058efa031a`。v0.162.0 極點 inode 34238127，nlink 2，size 12409664，sha256 `cc8edac20d607d4132b804bbc84c1c0d459f0a7236940e0ef801474deecf2a9c`，印 `oo v0.162.0`。收尾時極點的 inode、nlink、size、sha256 仍是這些。
+
+Conformance，空目錄 `/home/gali/tmp/q163/conf.d/plain`，`2026-12-08 01:13:56`–`01:14:06`：前 0、後 0、rc 0，213／213。
+
+身分紅線 9 行對 9 行，第一行之後逐行相同，第一行是版本。`x: 0` 的根 `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，layout=9，encoding=11。`v: 1 + 1` 是 `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`。`q: { a: 1 + 1 }` 是 `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`。`f: (x -> x + 1)` 是 `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`。`k: { a: 1, _: 9 }` 是 `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。
+
+IO 鏈 N=2000，兩極 rc 0，根 `577a47a8feb1021a`。這份 `01:14:07`–`01:14:47`，極 `01:14:47`–`01:15:27`，先後各跑一次。
+
+`cand162.py` 與 v0.162.0 同時跑，`2026-12-08 01:15:31` 起（pid 2398200、2398201）。這次檔 `01:34:30.094`，極點檔 `01:34:42.954`。兩邊 767 行、rc 0。`mcmp.py` 0 行。`tcmp.py` 2 行，見 8.4。`inv162/wd` 前後都是 0。去掉時間、MB、版本字與 `memory allocation of N bytes` 之後，diff 是 6495 bytes。剩下的是行程號 2406003 與 2405980（四千長引用鏈，兩極寫入 rc 134）、六個 `random` 根、`I-336` 的三個讀數，以及 `self a` 的配置失敗文字：極是 `memory allocation of 96 bytes failed not`，這份是 `memory allocation of 112 bytes failed no`。盤點把提交輸出截在固定字數，位數多一位，窗口就少一個字。兩邊都遠小於 `mcmp.py` 看的 100MB，所以沒有 mcmp 行。
 ### 8.7 你認為需要改規格之處
 
+`SPEC_09` 第 290、349 行寫了 `/random` 產生 [0, 1) 的隨機特徵值，帶 `#nondet`，要傳入 Unit。均勻與 2⁻⁵³ 格點這兩句，規格裡還沒有。參考引擎取的就是這兩句，收尾時該補進 `SPEC_09`。這次沒有改規格。
 ## 9. 驗收（驗收方填）
