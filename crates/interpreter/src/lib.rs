@@ -6532,10 +6532,13 @@ impl Ouroboros {
         false
     }
 
-    /// Q-160: `%len` of a numeric combo, computed at observation (SPEC_03 §5.5):
-    /// max index + 1, `0` when empty. A list (`%kind: #list`) or a tuple (a
-    /// closed combo of numeric keys, SPEC_03 §5.3). Other combos: `None`.
-    fn derived_len(c: &ComboVal) -> Option<usize> {
+    /// Q-160/Q-161: `%len` of a numeric combo, computed at observation
+    /// (SPEC_03 §5.5): `max(index | Combo[index] != _|_) + 1`, `0` when no
+    /// element stands. A list (`%kind: #list`) or a tuple (a closed combo of
+    /// numeric keys, SPEC_03 §5.3). Other combos: `None`. Indices are tried
+    /// from the largest down; an element still a Thunk is forced to see
+    /// whether it is ⊥, so only the tail of conflicts is forced.
+    pub(crate) fn derived_len(&self, c: &ComboVal, ctx: &mut EvalContext) -> Option<usize> {
         let is_list = c
             .get_field("%kind")
             .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
@@ -6543,7 +6546,21 @@ impl Ouroboros {
         if !is_list && !Self::is_tuple_shape(c) {
             return None;
         }
-        Some(c.data.keys().filter_map(|k| k.parse::<usize>().ok()).map(|i| i + 1).max().unwrap_or(0))
+        let mut idx: Vec<(usize, &Value)> =
+            c.data.iter().filter_map(|(k, v)| k.parse::<usize>().ok().map(|i| (i, v))).collect();
+        idx.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        for (i, v) in idx {
+            let mut v = v.clone();
+            let mut n = 0u32;
+            while matches!(&v, Value::Thunk { .. }) && n < 8 {
+                v = self.force(v, ctx);
+                n += 1;
+            }
+            if !matches!(v, Value::Bottom(_)) {
+                return Some(i + 1);
+            }
+        }
+        Some(0)
     }
 
     fn is_tuple_shape(c: &ComboVal) -> bool {
@@ -6832,14 +6849,19 @@ impl Ouroboros {
                     // type_super R1: `.%super` is DERIVED hierarchy reflection
                     // (SPEC_09 §2.1 tree) — intercept before closed-miss /
                     // open-miss so type markers answer the parent marker.
+                    // Q-161: `%len` is reflection (SPEC_08 §1.1): a stored
+                    // `%len` — written by a user or by a builtin — is ignored
+                    // on read (SYNTAX_08 §4 #1 (b)); the engine's count answers.
+                    let found = if seg == "%len" { None } else { found };
+                    let derived_len = if seg == "%len" { self.derived_len(&c, ctx) } else { None };
                     let target = match found {
                         Some(v) => v,
                         None if seg == "%effect" => {
                             return effect_tag_atom(c.effect);
                         }
                         // Q-160: reflection fields answered at observation.
-                        None if seg == "%len" && Self::derived_len(&c).is_some() => {
-                            let n = Self::derived_len(&c).unwrap_or(0);
+                        None if derived_len.is_some() => {
+                            let n = derived_len.unwrap_or(0);
                             return Value::Atom(AtomKind::Int(BigInt::from(n)), EffectTag::Pure, None)
                                 .with_effect(accumulated_effect);
                         }

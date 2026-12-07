@@ -18,6 +18,11 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             };
             let flist = oo.force(target, ctx);
             if let Value::Combo(ref cv) = flist.collapse() {
+                // Q-161: on a list or a tuple, the same count as `%len`
+                // (SPEC_03 §5.5: up to the last element that is not ⊥).
+                if let Some(n) = oo.derived_len(cv, ctx) {
+                    return Value::Atom(AtomKind::Int(BigInt::from(n)), EffectTag::Pure, None);
+                }
                 let count = cv
                     .fields()
                     .keys()
@@ -402,21 +407,13 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     fn extract_list_items(list: &Value) -> Vec<Value> {
         let mut items = Vec::new();
         if let Value::Combo(ref lc) = list {
+            // Q-161: a written `%len` is ignored (SPEC_08 §1.1); the items
+            // are the numeric keys, as when none was written.
             let len = lc
-                .get_field("%len")
-                .and_then(|v| {
-                    if let Value::Atom(AtomKind::Int(n), _, _) = v {
-                        n.to_usize()
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or_else(|| {
-                    lc.fields()
-                        .keys()
-                        .filter_map(|k| k.parse::<usize>().ok())
-                        .count()
-                });
+                .fields()
+                .keys()
+                .filter_map(|k| k.parse::<usize>().ok())
+                .count();
             for i in 0..len {
                 if let Some(v) = lc.get_field(&i.to_string()) {
                     items.push(v.clone());
