@@ -167,7 +167,9 @@ fn pin_cocoon_defined_access() {
 #[test]
 fn pin_meta_reads_stay_open() {
     // %-meta is another axis — the eigenstate ⊥ must not swallow it.
-    assert_obs("cc: {{ a: 1 }}\nout: cc.%kind", "_");
+    // Q-160: `%kind` is derived at observation (SPEC_05 §4) — a cocoon is
+    // `#combo`, as its `.%effect` is `#pure` (SPEC_08 §4.1); still not ⊥.
+    assert_obs("cc: {{ a: 1 }}\nout: cc.%kind", "#combo");
     assert_obs("cc: {{ a: 1 }}\nout: cc.%cause", "_");
 }
 
