@@ -180,7 +180,9 @@ const LEN: &[Case] = &[
     ("a union distributes", "v: [1] | (1, 2)", "<<_.v>>.%len", "1 | 2"),
     ("a record has none (as v0.159.0)", "q: { a: 1, b: 2 }", "<<_.q>>.%len", "_"),
     ("a number has none (as v0.159.0)", "x: 5", "<<_.x>>.%len", "_"),
-    ("a written %len is read (as v0.159.0)", "q: { a: 1, %len: 7 }", "<<_.q>>.%len", "7"),
+    // Q-161: a written `%len` is ignored (SPEC_08 §1.1, SYNTAX_08 §4 #1 (b));
+    // a record has no count of its own, so it reads `_`.
+    ("a written %len is ignored", "q: { a: 1, %len: 7 }", "<<_.q>>.%len", "_"),
     ("~%List./len (as v0.159.0)", "l: [1, 2, 3]", "~%List./len (_.l)", "3"),
 ];
 

@@ -129,16 +129,127 @@
 
 ### 8.1 射程逐項對照
 
+M1（r1）。複製前，工單上的引擎重編後跑本探針：r1 錯 11／18。失敗文字裡「as v0.160.0」是 0 行。十一格的讀數是 v0.160.0 那一欄：尾巴一個 ⊥ 讀 `2`、全是 ⊥ 讀 `2`、兩個尾巴讀 `4`、交會讀 `2`、元組讀 `2`、經路徑讀 `2`、`map` 讀 `2`、`reverse` 讀 `2`、函式讀 `2`、算術讀 `3`。複製後單獨再跑 4 通過、0 失敗。三輪全樹裡本探針都是 4 通過、0 失敗。
+
+M2（r2）。複製前錯 6／10。交會寫的讀 `2`、路徑寫的讀 `9`、記錄與 Cocoon 讀 `7`、`sum` 讀 `3`、`flat_map` 讀 `[1, 2]`。對照格沒有出現在失敗文字裡。複製後 r2 通過。
+
+M3（r3）。複製前錯 8／12。`oo eval` 的讀數是 `2`、`1`、`2`、`2`、`1`、`3`、`6`、`9`。對照格沒有出現在失敗文字裡。複製後 r3 通過。
+
+M4（r4）。複製前這 4 格就通過。複製後仍是這四個尾巴：持有 ⊥ 的清單 `500b881a83a6813d`、寫了 `%len` 的清單 `4637d5a89d646816`、內建的清單 `5c65175143c0aa83`、字串 `c72cf43f22a03312`。
+
+讀 `%len` 的地方是 `navigate_segments_unmarked`。清單或元組不再查節點上存的欄位（6855 行），答 `derived_len`（6541 行）：從最大的數字鍵往下，第一個不是 ⊥ 的索引加 1，沒有就 `0`。還是 Thunk 的元素最多強制 8 次（6555 行）。記錄沒有這個答案，落空是 `_`。字串的 `%len` 仍是 `chars().count()`（6718 行）。
+
+`~%List./len` 在清單或元組上走同一支（`list.rs` 23 行）。`~%Str./len` 數字元（`string.rs` 24 行）。`extract_list_items`（407 行）不再讀存著的 `%len`，改數數字鍵。
+
+§4 那一格改成寫明的 `%len` 讀 `_`，標籤是「a written %len is ignored」。少這一行會怎樣，工單的變異表寫了：現在的探針擋下 8 個，mF 存活。這次沒有重跑變異。
+
+oo 仍是 0.160.0，interpreter 0.2.2，parser 0.2.2。
+
+三支成本探針三輪都綠，數字在 8.6。`cand160.py` 對這台機器上同時跑的 v0.160.0，`mcmp.py` 0 行，`tcmp.py` 0 行，見 8.6。
 ### 8.2 順手改動（逐項指名）
 
+`crates/interpreter/src/lib.rs` 整段複製自 `q161-ref` 的 `ec52f4b0075716a227a4e627d0375029d983fbc9`，blob `e3f72429f68aaee607133c51708c9d2bf2f849d0`。相對工單 `66e2773`：29 insertions，7 deletions。
+
+`crates/interpreter/src/builtins/list.rs` 同一個提交，blob `cffd8e7745ef7a3aa31215dd71df4f5031fff059`。11 insertions，14 deletions。
+
+`crates/interpreter/src/builtins/string.rs` 同一個提交，blob `cfd97c8ae25f52f0186f10413146a47054274ea8`。2 insertions，1 deletion。
+
+`crates/oo/tests/a_node_reads_its_length_and_kind_probe_test.rs` 的那一格複製自 `3171cf98ea30328ce413a12b60f1fa59a32c424f`，blob `41d30ec045b2c4f91f1aefae5727a156553f2a6c`。3 insertions，1 deletion。§4 指定只動這一格。
+
+四份合在一起是 4 files changed，45 insertions，23 deletions。沒有 rustfmt。本探針 blob 仍是 `6c70896fda0a458dfcdb876edb2a10e45611d059`。規格條文沒改。版本號沒改。
 ### 8.3 工單哪裡是錯的
 
+缺陷表跟這台機器上的 v0.160.0 一致。複製前失敗文字裡的讀數就是那一欄。
+
+讀節點上存的 `%len`，複製前只有兩處：`navigate_segments_unmarked` 先查欄位，查到就答；`extract_list_items` 用它決定取幾個。複製後這兩處都不看它。`build_list_value` 仍在 436 行把元素個數寫進 `%len`。觀測時清單、元組不讀這欄。
+
+另一支取元素的路本來就不讀這欄：`engine.rs` 23 行、`query.rs` 59 行、`csv.rs` 90 行、`diff.rs` 115 行，從 0 往上走到第一個缺的索引就停。`list.map`、`fold`、`filter`、`reverse` 走自己的數字鍵，不讀 `%len`。`map` 會把非數字鍵（含存著的 `%len`）抄到結果上，讀的時候仍被忽略。
+
+`extract_list_items` 數的是數字鍵的個數，然後取 `0..個數`。鍵不連續時，這和 `%len` 不是同一個數：`[1, 2] & { 4: 5 }` 的 `%len` 是 `5`，取元素的迴圈停在 3，拿不到索引 4。參考就是這樣寫的。探針沒有釘這一格。
+
+`l.1: 1 & 2` 這種路徑寫入在演化時就是衝突，兩極都不提交。成本不是從這裡量的，見 Q3。
+
+讀 `%len` 的路是 `navigate_segments_unmarked` 這一個函式。`~%List./len`、`~%Str./len` 是上面兩支內建。沒有另找到一條讀 `%len` 而答得不一樣的路。稀疏清單上，取元素的內建和 `%len` 不一致，如上。
+
+這台機器上，Linux 的 `^warning:` 是 21，複製前後同一組、同一順序（去掉行號）：interpreter 18 條（`cargo fix` 13），oo 1 條，加上兩條 generated。Windows 的 `^warning:` 是 22：interpreter 19 條（`cargo fix` 14），oo 1 條。四次 `cargo check` rc 0，`^error` 0。全樹 353 個 `test result:`，350 個 `Running`，3 個 `Doc-tests`。三輪都是 3124 通過、0 失敗。
 ### 8.4 工單指名要你回答的問題
 
+**Q1。** ⊥ 元素在倉裡是 `Value::Bottom`。字面 `l: [1, 1 & 2]` 提交的物件是 `{ %kind: #list 0: 1 1: { ~%__nlang_bottom: #conflict } }`，沒有 `%len`。交會 `[1, 2] & [_, 3]` 同樣是這個包裝，多一個 `path: "1"`。`~%List./map` 與 `~%List./reverse` 提交的也是封好的 `__nlang_bottom`，不是 Thunk。`~%List./range (0, 3)` 另寫 `%len: 3`。
+
+經路徑放進去的，倉裡不是封好的元素。`x: 1 & 2`、`l: [1, _.x]` 的 `l` 是整條 Thunk，式子是 `[1, _.x]`，`x` 才是 `__nlang_bottom`。坍縮態 `_.l.%len` 把清單算出來，元素已經是 ⊥，讀 `1`。結構態 `<<_.l>>.%len` 兩極都是 `_`。
+
+函式交回的也是整條 Thunk：`m: f 1` 的式子是 `f 1`。坍縮態算出 `[1, _|_]`，讀 `1`。
+
+記憶體裡，讀的時候這些封好的元素是 `Value::Bottom`，不是還沒算的 Thunk。`eval_elements`（`eval.rs` 1810 行）在放進清單時就 `eval` 了每個元素，`1 & 2` 當時已經是 ⊥。
+
+**Q2。** 強制留著。參考寫了它。這次沒有重跑 mF。
+
+這台機器上量到的形，讀 `%len` 時元素已經不是 Thunk。字面、交會、`map`、`reverse` 進倉就是 `Value::Bottom`。經路徑與函式進倉的是整條式子的 Thunk；坍縮態先把清單算出來，算出來的元素已經是 ⊥，走不到 6555 行的 `matches!(Thunk)`。結構態讀經路徑放進去的清單，整段是 `_`（`I-359`），也走不進 `derived_len`。
+
+`I-359` 修好之後，若結構態進得了清單、而元素仍是路徑的 Thunk，這段強制才會承重。現在這些形上它不承重。
+
+**Q3。** 尾巴全是 ⊥、第一個站得住，用的是字面清單。`l.i: 1 & 2` 在演化時衝突，兩極 rc 1，沒有提交，不拿來計時。200 個元素，v0.160.0 讀 `200`，三次平均 0.0401s；這次讀 `1`，0.0395s。1000 個，v0.160.0 讀 `1000`，0.0850s；這次讀 `1`，0.0823s。兩邊的內容根相同：200 是 `4f8d222c7aa2007f`，1000 是 `7f4e65f22a989bd7`。元素在倉裡已經是 ⊥，迴圈只做比對，時間跟把節點讀進來同一段。
+
+跟 v0.160.0 讀存著的 `%len` 比，用 `~%List./range (0, N)`。N=2000：v0.160.0 0.0577s 讀 `2000`，這次 0.0581s 讀 `2000`。N=8000：v0.160.0 0.1554s，這次 0.1425s。最後一個元素站得住，往下找一次就停。跟讀存著的那一欄是同一段時間。
+
+**Q4。** 複製前讀存著的 `%len` 的路有兩條。`navigate_segments_unmarked` 查到欄位就答。複製後 `%len` 不採用查到的欄位（6855 行）。清單、元組答 `derived_len`，記錄與 Cocoon 落空，讀 `_`。`list.rs` 的 `extract_list_items` 用存著的個數決定取幾個。呼叫它的內建是 `flat_map`、`any`、`all`、`find`、`head`、`tail`、`take`、`drop`、`count`、`zip_with`、`partition`、`flatten`、`sum`、`min_by`、`max_by`、`unique`、`reduce`、`group_by`、`chunk`、`window`、`enumerate`、`sort_by`、`dedup`、`intersperse`、`scan`、`take_while`、`drop_while`、`product`、`transpose`。複製後數數字鍵，不讀那一欄。
+
+`list.len` 本來就數數字鍵，不讀存著的 `%len`。複製後清單、元組改走 `derived_len`（23 行），其餘仍數數字鍵。`string.rs` 的 `str.len` 本來數 UTF-8 位元組。複製後數字元（24 行）。
+
+`engine.rs`、`query.rs`、`csv.rs`、`diff.rs` 的同名函式本來就不讀 `%len`。複製後沒有改它們。
+
+**Q5。** 讀數變的是工單那張表。照舊的仍照舊：⊥ 在中間或前面、Top、持有 ⊥ 的記錄或清單、空清單、`range` 的 `3`、寫明的 `%kind`、寫明的 `%id` 不讀、清單照印 `[1, 2, 3]`、`~%List./len ({ a: 1 })` 是 `0`、`~%List./len` 在寫過 `%len: 9` 的清單上本來就數鍵答 `3`。
+
+根不變的：r4 四格，以及 `q: { a: 1, b: 2 }`、`x: 5` 的 `e605b17e8c29e584`，寫了 `%len: 7` 的記錄 `deedb7bc01ee2723`，字串檔 `c72cf43f22a03312`。`cand160.py` 去掉時間、MB、版本字與 `memory allocation of N bytes` 之後，根的差只剩 `random` 那六格，見 8.6。
+
+根會變的，是字面讀數落地之後寫進倉的成員。`n: <<[1, 1 & 2]>>.%len` 從 `991085acf77a7543`（讀 `2`）到 `b420de961b7fd48f`（讀 `1`）。`n: <<[1 & 2]>>.%len` 從 `b420de961b7fd48f`（讀 `1`）到 `f404405202e32860`（讀 `0`）。`n: ~%Str./len ("héllo")` 從 `15180a52d4dc5014`（讀 `6`）到 `dd9cd8008014c9b5`（讀 `5`）。
+
+三支成本探針在三輪全樹裡都通過，時間見 8.6。`cand160.py` 這次與 v0.160.0 同時跑，`2026-12-07 12:12:35` 起（pid 1119597、1119598）。這次檔 `12:31:51`，極點檔 `12:31:53`。兩邊 739 行、rc 0。`mcmp.py` 0 行。`tcmp.py` 0 行。`inv160/wd` 前後都是 0。
 ### 8.5 探針
 
+沒有新探針。`crates/oo/tests/a_length_ends_at_the_last_element_that_stands_probe_test.rs` 沒有改，blob `6c70896fda0a458dfcdb876edb2a10e45611d059`。
+
+既有探針只改了 §4 那一格，見 8.2。Q-160 探針單獨再跑 4 通過、0 失敗，6.43s（編譯 0.37s，`2026-12-07 11:09:43`–`11:09:50`）。
+
+複製前（重編工單引擎，`2026-12-07 11:08:52`–`11:09:14`，其中編譯 17.43s、測試 4.24s）：r1 錯 11／18，r2 錯 6／10，r3 錯 8／12，r4 通過。日誌第一行是 `Compiling nlang-interpreter v0.2.2`。`test result: FAILED. 1 passed; 3 failed`。複製後單獨再跑 4 通過、0 失敗，4.26s（編譯 17.57s，`11:09:21`–`11:09:43`）。三輪全樹裡都是 4 通過、0 失敗：2.16s、2.19s、2.18s。
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，磁碟起始 776G 空、結束 775G 空。量的是這台機器上這次交付。`ulimit -v 16000000`。
+
+複製前的檢查：Linux `2026-12-07 11:08:47`–`11:08:51` rc 0，Windows `11:08:51`–`11:08:52` rc 0。複製後：Linux `11:09:14`–`11:09:18` rc 0，Windows `11:09:18`–`11:09:21` rc 0。去掉行號之後，兩邊的警告多重集合相同、順序相同。`^warning:` Linux 21、Windows 22。`^error` 0。
+
+`git describe --tags --always --dirty=+` 在複製後是 `v0.160.0-1579-g66e2773+`。二進位印 `oo v0.160.0-1579-g66e2773`。`crates/oo/build.rs` 在複製前的乾淨樹上跑過，HEAD 沒有動，`+` 沒有編進去。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast`：
+
+*   第一輪 `2026-12-07 11:09:50`–`11:27:27`，rc 0。333021 bytes，raw `a0816004447cfebe59f67a241695b3fded9bf70000975d38f9832787b9d27905`，norm `7495db2d2a02df9c89e6780479e5fcb342fa2f918d5678869111df6355384592`。353 個 `test result:`，350 個 `Running`，3 個 `Doc-tests`，3124 通過，0 失敗。
+*   第二輪 `2026-12-07 11:27:27`–`11:44:25`，rc 0。332866 bytes，raw `ed21ca301b89dcf98530fd0558378c94950330ec3e04ea1f58977ff284532c94`，norm `d600abe93216ba53fd16e7f6c38cc08f8c8981f4430e629b8a6276c25d9b94a9`。3124 通過，0 失敗。
+*   第三輪 `2026-12-07 11:44:25`–`12:01:17`，rc 0。332874 bytes，raw `4ebf6e7331168c9d48edac131c297163a87dcb22120bf32e81993b7184fae049`，norm `6fa6df2ca4854192717155f0c43d313d18a5ae585b0d3c0b9150932138bb02fc`。3124 通過，0 失敗。
+
+`I-339` 的 `r3_a_consumed_working_set_is_not_reported_as_empty` 三輪都通過。`advert_persistence_probe_test` 的 r5 三輪都通過。`r13_an_accepted_peer_is_recorded_or_the_command_says_it_was_not` 三輪都通過。重跑沒有發生。
+
+三支成本探針，三輪都是 0 失敗：
+
+*   `a_coordinate_that_redoes_the_rest`：4 通過，38.76s／39.53s／38.74s。
+*   `a_label_that_went_one_reader_deep`：5 通過，30.18s／30.11s／29.88s。
+*   `a_name_read_before_it_was_written`：4 通過，31.87s／32.31s／32.03s。
+
+快照 `/home/gali/tmp/q161/oo`：inode 36845213，nlink 1，size 12405104，sha256 `079e0a79baa6c6418eb45c968613191176283cb14ba3c3531e9c456ca1a3c7d8`。v0.160.0 極點 inode 34224408，nlink 2，size 12375168，sha256 `104b10e50d979dff98cbfbc01a11eb239059e856e5c33b6fcb050c49afc705da`，印 `oo v0.160.0`。收尾時極點的 inode、nlink、size、sha256 仍是這些。
+
+Conformance，空目錄 `/home/gali/tmp/q161/conf.d/plain`，`2026-12-07 12:01:17`–`12:01:26`：前 0、後 0、rc 0，213／213。
+
+身分紅線與 v0.160.0 只差第一行的版本字。根：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9，encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 鏈 N=2000，兩邊都是 rc 0、根 `577a47a8feb1021a`（這次 `12:01:28`–`12:02:08`，v0.160.0 `12:02:08`–`12:02:48`）。
+
+盤點 `cand160.py`：這次與 v0.160.0 同時跑，`2026-12-07 12:12:35` 起（pid 1119597、1119598）。這次檔 `12:31:51`，極點檔 `12:31:53`。兩邊 739 行、rc 0。`mcmp.py` 0 行，`tcmp.py` 0 行。`inv160/wd` 前後都是 0。兩份都是這台機器上新跑的。`mcmp.py` 與 `tcmp.py` 把極點放在前、這次放在後。
+
+去掉時間、MB、版本字、以及 `memory allocation of N bytes` 這句之後，還差下面這些。`self a` 那格極點是 `memory allocation of 736 bytes failed`，這次是 `112`，尾巴都是 `no`。
+
+*   四千長引用鏈，兩邊 rc 134。溢位訊息裡的數字 `1127488` → `1127511`。
+*   六格 `random` 的根：`77ae054d5b5f` → `087bd68091cf`，`6b359f45278d` → `1e320af0be19`，`c07916c19052` → `c899d2da3772`，`6bf34d2b333e` → `fa18afa3d0c5`，`b9e15327d723` → `a0b46be60c8d`，`c913dcdc1319` → `b738509f380d`。讀數都是 `#true`。
+*   `I-356`：`~%Str./len ("héllo")` 從 `6` 到 `5`，`("中文字")` 從 `9` 到 `3`。
+*   `I-360`：`<<[1, 1 & 2]>>.%len` 從 `2` 到 `1`，`<<[1 & 2]>>.%len` 從 `1` 到 `0`，`<<[1 & 2, 1]>>.%len` 仍是 `2`。
+*   `I-361`：記錄沒有寫 `%len` 的仍是 `_`，寫了 `%len: 7` 的從 `7` 到 `_`。
 ### 8.7 你認為需要改規格之處
 
+`SPEC_09` §6 的 `%len` 那一列還沒寫 `~%List./len`、`~%Str./len` 與之同義（D137）。`SYNTAX_08` §4 #1 還沒寫參考引擎取 (b)。這次沒有改規格。收尾時補這兩處。`SPEC_03` §5.5 的公式本來就有「元素不是 ⊥」；Q-160 的引擎把它算成最大索引加 1，這張卡補上。
 ## 9. 驗收（驗收方填）

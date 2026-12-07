@@ -20,7 +20,8 @@ pub fn register_string_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 arg.clone()
             };
             if let Value::Atom(AtomKind::Str(s), e, _) = oo.force(v, ctx).collapse() {
-                return Value::Atom(AtomKind::Int(num_bigint::BigInt::from(s.len())), *e, None);
+                // Q-161: characters, as `%len` (SPEC_09 §6).
+                return Value::Atom(AtomKind::Int(num_bigint::BigInt::from(s.chars().count())), *e, None);
             }
             Value::Top
         }) as Arc<BuiltinFn>,
