@@ -203,6 +203,7 @@ const KIND: &[Case] = &[
     ("a declared poset", "~P: #{ #a <= #b < #c }\ny: 1", "<<~P>>.%kind", "#enum"),
     ("tags picked from a poset", "~P: #{ #a < #b }\nq: { m: ~P.#a, n: ~P.#b }", "<<_.q>>.%kind", "#combo"),
     ("ranked tags read from a poset by path", "x: #{ #a < #b }\nq: { m: _.x.#a, n: _.x.#b }", "<<_.q>>.%kind", "#combo"),
+    ("a tuple of tags picked from a poset", "~P: #{ #a < #b }\nt: (~P.#a, ~P.#b)", "_.t.%kind", "#tuple"),
     ("a type the file declares", "@User: { name: @str }", "<<_.@User>>.%kind", "#type"),
     ("the SYNTAX_07 lines", "@User: { name: @str }\nkind: <<@User>>.%kind       ;; #type", "_.kind", "#type"),
     ("a list (as v0.159.0)", "l: [1, 2]", "<<_.l>>.%kind", "#list"),
