@@ -6639,7 +6639,18 @@ impl Ouroboros {
                 return handle_resource_exhausted(e, ctx.strategy, &*ctx, None, accumulated_effect);
             }
             let seg = seg.trim();
+            // Q-162: a reference reads what its path names. What the path
+            // names may still be a recipe (a nested member, a name written
+            // as another name, a call); a navigation step wants its node.
+            let from_ref = matches!(val, Value::Ref(_));
             let mut current = self.force(val, ctx);
+            if from_ref && !ctx.preserve_refs {
+                let mut hops = 0;
+                while matches!(current, Value::Thunk { .. } | Value::Ref(_)) && hops < 64 {
+                    current = self.force(current, ctx);
+                    hops += 1;
+                }
+            }
             accumulated_effect = accumulated_effect.union(current.effect());
             // forward_spread: expand deferred sources before field ops so
             // ⊥/blur absorb and field merge are visible to this segment.
