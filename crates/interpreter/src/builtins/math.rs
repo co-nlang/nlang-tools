@@ -631,9 +631,13 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             use ring::rand::SecureRandom;
             let mut bytes = [0u8; 8];
             if ring::rand::SystemRandom::new().fill(&mut bytes).is_ok() {
-                let v = u64::from_le_bytes(bytes);
+                // SPEC_09: a value in [0, 1). The top 53 bits over 2^53: every
+                // answer is a double on the 2^-53 grid, so its fraction is
+                // exact in REAL_03 §6.1's 64-bit fraction and two different
+                // answers never share an address.
+                let v = u64::from_le_bytes(bytes) >> 11;
                 return Value::Atom(
-                    AtomKind::Int(BigInt::from(v % 1000)),
+                    AtomKind::Float(v as f64 / 9_007_199_254_740_992.0),
                     EffectTag::NonDet,
                     None,
                 );
