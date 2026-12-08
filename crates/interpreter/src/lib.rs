@@ -4412,19 +4412,44 @@ impl Ouroboros {
         // refers to (an operand, a navigation step), as `r + 1` reads a
         // top-level `r: <<t>>`. A coordinate's own value stays the reference
         // (`force_coord`); commit projection keeps the quote.
+        // Q-164: so does whoever forces a reference itself.
+        if !ctx.preserve_refs && matches!(val, Value::Ref(_)) {
+            return self.chase_refs(val, ctx);
+        }
         let from_thunk = matches!(val, Value::Thunk { .. });
-        let mut out = self.force_once(val, ctx);
+        let out = self.force_once(val, ctx);
         if from_thunk && !ctx.preserve_refs {
-            let mut hops = 0;
-            while matches!(out, Value::Ref(_)) && hops < 64 {
-                out = self.force_once(out, ctx);
-                if matches!(out, Value::Thunk { .. }) {
-                    out = self.force_once(out, ctx);
-                }
-                hops += 1;
-            }
+            return self.chase_refs(out, ctx);
         }
         out
+    }
+
+    /// Q-164: follow a reference to what its path holds, and on, until what
+    /// is read is not a reference: a chain of references reads as the chain
+    /// of names it spells (SYNTAX_07 §4 #7). A reference met a second time —
+    /// the same path in the same frames — is a ring of pure references, a
+    /// caused Top `#static_cycle` as a ring of names is (SPEC_12 §1.1). No
+    /// hop bound: each read through a reference is charged (`force_once`),
+    /// so a chain past the budget ends at the horizon and says so.
+    fn chase_refs(&self, mut cur: Value, ctx: &mut EvalContext) -> Value {
+        let mut seen: Vec<crate::value::RefPath> = Vec::new();
+        while let Value::Ref(p) = &cur {
+            let again = seen.iter().any(|q| {
+                q.path == p.path
+                    && q.frames.len() == p.frames.len()
+                    && q.frames.iter().zip(&p.frames).all(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+            });
+            if again {
+                let members = seen.iter().map(|q| q.path.to_string()).collect();
+                return crate::value::static_cycle_top(members);
+            }
+            seen.push(p.clone());
+            cur = self.force_once(cur, ctx);
+            if matches!(cur, Value::Thunk { .. }) {
+                cur = self.force_once(cur, ctx);
+            }
+        }
+        cur
     }
 
     /// One step of `force`: a recipe whose value is a live reference yields
@@ -6639,18 +6664,10 @@ impl Ouroboros {
                 return handle_resource_exhausted(e, ctx.strategy, &*ctx, None, accumulated_effect);
             }
             let seg = seg.trim();
-            // Q-162: a reference reads what its path names. What the path
-            // names may still be a recipe (a nested member, a name written
-            // as another name, a call); a navigation step wants its node.
-            let from_ref = matches!(val, Value::Ref(_));
+            // Q-162: a reference reads what its path names. Q-164: forcing a
+            // reference follows it to what it holds (`chase_refs`), so the
+            // navigation step needs no chase of its own.
             let mut current = self.force(val, ctx);
-            if from_ref && !ctx.preserve_refs {
-                let mut hops = 0;
-                while matches!(current, Value::Thunk { .. } | Value::Ref(_)) && hops < 64 {
-                    current = self.force(current, ctx);
-                    hops += 1;
-                }
-            }
             accumulated_effect = accumulated_effect.union(current.effect());
             // forward_spread: expand deferred sources before field ops so
             // ⊥/blur absorb and field merge are visible to this segment.
