@@ -30,7 +30,9 @@
 //      same spelling, a function on the other record; commit says nothing.
 // r3 — true rings stay rings: in a record, across two records, through
 //      paths, in a record a call made, in a list's record, at the root, in
-//      `oo eval`; a transform ring and a ring through a call are divergent.
+//      `oo eval`; a reader's own transform, list or call outside a ring
+//      leaves the ring static; a transform ring and a ring through a call
+//      are divergent.
 // r4 — roots: a file holding a false ring keeps its root; a file where
 //      commit stored the false `#divergent` moves to the value's root. An
 //      effect reached through a false ring is done once.
@@ -280,6 +282,17 @@ fn r3_a_true_ring_stays_a_ring() {
         ]),
         ("l: [{ a: b, b: a }]", vec![("in a list's record", "_.l.0.a.%cause", "#static_cycle")]),
         ("a: b\nb: a", vec![("at the root", "_.a", TOP), ("its %cause", "_.a.%cause", "#static_cycle")]),
+        // A reader's own transform is not on the ring (SPEC_12 §1.1, Q-091).
+        ("r: { a: b, b: a, x: a + 1 }", vec![
+            ("a transform outside the ring", "_.r.x", "_"),
+            ("its %cause", "_.r.x.%cause", "_"),
+            ("the ring's own %cause", "_.r.a.%cause", "#static_cycle"),
+        ]),
+        ("r: { a: b, b: a, x: [a] }", vec![("a list of the ring", "_.r.x.0.%cause", "#static_cycle")]),
+        ("f: (t -> t)\nr: { a: b, b: a, x: f a }", vec![
+            ("a call on the ring", "_.r.x", TOP),
+            ("its %cause", "_.r.x.%cause", "#static_cycle"),
+        ]),
         ("r: { a: b + 1, b: a }", vec![("a transform ring", "_.r.a", "_|_ ;; %cause: #divergent")]),
         ("f: (t -> t.a)\nr: { a: f r }", vec![("a ring through a call", "_.r.a", "_|_ ;; %cause: #divergent")]),
         ("x: 1", vec![
