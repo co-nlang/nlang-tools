@@ -107,16 +107,72 @@
 
 ### 8.1 射程逐項對照
 
+M1。訂單引擎、解釋器重新編譯之後，r1 錯 16／25。失敗文字裡沒有「the hop itself」「the other record」「in a meet」，也沒有六個對照格。抄上之後探針 4／4。`p: { b: 5, a: b }`、`r: { b: p.a, x: b }` 的 `_.r.x` 從 `_`、`%cause` `#static_cycle` 讀成 `5`、`_`；`+ 1` 為 `6`，`=` 為 `#true`，`[_.r.x]` 為 `[5]`，存下的 `_.k` 為 `6`、`_.m` 為 `[5]`。`_.r.x & 5`、`_.r.b`、`_.p.a` 兩邊都是 `5`。三個記錄的 `_.r.x`、`_.q.a` 都是 `5`。內層記錄、欄位的欄位、清單裡的 `_.l.1.a` 都是 `5`，`%cause` 為 `_`。`oo eval` 的 `.r.x` 與 `+ 0` 都是 `5`。改名、根上的 `b`、兩次呼叫、參數路徑、閉包名字、內層讀外層，兩邊都是 `5`。
+
+M2。基線 r2 錯 10／10。一跳帶運算的 `_.r.x` 從 `_|_ ;; %cause: #divergent` 讀成 `6`，`%cause` 為 `_`，`+ 1` 為 `7`；v0.164.0 的提交印 `#divergent at r.x`，這份提交字樣是 Commit successful。同拼法的參數從 `_|_ ;; %cause: #divergent` 讀成 `2`。另一個記錄上的函式讀成 `5`。兩格提交都不印底。
+
+M3。基線 r3 通過（1 passed、3 failed 裡沒有它）。真環照舊：`r: { a: b, b: a }` 的 `_.r.a` 為 `_`、`%cause` `#static_cycle`，根 `5bb80059365566ee` 兩邊相同。跨兩個記錄的 `_.p.a` 為 `_`、`%cause` `#static_cycle`，`_.r.x.%cause` 為 `#static_cycle`，根 `1250148461150e91` 兩邊相同。`oo eval` 的 `({ r: { a: b, b: a } }.r.a).%cause` 為 `#static_cycle`。
+
+M4。基線 r4 錯 3／11。三格都是根，got 為 `be663a1fd391c40e`、`c1b88b9678408491`、`4d3bd1f4cb7b26f1`。抄上之後探針要的是 `773edad856515ca8`、`654a983b7893a023`、`3047e624b9bc783b`，樣品讀到這三個。清單根 `f0371742af0d8557`、改名根 `ab76e2bc831da59d`、只帶 `k` 與 `m` 的那份假環根 `5a3e1f6b0427940f` 兩邊相同。兩個效應格不在基線失敗裡；探針綠。
+
+入口。`force_lexical_name` 在 7152，鍵在 7169：有框就是「裸名＠該框的 `Arc` 指標」，沒有框才是裸名。`lexical_forcing`（7173、7178、7203）、`entry_hops`（7179）、`drop_idle_hops`（7204）、`cycle_reentry` 的查找鍵（7174）都用它。`cycle_chain` 仍推進裸名（7180），成員名單照舊。五個呼叫點都傳 `Some`。框是 `ctx.scopes` 裡的那個 `Arc`（6017、6020、6030、6033），或路徑第一段 `lexical_hit` 收進的同一個 `Arc`（6414）。欄位值從 `scope_view` 的結果取出，鍵用的是查找前的那個框。
+
+變異這次沒有重跑。工單記的是 5 個擋 3，mU、mD 留著。oo 仍是 0.164.0，interpreter 與 parser 仍是 0.2.2。
+
 ### 8.2 順手改動（逐項指名）
+
+只從 `341b574` 抄了 `crates/interpreter/src/lib.rs` 一個檔。blob `d385a33b72de99d84d06e4c4206d3fd3484a36b2`。對訂單 `9e9b5ab` 是 12 行進、6 行出。沒有 rustfmt，沒有改別的檔。探針 blob 仍是 `489bbdc275c0ed0737a96c93d2c361c73f11afb5`。
 
 ### 8.3 工單哪裡是錯的
 
+缺陷表的讀數與這台機器的 v0.164.0 一致，三個舊根也是工單寫的那三個。N=200 的同拼法鏈，v0.164.0 提交 0.23 秒、讀 `_`；這份提交 4.86 秒、讀 `1`。N=400 這份提交 38.75 秒、演化 14.23 秒、讀 `#max_depth_exceeded`。v0.164.0 上每個記錄各用一個名字的那條，N=200 提交 5.08 秒、讀 `1`，N=400 提交 39.00 秒、演化 14.34 秒、讀 `#max_depth_exceeded`。同拼法在這份上的成本貼著那條真鏈。
+
+`frame` 為 `None` 時鍵仍是裸名。現有呼叫都傳 `Some`。`WORK_READS`、`OPEN_READS`、`EFFECT_RECIPES` 按拼法記這個名字被讀過，用來排演化與記開放讀，不取第二個座標的值。沒有格子被它們讀錯。
+
+抄來的程式不用改。
+
 ### 8.4 工單指名要你回答的問題
+
+Q1。`computing` 記的是座標字串（根名、`s.v` 這種路徑）。框上的裸名走 `force_lexical_name` 且 `use_coord` 為 false，不進這個集合。兩個記錄上的 `b` 不會合成一把 `computing` 鍵。`entry_hops` 的詞彙項現在是名字＠框指標；另外還有座標字串與 `#{thunk` 內容雜湊。後兩種各是一條路徑或一個 thunk 內容。`cycle_chain` 仍是裸名，只給成員名單與成對彈出，重入不查它；兩個 `b` 可以同時在棧上。`call_history` 這個 `HashMap<String, _>` 只有 `sub_context` 在清空，沒有寫入。`in_flight` 是 thunk 的內容雜湊（式子原文、框的內容摘要、語境、效應），按內容相遇，按拼法不相遇；假環兩邊的 `b` 一個式子是 `p.a`、一個是字面，雜湊不同。`COORDS` 的 `CoordKey` 是名字加上 world、lookahead 指標、模式、策略、燃料預算，只快取根上或暫存區裡 `use_coord` 的座標。六個都寫不出「兩個座標讀成一個」的格子，見 8.5。
+
+Q2。這次沒有重跑 mU。依抄上的程式，r3 每個環是這樣答的。直接讀環上那個欄位的（記錄裡、`a: a`、跨兩個記錄、經路徑、同拼法兩個記錄的真環、內層、呼叫造的記錄、清單裡的記錄、`oo eval`）：外層先 force 該欄位的 thunk，thunk 已在 `in_flight`，回到同一個 thunk 時由 `in_flight` 進 `cycle_reentry`。根上的 `a: b`、`b: a`：`force_coord` 把根名放進 `computing`，回到同一個根名時由 `computing` 答。讀者放在環外的運算、清單、呼叫（`x: a + 1`、`x: [a]`、`x: f a`）：環是在運算元裡第二次用裸名查到同一框，由 `lexical_forcing` 的名字＠框指標先進 `cycle_reentry`；`entry_hops` 用同一把鍵，讀者那一跳記在進入之前，環仍是 `#static_cycle`。名字的重入檢查在「運算元裡的裸名」那幾格先走到。檢查不命中時，第二次查找落進 `force`，同一個 thunk 已在 `in_flight`（根上則已在 `computing`），工單量過的真環仍有人接。留著時，同一框上的第二次裸名查找在呼叫 `force` 之前就進 `cycle_reentry`。寫不出一個 r3 的環只有它接得住、`in_flight` 與 `computing` 都接不住。
+
+Q3。鍵是傳入的那個 `Arc` 的指標。`scope_view` 在沒有待展開的展開時把同一個 `Arc` 還回來；Q3 的 `p: { a: b, b: r.x }`、`r: { x: p.a }` 沒有展開。`rebind_to_met` 在 `merged_from` 為空時原值返回，這兩個記錄不是交會，不另造框。第二次再經 `p`，thunk 閉包裡仍是當初收進的那個記錄 `Arc`，查找鍵也是它。鍵的字串只存位址。`lexical_forcing` 在 `force_lexical_name` 返回前就移除，當時參數裡的 `Arc` 還活著；`entry_hops` 由 `drop_idle_hops` 在同一段裡刪掉。鍵還在集合裡時，這個框沒有被釋放，位址不會在這段期間被別的框重用。
+
+Q4。這次沒有重跑 mD。`sub_context` 會克隆整個 `EvalContext`，`entry_hops` 跟著走；Q-120 要擋的就是閒置項坐在每一次克隆上。這份在名字做完時用同一把鍵刪掉，做完的名字不進下一次克隆。鏈還在往下走時，集合裡是仍在棧上的那些鍵，深度一份。s6 上這就是真鏈的成本：同拼法 N=200 這份提交 4.86 秒，v0.164.0 的各名一份是 5.08 秒；N=400 是 38.75 秒對 39.00 秒，都讀 `#max_depth_exceeded`。
+
+Q5。讀數變的是缺陷表那些目標格，加上 cand164 的 I-367 那一列：`['_', '#static_cycle', '5']` 變成 `['5', '_', '5']`，改名那一側仍是 `['5']`。根變的是提交存下假 `#divergent` 的三個檔：`be663a1fd391c40e` → `773edad856515ca8`、`c1b88b9678408491` → `654a983b7893a023`、`4d3bd1f4cb7b26f1` → `3047e624b9bc783b`。只放著假環的檔根不動。cand164 與 v0.164.0 同時跑，各 787 行，`mcmp` 0 行，`tcmp` 0 行。三支成本探針三輪是 38.57／38.20／38.89 秒、29.88／30.04／29.60 秒、31.70／31.85／32.17 秒。s6 兩極同時跑：同拼法 N=200 提交 v0.164.0 為 0.23 秒讀 `_`、這份 4.86 秒讀 `1`；N=400 這份演化 14.23 秒、提交 38.75 秒、讀 `#max_depth_exceeded`，v0.164.0 提交 0.40 秒、讀 `_`。各名一份 N=400，v0.164.0 演化 14.34 秒、提交 39.00 秒，這份演化 12.89 秒、提交 33.96 秒，都讀 `#max_depth_exceeded`。路徑直接串的 N=400 提交，v0.164.0 為 3.91 秒、這份 3.27 秒，都讀 `1`。
 
 ### 8.5 探針
 
+沒有新探針，也沒有改現有探針。Q1 的六個集合都寫不出一格把兩個座標讀成一個答案。名字重入整段不命中時，r3 的環仍由 `in_flight` 或 `computing` 接到，寫不出只有那段檢查接得住的格子。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。日期 2026-12-08。磁碟 772G 到 770G。鏈的 pid 2897557。訂單 `9e9b5ab`，乾淨時 `git describe` 為 `v0.164.0-1605-g9e9b5ab`；抄上之後工作樹是 `v0.164.0-1605-g9e9b5ab+`。快照印的是 `oo v0.164.0-1605-g9e9b5ab`，沒有 `+`。`crates/oo/build.rs` 只在 git 目錄的 HEAD、標籤、packed-refs 變時重嵌，工作樹變髒不重跑。沒有為了去掉 `+` 再編一次。
+
+交叉編譯 0 error。Linux 前 22:32:17–22:32:20，警告 21、error 0；Windows 前 22:32:20–22:32:21，警告 22。Linux 後 22:32:44–22:32:48，警告 21；Windows 後 22:32:48–22:32:51，警告 22。warndiff 兩邊 multiset_equal True、seq_equal True。Linux 摘要是 interpreter 18 條（`cargo fix` 13）加 oo 1 條；Windows 是 interpreter 19 條（`cargo fix` 14）加 oo 1 條。歸一化後 linux 41／41、windows 43／43。`^error` 為 0。
+
+基線在 fresh 的 `Compiling nlang-interpreter v0.2.2` 上，rc 101，分類 rc 0：16／25、10／10、3／11，r3 綠，`1 passed; 3 failed`，測試 5.73 秒，視窗 22:32:21–22:32:44。抄上之後本探針 rc 0，`4 passed`，5.72 秒（Finished 17.29 秒），視窗 22:32:51–22:33:14。Q-164 探針 5 passed、11.89 秒；Q-163 4 passed、3.81 秒；Q-162 4 passed、4.56 秒。
+
+三輪全樹都是 rc 0，4212 行，357 個結果，354 個 Running、3 個 Doc-tests，3141 passed、0 failed。
+
+*   gate1 22:33:36–22:51:18，334974 bytes，raw `547de72a2882449ff5e05269883bd95e60ccb46ba5e75bb98b0dd6e920d31834`，norm `fb583617affe1db3e8853ba8baf0709155972d44fc1b0045c4f822b07f9842ab`
+*   gate2 22:51:18–23:08:14，334819 bytes，raw `89af50ce42c9ce5a28f61266bd6ddfd7812777243418a354d9bee7a81038247d`，norm `5da97a2897bccdb762f8be57f828948a55730d133de6ae9de4dd42b30ac90011`
+*   gate3 23:08:14–23:25:23，334827 bytes，raw `31c08f032a0ff66b70b28a5f5c0006e294ef0e35e9a453033799b348c72bfe96`，norm `2ebcff1e74d73638c93e84c74ad2bc0209e052a0e1546958721f7da61816f3ff`
+
+全樹裡本探針 2.26／2.33／2.43 秒，Q-164 為 4.64／4.57／4.62，Q-163 為 1.39／1.36／1.37，Q-162 為 1.98／1.98／1.99。成本探針秒數見 Q5。
+
+快照 `/home/gali/tmp/q165/oo`，inode 36846814，nlink 1，size 12343968，sha256 `e6ad15e5e598ff6ace9b0aaf12a7855f125fc5fd517ac1476a942f1fba8d1f4b`。v0.164.0 極 `/home/gali/nlang-baselines/v0.164.0-verify/target/release/oo`，inode 34353509，nlink 2，size 12348800，sha256 `ebe94fd8d2ac80d4db7a4805d312cbeb1250b49d388428cb8e55a12f8b80558f`，印 `oo v0.164.0`。結束時極的 inode、nlink、大小、sha 仍是這組。
+
+conformance 在空目錄 `/home/gali/tmp/q165/conf.d/plain`，23:25:23–23:25:32，前後都是 0 個項目，rc 0，213／213。身分紅線 9 行對 9 行，rest_equal True，第一行是版本字。針：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9 encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。
+
+IO 鏈 N=2000 先這份再極，都是 rc 0、根 `577a47a8feb1021a`。這份 23:25:34–23:26:14，極 23:26:14–23:26:55。
+
+cand164 同時跑，起點 2026-12-08T23:26:55，極 pid 146819，這份 pid 146820。都是 rc 0、787 行。極的檔 23:46:33，這份 23:46:21。`inv164/wd` 前後都是 0。mcmp 0，tcmp 0。CAND_DIFF_BYTES 7201。讀數差是 I-367 那一列。其餘是堆疊溢位的 pid（155358 對 155342，兩邊寫入 rc 都是 134）、`self a` 的配置失敗視窗（極 `memory allocation of 112 bytes failed no`，這份 `memory allocation of 1 bytes failed note`）、以及帶 `#nondet` 的根與抽樣。抽樣 `0.3346894528 0.5793936000 0.2775284349` 對 `0.9807139495 0.4058701741 0.4260408334`。根：`5c8469e068db` → `131ad85c6b67`、`71f6039c60f9` → `c11e6b8524e0`、`12e245506cd6` → `3a468afa97cd`、`e7738108a205` → `5c3e18b08796`、`563a3c478988` → `e7c314ccebea`、`35dea2645b2c` → `f59270f2eae6`。這些列仍讀 `#true`，效應是 `#io | #nondet`。
+
 ### 8.7 你認為需要改規格之處
+
+「同一個框」是同一個框物件、用 `Arc` 指標相比，這句規格裡還沒有。v0.164.0 在 `SPEC_12` §1.1 寫的是同一條路徑、在同一組框裡解析。框物件這句該在收口補上。這次沒有改規格。
 
 ## 9. 驗收（驗收方填）

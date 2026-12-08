@@ -7164,13 +7164,19 @@ impl Ouroboros {
         // nested pending meet uses the same two (cycles stay caught by the
         // thunk's in-flight identity).
         let meet_side = name.starts_with("~__nlang_meet_");
-        if !meet_side && ctx.lexical_forcing.contains(name) {
-            return cycle_reentry(ctx, Some(name), name);
+        // Q-165: a name is one coordinate only on the frame it was found
+        // on (SPEC_12 §1.1 rule 1): `b` in two records is two coordinates.
+        let key = match &frame {
+            Some(f) => format!("{name}@{:x}", std::sync::Arc::as_ptr(f) as usize),
+            None => name.to_string(),
+        };
+        if !meet_side && ctx.lexical_forcing.contains(&key) {
+            return cycle_reentry(ctx, Some(name), &key);
         }
         let track = !meet_side && matches!(&val, Value::Thunk { .. });
         if track {
-            ctx.lexical_forcing.insert(name.to_string());
-            ctx.entry_hops.insert(name.to_string(), ctx.taint_hops);
+            ctx.lexical_forcing.insert(key.clone());
+            ctx.entry_hops.insert(key.clone(), ctx.taint_hops);
             ctx.cycle_chain.push(name.to_string());
         }
         let val = match &frame {
@@ -7194,8 +7200,8 @@ impl Ouroboros {
             if ctx.cycle_chain.last().map(|s| s == name).unwrap_or(false) {
                 ctx.cycle_chain.pop();
             }
-            ctx.lexical_forcing.remove(name);
-            drop_idle_hops(ctx, name);
+            ctx.lexical_forcing.remove(&key);
+            drop_idle_hops(ctx, &key);
         }
         res
     }
