@@ -37,6 +37,11 @@
 //      consumed in a stored field excepted); an effect reached through a
 //      chain is done once; a reference to an atom and rings of names read
 //      as they did.
+// r5 — a stored reference of two or more segments, called (I-065, the call
+//      half): `q: <<f.h.i>>` then `_.q "x"`, `"x" |> _.q`, `<<_.f.h.i>> "x"`,
+//      a call stored in a field and in a list; with an effect, in either
+//      order of writing: one root, the effect done once. v0.163.0 answers
+//      `_|_ ;; %cause: #conflict` and does the effect no times.
 //
 // Not here: a chain longer than the budget (it ends at the horizon, as a
 // chain of names does; a chain of 4000 takes a minute to evolve); commit
@@ -374,4 +379,39 @@ fn r4_roots_an_effect_and_what_read_before() {
     ], "r4");
     bad.extend(b2);
     report(bad, n + n2);
+}
+
+#[test]
+fn r5_a_stored_reference_called() {
+    let (mut bad, mut n) = readings(&[
+        ("f: { h: { i: (s -> s) } }\nq: <<f.h.i>>\nu: <<_.f.h.i>>\nk: q \"x\"\nm: [q \"y\"]".into(), vec![
+            ("called", "_.q \"x\"", "\"x\""),
+            ("called, anchored", "_.u \"x\"", "\"x\""),
+            ("piped", "\"x\" |> _.q", "\"x\""),
+            ("the reference itself called", "<<_.f.h.i>> \"x\"", "\"x\""),
+            ("a call stored in a field", "_.k", "\"x\""),
+            ("a call stored in a list", "_.m", "[\"y\"]"),
+            ("the path called (as v0.163.0)", "_.f.h.i \"x\"", "\"x\""),
+        ]),
+    ], "r5");
+    // With an effect, written either way round: one root, done once.
+    let g = "g: (s -> ~%Io./append_file (\"a.log\", s))\nf: { h: { i: g } }\nq: <<f.h.i>>";
+    let mut seen = Vec::new();
+    for (i, src) in [format!("{g}\nk: q \"x\""), format!("k: q \"x\"\n{g}")].iter().enumerate() {
+        n += 1;
+        let w = Ws::new(&format!("r5-effect-{i}"));
+        fs::write(w.ws.join("f.n"), format!("{src}\n")).unwrap();
+        let (_, er) = w.oo(&["evolve", "f.n"]);
+        let (_, cr) = w.oo(&["commit", "-m", "c"]);
+        let k = w.read("_.k");
+        let got = format!("e{er}/c{cr} bytes {} | {k}", w.bytes());
+        if print() {
+            println!("r5\teffect {i}\t{got}");
+        }
+        check(&mut bad, &format!("an effect called through a stored reference, order {i}"), got, "e0/c0 bytes 1 | #true ;; %effect: #io");
+        seen.push(w.root_tail());
+    }
+    n += 1;
+    check(&mut bad, "the two orders of writing", format!("{}", seen[0] == seen[1]), "true");
+    report(bad, n);
 }
