@@ -17,7 +17,8 @@
 //
 // r1 — `oo eval`: a union with a member that reads a live reference — one
 //      hop, two, the bare name, two references, a reference to a record, to
-//      a union, to a type; a list holding a reference, ten deep.
+//      a union, to a type; a list holding a reference, ten deep, or a
+//      union with one.
 // r2 — stored: a union written before the coordinate its reference reads,
 //      in one commit or two; beside it the same with a name, and the
 //      coordinate written first.
@@ -191,13 +192,17 @@ fn r1_in_oo_eval_a_reference_absorbs_nothing() {
             ("a list holding one", "_.l | [5]", "[5] | [7]"),
             ("the list on the right", "[5] | _.l", "[5] | [7]"),
             ("a longer list beside", "_.l | [5, 6]", "[5, 6] | [7]"),
-            ("a record holding one", "_.o | { a: 5 }", "{ a: 5 } | { a: 7 }"),
+            ("already right: a record holding one", "_.o | { a: 5 }", "{ a: 5 } | { a: 7 }"),
             ("already right: in a list", "[_.a | 5]", "[5 | 7]"),
             ("already right: a literal reference", "<<_.b>> | 5", "5 | 7"),
             ("already right: the coordinate itself", "_.b | 5", "5 | 7"),
         ]),
         (vec!["d: [[[[[[[[[[<<_.b>>]]]]]]]]]]\nb: 7"], vec![
             ("ten lists deep", "_.d | [[[[[[[[[[5]]]]]]]]]]", "[[[[[[[[[[5]]]]]]]]]] | [[[[[[[[[[7]]]]]]]]]]"),
+        ]),
+        (vec!["p: [<<_.b>> | 9]\nb: 7"], vec![
+            ("a list holding a union with one", "_.p | [5]", "[5] | [7 | 9]"),
+            ("already right: a list it does hold", "_.p | [9]", "[7 | 9]"),
         ]),
     ];
     let (bad, n) = readings(&groups, "r1");
