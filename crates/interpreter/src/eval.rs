@@ -1157,7 +1157,10 @@ impl Ouroboros {
         } else {
             // Absorb among others: drop i if some j with i <= j AND j is a
             // lawful absorber (no diagnostic at any depth; residual Thunk
-            // also disqualified — unknown content).
+            // also disqualified — unknown content; Q-166: so is a value
+            // holding a live reference, whose content is what its
+            // coordinate holds when read — a probe that cannot see the
+            // coordinate reads `_` and would absorb anything).
             const DIAG_DEPTH: u32 = 8;
             let n = unique.len();
             let mut keep = vec![true; n];
@@ -1166,6 +1169,7 @@ impl Ouroboros {
                 .map(|a| {
                     !matches!(a, Value::Thunk { .. })
                         && !crate::value::contains_diagnostic(a, DIAG_DEPTH)
+                        && !crate::value::contains_ref(a)
                 })
                 .collect();
             for i in 0..n {

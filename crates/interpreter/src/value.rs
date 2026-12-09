@@ -481,6 +481,25 @@ fn contains_diagnostic_inner(v: &Value, max_depth: u32, depth: u32) -> bool {
     }
 }
 
+/// Q-166: true if a live reference occurs anywhere in `v` (no force, no
+/// thunk expand). A reference reads what its coordinate holds now
+/// (SYNTAX_07 §2 #4), so a value holding one has no fixed content to
+/// absorb a sibling with.
+pub fn contains_ref(v: &Value) -> bool {
+    match v {
+        Value::Ref(_) => true,
+        Value::Combo(c) => {
+            c.all_fields_iter().any(|(_, fv)| contains_ref(&fv)) || c.local.values().any(contains_ref)
+        }
+        Value::Union(bs) => bs.iter().any(contains_ref),
+        Value::Range { start, end, step } => {
+            contains_ref(start) || contains_ref(end) || step.as_ref().map(|s| contains_ref(s)).unwrap_or(false)
+        }
+        Value::Complement { within, without } => contains_ref(within) || contains_ref(without),
+        _ => false,
+    }
+}
+
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
