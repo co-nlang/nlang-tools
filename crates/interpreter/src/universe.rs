@@ -4889,9 +4889,10 @@ pub(crate) struct BottomReads {
 pub(crate) fn read_bottoms_of(engine: &Ouroboros, c: &ComboVal, standard: &ComboVal, pairs: bool) -> BottomReads {
     let mut ctx = EvalContext::new(c.clone()).with_standard_root(standard.clone());
     ctx.memo_enabled = false;
-    // A live reference stays one (`<<_.>>` is the universe itself), as in
-    // the commit's own observation.
-    ctx.preserve_refs = true;
+    // Q-167: a bottom is reported where a reader reads one. A reader reads
+    // through a live reference; with it kept, `<<_.b>> & 7` and `a + 1`
+    // (`a: <<_.b>>`) met an unread reference and read as a conflict.
+    ctx.preserve_refs = false;
     // Q-126: looking for ⊥ is bookkeeping; it does no effect.
     crate::bookkeeping(|| {
         crate::with_walk_kept(|| {
