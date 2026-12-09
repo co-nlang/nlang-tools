@@ -108,16 +108,72 @@
 
 ### 8.1 射程逐項對照
 
+M1。訂單引擎、解釋器重新編譯之後，r1 錯 16／21。失敗文字是目標格。抄上之後探針 4／4。樣品這份：`_.a | 5`、`5 | _.a`、`a | 5`、`(_.a) | 5` 都是 `5 | 7`；`_.a | 6 | 8` 是 `6 | 7 | 8`。兩跳 `_.h | 5` 是 `5 | 7`。兩個參照 `_.a | _.c | 5` 是 `5 | 7 | 9`。記錄 `_.r | { y: 2 }` 是 `{ x: 1 } | { y: 2 }`，`_.r | 5` 是 `5 | { x: 1 }`。聯集 `_.v | 5` 是 `5 | 7 | 8`。型別 `_.t | "s"` 是 `"s" | {{ %kind: #type %name: "int" }}`，`_.t | 5` 仍是 `@int`。清單 `_.l | [5]`、`[5] | _.l` 是 `[5] | [7]`，`_.l | [5, 6]` 是 `[5, 6] | [7]`。十層兩支都在。清單裡的聯集 `_.p | [5]` 是 `[5] | [7 | 9]`。記錄裡放著參照，`_.o | { a: 5 }` 兩邊都是 `{ a: 5 } | { a: 7 }`，根 `fc63c15c4f9b9f4b`。清單裡的式子 `[_.a | 5]` 兩邊都是 `[5 | 7]`。字面 `<<_.b>> | 5` 與 `_.b | 5` 兩邊都是 `5 | 7`。
+
+M2。基線 r2 錯 3／8。先存 `a: <<_.b>>`、`k: a | 5` 再寫 `b: 8`，一次提交或分三次，極讀 `8`、根 `d59aa34600435b01`；這份讀 `5 | 8`、根 `89e9c00a09efe668`。座標從沒寫過，極的 `_.k` 是 `_`，這份是 `5 | _`；旁邊的 `_.zz | 5` 兩邊都是 `5 | _`；根兩邊 `7ab13db444279dfc`。名字先寫仍是 `5 | 8`，根 `5a1b712798db5b50`。座標先寫 `_.k` 是 `5 | 7`，根 `5db292b74c876870`。存下的清單根 `4bfb155648589289`，讀 `[5] | [8]`。先存字面再寫 `b: 8` 的根 `f119cab198166f27`，讀 `5 | 8`。
+
+M3。基線 r3 通過（1 passed、3 failed 裡沒有它）。讀過之後照值吸收：樣品 `_.t | 5` 是 `@int`，`_.g | { x: 1, y: 2 }` 是 `{ x: 1 }`，根 `cc34cbe1fa4fe24e` 兩邊相同。相等那格 `b: 7`、`a: <<_.b>>`、`k: a | 7`，極根 `f0552b478c1d438e`，這份 `81c4f50ec1285719`，讀數都是 `7`。
+
+M4。基線 r4 錯 3／7。分類器收到兩個根視窗，沒有別的根視窗失敗。`a: <<_.b>>`、`k: a | 5` 再 `b: 8`，got `e0/c0 e0/c0 d59aa34600435b01`，want `89e9c00a09efe668`。`b: 7`、`a: <<_.b>>`、`k: a | 7`，got `e0/c0 f0552b478c1d438e`，want `81c4f50ec1285719`。效應格基線 got `e0/c0 bytes 1 1 1 | 7 true #true false`，want `e0/c0 bytes 1 1 1 | 7 true #true true`。抄上之後探針通過，四個釘住的根對上：座標先寫 `5db292b74c876870`、存下的清單 `4bfb155648589289`、座標已在的字面 `317826b1f4ca7af3`、從沒寫過 `7ab13db444279dfc`。效應那份檔探針不釘根。樣品同一份源，極根 `f0552b478c1d438e`、讀 `7`；這份根 `42f12fa0e4c5a204`、讀 `7 ;; %effect: #io | #true ;; %effect: #io`。
+
+入口。規則在 `normalize_union_absorbing`（`eval.rs` 1037）的「能當吸收者」。`contains_ref` 在 `value.rs` 488。呼叫點：Join 2639、算術分配 3323、`unify.rs` 的交會分配 1200、`lib.rs` 3957、5523、6994、7001、`complement.rs` 41 與 111。吸收問的是 `subset_lte_inner`（957），`solidify` 為 false。
+
+變異這次沒有重跑。工單記的是 5 個全擋：mN、mT、mC、mU、mD。區間、補、`local` 三支沒有變異。oo 仍是 0.165.0，interpreter 與 parser 仍是 0.2.2。
+
 ### 8.2 順手改動（逐項指名）
+
+只從 `f521292` 抄了 `crates/interpreter/src/eval.rs` 與 `crates/interpreter/src/value.rs`。blob `7155255ce773bdaffa4d7663582aa8594cd9e0c6`、`ada41166d575e40a6f585661fd494e6f517bb70f`。對訂單 `6793595` 是 `eval.rs` 5 行進、1 行出，`value.rs` 19 行進。短統計 `2 files changed, 24 insertions(+), 1 deletion(-)`。沒有 rustfmt，沒有改別的檔。探針 blob 仍是 `d4b089118bfcfe908c8b6fdaa8298bde7c06a8f6`。
 
 ### 8.3 工單哪裡是錯的
 
+缺陷表的讀數與這台機器的 v0.165.0 樣品一致。`_.a | 5` 讀 `7`。先存再寫 `b: 8` 的 `_.k` 讀 `8`，根 `d59aa34600435b01`。相等那格根 `f0552b478c1d438e`，讀 `7`。從沒寫過的 `_.k` 讀 `_`，根 `7ab13db444279dfc`。
+
+沒有另找到一處拿一支的內容去吸收、而那一支讀活參照。上面九個呼叫點都進同一個函式，抄上的謂詞蓋住它們。`contains_ref` 走 `all_fields_iter`（資料、規則、型別、meta、system）、`local`、聯集、區間、補。Thunk、Code、Atom、Top、Bottom、Blur 落在最後一支，不展開 thunk。`legacy_local` 不走。現在的 `insert_field`（1968）把 `~` 放進 `local`（1982），不寫 `legacy_local`。`pending_spreads` 不走。展開那格兩邊都已展開，讀 `{ x: 1 } | { y: 2 }`，根 `67068e2eb741c789`。
+
+效應檔的根在樣品裡從 `f0552b478c1d438e` 到 `42f12fa0e4c5a204`。探針 r4 釘的是位元組與 `7`、`#true` 在不在，不釘這份根。抄來的程式不用改。
+
 ### 8.4 工單指名要你回答的問題
+
+Q1。被吸收的是 `i`。迴圈在 1175：`subset_lte_inner(&unique[i], &unique[j], ctx, false)`，而且 `can_absorb[j]`。探測把參照讀寬成 Top、`#no_coordinate` 時，Top 比具體的 `j` 寬，`i ⊑ j` 不成立，參照留著，丟掉的是較窄的那支。裸 Top 在成對迴圈之前就把非診斷的支收成一支（1154）。樣品裡極的錯格都是具體的支不見、參照那支還在（`_.a | 5` 讀 `7`，先存的 `_.k` 讀 `8`，從沒寫過讀 `_`）。寫不出一格是參照當 `i`、因為讀不到座標而被錯丟。
+
+Q2。除錯二進位是 `/home/gali/nlang-baselines/acc/q166/oo-dbg`。檔是已提交的 `a: <<_.b>>`、`b: 7`，然後 `Q166_DBG=1 oo eval '_.a | 5'`。標準輸出 `7`。標準錯誤四行，都在這一次求值裡：第一輪 peeled 是 `Ref(_.b)` 與 `Atom(5)`，out 留兩支；第二輪 peeled 相同，out 只剩 `Ref`。演化與提交印出的 Q166 行數是 0。gdb 批次打了兩次。NORM 1 的棧是 `normalize_union_absorbing` ← `eval_internal` ← `eval` ← `Universe::evolve_field` ← `evolve` ← `oo::during_answer`。那是題目這個 Join，演化語境的根是使用者的宇宙，探測讀到 `b` 為 7，`7 & 5` 衝突，兩支都留。第一輪 out 留兩支，是第一次探測沒有把參照讀成 Top。NORM 2 的棧是 `normalize_union_absorbing` ← `do_unify` ← `unify_internal` ← `meet_coordinate` ← `unify_internal` ← `unify_combo` 的閉包 ← `unify_combo` ← `unify_internal` ← `unify` ← `in_write` ← `evolve_field`。那是把進來的欄位落到暫存根上。`evolve_field`（2412–2417）設 `LANDING`，`WriteSeat { root: self.root, staged: Some(self.staged) }`，`in_write`，然後 `unify_universe`。`unify`（237）做 `let mut ctx = self.eval_context()` 再 `unify_internal`。`eval_context`（3848）是 `EvalContext::new(ComboVal::default())` 加上系統表當 `standard_root`，`memo_enabled = false`，註解寫 engine-internal: wrong root for memo。使用者的 `b` 不在這個空根上。`write_context`（3839）會裝上 `WRITE_SEAT` 的根與暫存、`in_evolve = true`。`unify` 不用它。`(Top, Union)` 在 `unify.rs` 982 落到聯集分配；強制之後，裸 Top 在 1014 回傳另一側。進到 `do_unify` 聯集臂（1158）再呼叫 `normalize_union_absorbing`（1200）的，是這份空根語境裡分配開的交會。在那裡強制 `<<_.b>>`，`navigate_segments` 缺鍵，得到 `TopCaused { cause: "no_coordinate" }`（`lib.rs` 6940）。裸名找不到是 `Value::Top`（6441）。`5 & _` 是 `5`，5 被丟，Ref 留下；之後在真根上觀察，印 7。同一份空根也是「座標還沒寫就提交」會把 5 吸掉的原因：那裡 `b` 真的不在。`unify.rs` 858 起，Ref 對 Top 回傳未強制的 Ref；Ref 對具體值落到 `force`（864）。吸收的探測克隆的是呼叫 `normalize` 的那個 ctx，所以第二次的探測克隆的是空根。這個落地語境裡，活參照與具體值的交會（`&`、`unify_internal`）同樣讀成 `#no_coordinate`。使用者的 `<=`（`subset_lte`，`solidify` 為 true）與 `=`（`LatticeEq`，兩邊 `force_recursive`）走式子自己的演化語境，根是使用者的，不用這份落地 ctx。落地 ctx 裡唯一的 `<=` 是吸收的 `subset_lte`（`solidify` 為 false）。把使用者的根放進 `eval_context` 會讓 `oo eval` 讀到 7、因衝突留下 5，修不了先存後寫：那裡探測仍看見 Top，仍會丟掉 5。`contains_ref` 兩條都擋。抄來的沒有改。
+
+Q3。區間的界走 `read_value_context`（801），裡面 `force`。`<<_.b>>..10 | 5` 與反過來，極與這份都讀 `5`，根 `a80880f27c5a337b`。做成 `Value::Range` 之前界已是讀到的值，值裡不留 Ref。`orthocomplement`（15）先 `force` 再包。`!<<_.b>> | 5` 兩邊都讀 `!7`，同一根。語法是 `Unary(Not)`，進補之前參照已讀成 7。`~` 欄位經 `insert_field` 進 `ComboVal.local`，`contains_ref` 有走 `local`。樣品 `{ ~a: <<_.b>> }` 再 `_.o | { ~a: 5 }`，兩邊都讀 `{}`，根 `2052b65123566104`。空記錄的顯示分不出「參照還在 `local`」與「被吸收之後仍印 `{}`」。活參照進得了 `local`。這格寫不出走訪改了讀數。`legacy_local` 與 `pending_spreads` 不走；後者見 8.3 的展開格，聯集看見的是展開後的記錄。清單與巢狀聯集探針有格，工單的 mT、mC、mU 擋過，這次沒有重跑。
+
+Q4。`contains_ref` 一路走到葉，沒有診斷那種 8 層上限。原子聯集立刻落在最後一支。記錄與清單每個欄位都走。這台 `cand165.py` 兩個已建好的二進位同時跑，`mcmp.out` 與 `tcmp.out` 都是 0 位元組，0 行對 0 行。
+
+Q5。讀數變的是缺陷表的目標格。樣品這份對極：`_.a | 5` 一組從 `7` 到 `5 | 7`，`_.a | 6 | 8` 從 `7` 到 `6 | 7 | 8`，兩跳從 `7` 到 `5 | 7`，兩個參照從 `7 | 9` 到 `5 | 7 | 9`，記錄從 `{ x: 1 }` 到兩支，聯集從 `7 | 8` 到 `5 | 7 | 8`，型別對字串從只剩 `@int` 到 `"s" | @int`，清單從 `[7]` 到 `[5] | [7]`，十層從只剩 `[7]` 那支到兩支，清單裡的聯集從 `[7 | 9]` 到 `[5] | [7 | 9]`。先存的 `_.k` 從 `8` 到 `5 | 8`。從沒寫過的 `_.k` 從 `_` 到 `5 | _`。效應從只讀 `7` 到 `7 ;; %effect: #io | #true ;; %effect: #io`。根變的是提交時參照吸掉一支的那兩份：`d59aa34600435b01` → `89e9c00a09efe668`，`f0552b478c1d438e` → `81c4f50ec1285719`。效應那份樣品根另從 `f0552b478c1d438e` 到 `42f12fa0e4c5a204`，探針不釘它。釘住的四個根沒動。cand165 同時跑，各 802 行，`mcmp` 0 行，`tcmp` 0 行。盤點裡 I-368 那一列從 `['7', '7', '5 | 7']` 到 `['5 | 7', '5 | 7', '5 | 7']`，stored 兩邊仍是 `['5 | 7']`。三支成本探針三輪是 38.32／38.68／38.22 秒、30.61／30.45／30.28 秒、32.40／32.01／32.63 秒。
 
 ### 8.5 探針
 
+沒有新探針，也沒有改現有探針。Q1 寫不出參照那支被錯丟的格子：錯格丟掉的是較窄的具體支。區間與補在進聯集之前就強制，樣品兩邊是 `5` 與 `!7`，值裡不留參照。`local` 進得了活參照，樣品兩邊讀 `{}`，根 `2052b65123566104`，這格看不出吸收有沒有改。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。日期 2026-12-09。磁碟 769G 到 768G。鏈的 pid 1493158。訂單 `6793595`，乾淨時 `git describe` 為 `v0.165.0-1612-g6793595`；抄上之後工作樹是 `v0.165.0-1612-g6793595+`。快照印的是 `oo v0.165.0-1612-g6793595`，沒有 `+`。`crates/oo/build.rs` 只在 git 目錄的 HEAD、標籤、packed-refs 變時重嵌，工作樹變髒不重跑。沒有為了去掉 `+` 再編一次。
+
+交叉編譯 0 error。Linux 前 12:16:36–12:16:40，警告 21、error 0；Windows 前 12:16:40–12:16:40，警告 22。Linux 後 12:17:03–12:17:06，警告 21；Windows 後 12:17:06–12:17:10，警告 22。warndiff 兩邊 multiset_equal True、seq_equal True。Linux 摘要是 interpreter 18 條（`cargo fix` 13）加 oo 1 條；Windows 是 interpreter 19 條（`cargo fix` 14）加 oo 1 條。歸一化後 linux 41／41、windows 43／43。`^error` 為 0。
+
+基線在 fresh 的 `Compiling nlang-interpreter v0.2.2` 上，rc 101，分類 rc 0：16／21、3／8、3／7，r3 綠，`1 passed; 3 failed`，測試 4.24 秒，視窗 12:16:40–12:17:02。抄上之後本探針 rc 0，`4 passed`，4.16 秒，視窗 12:17:10–12:17:32。Q-165 探針 4 passed、5.84 秒；Q-164 5 passed、11.94 秒；Q-163 4 passed、3.82 秒；Q-162 4 passed、4.54 秒。
+
+三輪全樹都是 rc 0，4219 行，358 個結果，355 個 Running、3 個 Doc-tests，3145 passed、0 failed。
+
+*   gate1 12:18:00–12:35:49，335441 bytes，raw `54773c87ee357feadbe1b3d0d4eb5bbbd29634f3b75db9b501f1325d284a02fe`，norm `b2df777a2b452c44ffe5213c50984fe98cfb2343286edfebe9bf81786030698d`
+*   gate2 12:35:49–12:52:59，335286 bytes，raw `b846296805efb9aafb05923d4fb188d30ed98aa57c975249f0090ea1a750a5b7`，norm `aef5540d2739638adfa51e1ba3a109123a8edaf47c7ed7d993f39c4a8997d190`
+*   gate3 12:52:59–13:10:11，335286 bytes，raw `27e9ffeabdb511dff1a06385662a9cd41456568fa23009aa069101618703bc66`，norm `3fd8bdfa218c8469a677b005f1cc66ac406978bef06179ef5dddefa8bf50988b`
+
+全樹裡本探針 1.69／1.67／1.68 秒，Q-165 為 2.25／2.29／2.30，Q-164 為 4.63／4.63／4.61，Q-163 為 1.36／1.36／1.36，Q-162 為 1.98／2.04／2.01。成本探針秒數見 Q5。
+
+快照 `/home/gali/tmp/q166/oo`，inode 36846873，nlink 1，size 12357656，sha256 `cd31575d4fe9aa5d0803613f1e7cc972d229a12bb25147a80d4d325b35345604`。v0.165.0 極 `/home/gali/nlang-baselines/v0.165.0-verify/target/release/oo`，inode 34357595，nlink 2，size 12347704，sha256 `6ba476d13bf1365d258a903bd176aebc0de5d13bb0b537dc03ab4fc5079974b0`，印 `oo v0.165.0`。結束時 `pole_ok` 通過，極的 inode、nlink、大小、sha 仍是這組。
+
+conformance 在空目錄 `/home/gali/tmp/q166/conf.d/plain`，13:10:11–13:10:21，前後都是 0 個項目，rc 0，213／213。身分紅線 9 行對 9 行，rest_equal True，第一行是版本字。針：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`；dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`；layout=9 encoding=11；`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`；`q: { a: 1 + 1 }` `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945`；`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`；`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。
+
+IO 鏈 N=2000 先這份再極，都是 rc 0、根 `577a47a8feb1021a`。這份 13:10:22–13:11:03，極 13:11:03–13:11:44。
+
+cand165 同時跑，起點 2026-12-09T13:11:44，極 pid 2942156，這份 pid 2942157。都是 rc 0、802 行。極的檔 13:31:35，這份 13:31:51。`inv165/wd` 前後都是 0。mcmp 0，tcmp 0。CAND_DIFF_BYTES 6605。讀數差是 I-368 那一列，見 Q5。其餘是參照鏈 4000 的堆疊溢位（極 `2950483`，這份 `2950521`，兩邊寫入 rc 都是 134），以及帶 `#nondet` 的根與抽樣。根：`e367b70e3382` → `72fc79ccd2ab`、`5ef563bc1d67` → `3a00ed266f99`、`bfd4c4c74598` → `354ba261ff9e`、`8b0f6d4c7fea` → `dd7926f22078`、`d5469976ea7a` → `95ad46c0dafd`、`89b56257035c` → `47e4a4e0fdaa`。這些列仍讀 `#true`，效應是 `#io | #nondet`。抽樣 `0.7649614171 0.2431292117 0.7389502274` 對 `0.4637073984 0.1430118186 0.3434486162`。樣品在 cand 之後、串行，rc 0，54 行。
+
 ### 8.7 你認為需要改規格之處
+
+「存著活參照」是結構走訪，不強制、不展開 thunk。這句規格裡還沒有。§0 把它寫成參考的選擇。收口時補上。這次沒有改規格。
 
 ## 9. 驗收（驗收方填）
