@@ -12,7 +12,10 @@
 // (`r: { a0: 1, a1: a0, … }`) forces the same thunks afresh for every cell
 // after them: N^2 forces. 250 long, the commit takes 1.8 s (path), 1.2 s
 // (field), 7.8 s (records), 2.5 s (siblings), where the bare-name chain takes
-// 0.13 s; evolve 2.9 s (path) and 2.4 s (siblings) against 0.18 s.
+// 0.13 s; evolve 2.9 s (path) and 2.4 s (siblings) against 0.18 s. A chain
+// whose head draws a random number (`k0: ~%Math./random ()`) evolves in
+// 4.8 s by path and 1.4 s by siblings, where by bare names 0.30 s: the
+// thunks that read an effect's cell were not kept at all.
 //
 // r1 — commit: each chain, 250 long, commits in at most twice the time of the
 //      bare-name chain of that length, plus 0.35 s.
@@ -163,11 +166,13 @@ fn chain(kind: &str, n: usize) -> (String, String) {
         "path" => std::iter::once("k0: 1".to_string()).chain((1..n).map(|i| format!("k{i}: _.k{}", i - 1))).collect(),
         "field" => std::iter::once("p0: { a: 1 }".to_string()).chain((1..n).map(|i| format!("p{i}: {{ a: p{}.a + 1 }}", i - 1))).collect(),
         "records" => std::iter::once("p0: { b0: 1, a: b0 }".to_string()).chain((1..n).map(|i| format!("p{i}: {{ b{i}: p{}.a, a: b{i} }}", i - 1))).collect(),
+        "effect path" => std::iter::once("k0: ~%Math./random ()".to_string()).chain((1..n).map(|i| format!("k{i}: _.k{}", i - 1))).collect(),
+        "effect siblings" => vec![format!("r: {{ {} }}", std::iter::once("a0: ~%Math./random ()".to_string()).chain((1..n).map(|i| format!("a{i}: a{}", i - 1))).collect::<Vec<_>>().join(", "))],
         "siblings" => vec![format!("r: {{ {} }}", std::iter::once("a0: 1".to_string()).chain((1..n).map(|i| format!("a{i}: a{}", i - 1))).collect::<Vec<_>>().join(", "))],
         _ => unreachable!(),
     };
     let q = match kind {
-        "name" | "path" => format!("_.k{}", n - 1),
+        "name" | "path" | "effect path" => format!("_.k{}", n - 1),
         "field" | "records" => format!("_.p{}.a", n - 1),
         _ => format!("_.r.a{}", n - 1),
     };
@@ -181,11 +186,18 @@ fn weigh(kind: &str) -> (String, f64, f64, String) {
     fs::write(w.ws.join("f.n"), src).unwrap();
     let (_, er, te) = w.oo(&["evolve", "f.n"]);
     let (_, cr, tc) = w.oo(&["commit", "-m", "c"]);
-    (format!("e{er}/c{cr}"), te, tc, w.read(&q))
+    let r = w.read(&q);
+    // A chain whose head draws a random number reads that draw.
+    let r = if kind.starts_with("effect") && r.starts_with("0.") && r.ends_with(";; %effect: #nondet") { "a draw".to_string() } else { r };
+    (format!("e{er}/c{cr}"), te, tc, r)
 }
 
 fn want_reading(kind: &str) -> String {
-    if kind == "field" { N.to_string() } else { "1".into() }
+    match kind {
+        "field" => N.to_string(),
+        k if k.starts_with("effect") => "a draw".into(),
+        _ => "1".into(),
+    }
 }
 
 /// r1 and r2 share the weighing: each chain against the bare-name chain.
@@ -213,14 +225,16 @@ fn cost(commit: bool, kinds: &[&str]) -> (Vec<String>, usize) {
 
 #[test]
 fn r1_a_chain_commits_in_the_cells_it_wrote() {
-    let (bad, n) = cost(true, &["path", "field", "records", "siblings"]);
+    // path, field, records, siblings: targets; the effect-headed: already right.
+    let (bad, n) = cost(true, &["path", "field", "records", "siblings", "effect path", "effect siblings"]);
     report(bad, n);
 }
 
 #[test]
 fn r2_a_chain_evolves_in_the_cells_it_wrote() {
-    // path, siblings: targets; field, records: already right.
-    let (bad, n) = cost(false, &["path", "siblings", "field", "records"]);
+    // path, siblings, and both headed by an effect: targets; field, records:
+    // already right.
+    let (bad, n) = cost(false, &["path", "siblings", "effect path", "effect siblings", "field", "records"]);
     report(bad, n);
 }
 
