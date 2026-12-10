@@ -402,12 +402,15 @@ impl Ouroboros {
     }
 
     pub(crate) fn made_in_a_call(&self, v: &Value) -> bool {
-        holds_call_names(&crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut self.eval_context())))
+        // Q-168: one look; a cell in it (a sibling its neighbour reads) is
+        // worked out once, in a cache of the look's own.
+        holds_call_names(&crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(v.clone(), &mut self.eval_context()))))
     }
 
     pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
         let mut ctx = self.eval_context();
-        let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
+        // Q-168: as in made_in_a_call.
+        let full = crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(v.clone(), &mut ctx)));
         let held = full.content_hash();
         [v.to_nlang(0), full.to_nlang(0)].into_iter().find_map(|src| {
             let e = nlang_parser::parse_expr_only(&src).ok()?;

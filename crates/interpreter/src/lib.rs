@@ -205,6 +205,15 @@ thread_local! {
     pub(crate) static WALK_KEPT: std::cell::RefCell<Option<HashMap<(ContentHash, u16, bool, u64), WalkKept>>> = const { std::cell::RefCell::new(None) };
     /// Q-134: coordinates of the working set forced in this observation.
     static COORDS: std::cell::RefCell<HashMap<CoordKey, CoordKept>> = std::cell::RefCell::new(HashMap::new());
+    /// Q-168: cells forced once in this observation; the second force keeps
+    /// the value (a cell read once costs no copy of it).
+    static CELL_SEEN: std::cell::RefCell<HashSet<CoordKey>> = std::cell::RefCell::new(HashSet::new());
+    /// Q-168: the next force is of a cell the coordinate cache keeps under
+    /// its name; it is not kept a second time under the cell.
+    static NAME_KEPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Q-168: a whole-value look (`made_in_a_call`, `answer_syntax`) is on,
+    /// with a cell cache of its own.
+    static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-134: names the working set did not hold, read by each value being kept.
     static OPEN_READS: std::cell::RefCell<Vec<HashSet<String>>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Q-127: while a try records them, the working-set names it read.
@@ -354,9 +363,24 @@ pub(crate) struct WalkKept {
     value: Value,
     mbu_cost: u64,
     depth_span: u32,
+    /// Q-168: effects its working-out skipped, replayed on a hit.
+    skipped: u64,
 }
 
 /// Q-136: run `f` with the walk's store of forced thunks; it ends with `f`.
+/// Q-168: a whole-value look keeps each cell once, in a cache of its own:
+/// what it reads is read in its own context, not the observation's.
+pub(crate) fn with_own_cells<T>(f: impl FnOnce() -> T) -> T {
+    let outer = COORDS.with(|m| std::mem::take(&mut *m.borrow_mut()));
+    let outer_seen = CELL_SEEN.with(|m| std::mem::take(&mut *m.borrow_mut()));
+    let outer_on = LOOKING.with(|c| c.replace(true));
+    let out = f();
+    LOOKING.with(|c| c.set(outer_on));
+    COORDS.with(|m| *m.borrow_mut() = outer);
+    CELL_SEEN.with(|m| *m.borrow_mut() = outer_seen);
+    out
+}
+
 pub(crate) fn with_walk_kept<T>(f: impl FnOnce() -> T) -> T {
     let outer = WALK_KEPT.with(|k| k.replace(Some(HashMap::new())));
     let out = f();
@@ -368,6 +392,7 @@ pub(crate) fn with_walk_kept<T>(f: impl FnOnce() -> T) -> T {
 pub fn bump_world() {
     WORLD.with(|c| c.set(c.get().wrapping_add(1)));
     COORDS.with(|m| m.borrow_mut().clear());
+        CELL_SEEN.with(|m| m.borrow_mut().clear());
 }
 
 /// Q-134: a coordinate the working set did not hold landed: what read its
@@ -433,6 +458,9 @@ struct CoordKept {
     other_skipped: u64,
     recipes: HashSet<String>,
     lazy: bool,
+    /// Q-168: working it out read the universe (`READ_WORLD`); a bare
+    /// coordinate read always does.
+    world_read: bool,
 }
 
 /// Q-127: the next evolved field takes `v` as its answer.
@@ -1667,6 +1695,7 @@ impl Ouroboros {
     pub fn clear_force_memo(&self) {
         forget_kept_records();
         COORDS.with(|m| m.borrow_mut().clear());
+        CELL_SEEN.with(|m| m.borrow_mut().clear());
         if let Ok(mut memo) = self.force_memo.write() {
             memo.clear();
         }
@@ -4672,14 +4701,17 @@ impl Ouroboros {
         let free = FREE_MEET.with(|c| c.replace(false));
         // Q-136: inside the bottom walk a pure thunk is one value: forced
         // once, then served with its fuel and depth span.
+        // Q-168: a thunk forced in a record's frame (a sibling read) is the
+        // cell of that frame: keyed with it, not skipped.
+        // One whose working-out skipped an effect is kept too: looking for
+        // bottoms does no effect (Q-126 1), and the count is replayed on a hit.
         let walk_key = match &val {
             Value::Thunk { context: None, effect, .. }
                 if effect.is_pure()
                     && ctx.context_value.is_none()
-                    && ctx.lexical_frame.is_none()
                     && WALK_KEPT.with(|k| k.borrow().is_some()) =>
             {
-                walk_key(&val).map(|k| (k, memo_modes(), ONE_LEVEL.with(|c| c.get()), ctx.fuel_budget))
+                cell_id(&val, ctx.lexical_frame.as_ref()).map(|k| (k, memo_modes(), ONE_LEVEL.with(|c| c.get()), ctx.fuel_budget))
             }
             _ => None,
         };
@@ -4689,6 +4721,7 @@ impl Ouroboros {
             if let Some(e) = kept {
                 if ctx.check_resources(e.mbu_cost).is_ok() {
                     DEEPEST.with(|d| d.set(d.get().max(ctx.depth.saturating_add(e.depth_span))));
+                    EFFECTS_SKIPPED.with(|c| c.set(c.get() + e.skipped));
                     FREE_MEET.with(|c| c.set(free));
                     return e.value;
                 }
@@ -4697,19 +4730,161 @@ impl Ouroboros {
         let before = walk_key.as_ref().map(|_| {
             (effects_run(), EFFECTS_SKIPPED.with(|c| c.get()), DOLLAR_READ.with(|c| c.get()), CYCLES.with(|c| c.get()), ctx.fuel, DEEPEST.with(|d| d.replace(ctx.depth)))
         });
+        // Q-168: in an observation that keeps coordinates (Q-134 evolve, Q-138
+        // commit), a cell read by a path or as a sibling is the same value as
+        // one read by its bare name: worked out once, then served with what
+        // working it out noted.
+        let cell_key = match &val {
+            Value::Thunk { context: None, .. }
+                if walk_key.is_none()
+                    && ctx.context_value.is_none()
+                    && ctx.dep_collector.is_none()
+                    && ((ctx.staged.is_some() && ctx.memo_enabled)
+                        || PROJECTING_ROOT.with(|c| c.get())
+                        || LOOKING.with(|c| c.get()))
+                    && PRESET_ANSWER.with(|c| c.borrow().is_none()) =>
+            {
+                cell_id(&val, ctx.lexical_frame.as_ref()).map(|h| CoordKey {
+                    // The place it is written and the records it sits in: two
+                    // written alike are two cells (D109), and a record one of them
+                    // builds holds its own. A path or a sibling reaching it reaches
+                    // the same place.
+                    name: format!("#cell:{}:{}", hex::encode(&placed(h, &val, ctx.lexical_frame.as_ref()).digest), ONE_LEVEL.with(|c| c.get()) as u8),
+                    world: WORLD.with(|c| c.get()),
+                    lookahead: ctx.lookahead.as_ref().map_or(0, |a| std::sync::Arc::as_ptr(a) as usize),
+                    modes: memo_modes(),
+                    strategy: ctx.strategy,
+                    fuel_budget: ctx.fuel_budget,
+                })
+            }
+            _ => None,
+        };
+        // Q-168: the first sight of a cell only notes it; one its name keeps
+        // is not kept again.
+        let by_name = NAME_KEPT.with(|c| c.replace(false));
+        let cell_key = cell_key.filter(|k| !by_name && !CELL_SEEN.with(|m| m.borrow_mut().insert(k.clone())));
+        if let Some(k) = &cell_key {
+            let kept = COORDS.with(|m| m.borrow().get(k).cloned())
+                .filter(|e| ctx.depth.saturating_add(e.depth_span) <= ctx.max_unification_depth as u32);
+            if let Some(e) = kept {
+                if ctx.check_resources(e.mbu_cost).is_ok() {
+                    DEEPEST.with(|d| d.set(d.get().max(ctx.depth.saturating_add(e.depth_span))));
+                    OPEN_READS.with(|s| {
+                        if let Some(top) = s.borrow_mut().last_mut() {
+                            top.extend(e.open.iter().cloned());
+                        }
+                    });
+                    WORK_READS.with(|r| {
+                        if let Some(r) = r.borrow_mut().as_mut() {
+                            r.extend(e.reads.iter().cloned());
+                        }
+                    });
+                    if e.world_read {
+                        READ_WORLD.with(|c| c.set(true));
+                    }
+                    EFFECTS_SKIPPED.with(|c| c.set(c.get() + e.skipped));
+                    OTHER_SKIPPED.with(|c| c.set(c.get() + e.other_skipped));
+                    if !e.recipes.is_empty() {
+                        EFFECT_RECIPES.with(|r| r.borrow_mut().extend(e.recipes.iter().cloned()));
+                    }
+                    if e.lazy {
+                        LAZY_HIT.with(|c| c.set(true));
+                    }
+                    FREE_MEET.with(|c| c.set(free));
+                    return match e.value {
+                        Value::Bottom(d) if pending_meet => Value::Bottom(Box::new(crate::unify::order_free(*d))),
+                        other => other,
+                    };
+                }
+            }
+        }
+        let cell_before = cell_key.as_ref().map(|_| {
+            OPEN_READS.with(|s| s.borrow_mut().push(HashSet::new()));
+            (
+                effects_run(),
+                EFFECTS_SKIPPED.with(|c| c.get()),
+                OTHER_SKIPPED.with(|c| c.get()),
+                DOLLAR_READ.with(|c| c.get()),
+                LAZY_HIT.with(|c| c.replace(false)),
+                EFFECT_RECIPES.with(|r| r.borrow().clone()),
+                ctx.fuel,
+                DEEPEST.with(|d| d.replace(ctx.depth)),
+                CYCLES.with(|c| c.get()),
+                WORK_READS.with(|r| r.borrow_mut().as_mut().map(std::mem::take)),
+                READ_WORLD.with(|c| c.replace(false)),
+            )
+        });
         let out = self.force_once_inner(val, ctx);
+        if let (Some(k), Some((run, skipped, other, dollars, lazy, recipes, fuel, deepest, cycles, outer_reads, outer_world))) = (cell_key, cell_before) {
+            let open = OPEN_READS.with(|s| {
+                let mut s = s.borrow_mut();
+                let mine = s.pop().unwrap_or_default();
+                if let Some(up) = s.last_mut() {
+                    up.extend(mine.iter().cloned());
+                }
+                mine
+            });
+            let reads = WORK_READS.with(|r| {
+                let mut r = r.borrow_mut();
+                match (r.as_mut(), outer_reads) {
+                    (Some(cur), Some(mut outer)) => {
+                        let mine = std::mem::take(cur);
+                        outer.extend(mine.iter().cloned());
+                        *cur = outer;
+                        mine
+                    }
+                    _ => HashSet::new(),
+                }
+            });
+            let world_read = READ_WORLD.with(|c| c.get());
+            READ_WORLD.with(|c| c.set(outer_world || world_read));
+            let span_top = DEEPEST.with(|d| d.get());
+            DEEPEST.with(|d| d.set(span_top.max(deepest)));
+            let hit_lazy = LAZY_HIT.with(|c| c.get());
+            LAZY_HIT.with(|c| c.set(lazy || hit_lazy));
+            let new_recipes: HashSet<String> =
+                EFFECT_RECIPES.with(|r| r.borrow().difference(&recipes).cloned().collect());
+            // As the coordinate cache: an effect done is not kept; one skipped
+            // is replayed on a hit.
+            let clean = effects_run() == run
+                && DOLLAR_READ.with(|c| c.get()) == dollars
+                && CYCLES.with(|c| c.get()) == cycles
+                && span_top < ctx.max_unification_depth as u32
+                && !out.contains_blur()
+                && !matches!(&out, Value::Thunk { .. } | Value::Ref(_))
+                && WORLD.with(|c| c.get()) == k.world;
+            if clean {
+                let kept = CoordKept {
+                    value: out.clone(),
+                    mbu_cost: fuel.saturating_sub(ctx.fuel),
+                    open,
+                    reads,
+                    depth_span: span_top.saturating_sub(ctx.depth),
+                    skipped: EFFECTS_SKIPPED.with(|c| c.get()) - skipped,
+                    other_skipped: OTHER_SKIPPED.with(|c| c.get()) - other,
+                    recipes: new_recipes,
+                    lazy: hit_lazy,
+                    world_read,
+                };
+                COORDS.with(|m| m.borrow_mut().insert(k, kept));
+            }
+        }
         if let (Some(k), Some((run, skipped, dollars, cycles, fuel, deepest))) = (walk_key, before) {
             let span_top = DEEPEST.with(|d| d.get());
             DEEPEST.with(|d| d.set(span_top.max(deepest)));
             let clean = effects_run() == run
-                && EFFECTS_SKIPPED.with(|c| c.get()) == skipped
                 && DOLLAR_READ.with(|c| c.get()) == dollars
                 && CYCLES.with(|c| c.get()) == cycles
                 && span_top < ctx.max_unification_depth as u32
                 && !out.contains_blur()
                 && !matches!(&out, Value::Thunk { .. } | Value::Ref(_));
             if clean {
-                let kept = WalkKept { value: out.clone(), mbu_cost: fuel.saturating_sub(ctx.fuel), depth_span: span_top.saturating_sub(ctx.depth) };
+                let kept = WalkKept {
+                    value: out.clone(),
+                    mbu_cost: fuel.saturating_sub(ctx.fuel),
+                    depth_span: span_top.saturating_sub(ctx.depth),
+                    skipped: EFFECTS_SKIPPED.with(|c| c.get()) - skipped,
+                };
                 WALK_KEPT.with(|m| if let Some(m) = m.borrow_mut().as_mut() { m.insert(k, kept); });
             }
         }
@@ -5572,6 +5747,7 @@ impl Ouroboros {
             }
             // Q-138: what a coordinate reads is kept for this root only.
             COORDS.with(|m| m.borrow_mut().clear());
+        CELL_SEEN.with(|m| m.borrow_mut().clear());
             // Q-139: so is a record kept as one value (Q-126); what an
             // effect gave stays.
             forget_kept_records();
@@ -5589,6 +5765,7 @@ impl Ouroboros {
             HOMES.with(|h| h.borrow_mut().clear());
             PROJECTING_ROOT.with(|c| c.set(false));
             COORDS.with(|m| m.borrow_mut().clear());
+        CELL_SEEN.with(|m| m.borrow_mut().clear());
         }
         out
     }
@@ -5945,11 +6122,16 @@ impl Ouroboros {
                             WORK_READS.with(|r| r.borrow_mut().as_mut().map(std::mem::take)),
                         )
                     });
+                    // Q-168: kept under the name below; not again under the cell.
+                    if key.is_some() {
+                        NAME_KEPT.with(|c| c.set(true));
+                    }
                     let out = other_recipe(n, &val, || if use_coord {
                         oo.force_coord(n, val.clone(), ctx)
                     } else {
                         oo.force(val.clone(), ctx)
                     });
+                    NAME_KEPT.with(|c| c.set(false));
                     if let (Some(k), Some((run, skipped, other, dollars, lazy, recipes, fuel, deepest, cycles, outer_reads))) = (key, before) {
                         let open = OPEN_READS.with(|s| {
                             let mut s = s.borrow_mut();
@@ -5998,6 +6180,7 @@ impl Ouroboros {
                                 other_skipped: OTHER_SKIPPED.with(|c| c.get()) - other,
                                 recipes: new_recipes,
                                 lazy: hit_lazy,
+                                world_read: true,
                             };
                             COORDS.with(|m| m.borrow_mut().insert(k, kept));
                         }
@@ -7280,6 +7463,42 @@ pub(crate) fn walk_entered() {
 }
 
 /// Q-135: a thunk's walk key (as L2-17 keys a thunk under force).
+/// Q-168: a written cell's identity — its syntax and the frames it resolves
+/// in, the lexical frame included as `force_once_inner` adds it. However the
+/// cell is reached (a bare name, a path, a sibling in its record), this is
+/// the same.
+pub(crate) fn cell_id(v: &Value, frame: Option<&std::sync::Arc<ComboVal>>) -> Option<ContentHash> {
+    match v {
+        Value::Thunk { expr, closure, context, effect } => match frame {
+            Some(f) if !closure.iter().any(|l| std::sync::Arc::ptr_eq(l, f) || (f.node_id != 0 && l.node_id == f.node_id)) => {
+                let mut c = closure.clone();
+                c.push(f.clone());
+                Some(thunk_cycle_id(expr, &c, context, *effect))
+            }
+            _ => Some(thunk_cycle_id(expr, closure, context, *effect)),
+        },
+        _ => None,
+    }
+}
+
+/// Q-168: a cell's identity with the place it is written: two written
+/// alike are two cells (D109).
+pub(crate) fn placed(h: ContentHash, v: &Value, frame: Option<&std::sync::Arc<ComboVal>>) -> ContentHash {
+    match v {
+        Value::Thunk { expr, closure, .. } => {
+            let mut d = sha2::Sha256::new();
+            d.update(&h.digest);
+            d.update(format!("@{}-{}", expr.span.start, expr.span.end).as_bytes());
+            // The records it sits in: two written alike are two nodes.
+            for f in closure.iter().chain(frame) {
+                d.update(format!("#{}", f.node_id).as_bytes());
+            }
+            ContentHash::v1(d.finalize().to_vec())
+        }
+        _ => h,
+    }
+}
+
 pub(crate) fn walk_key(v: &Value) -> Option<ContentHash> {
     match v {
         Value::Thunk { expr, closure, context, effect } => Some(thunk_cycle_id(expr, closure, context, *effect)),
