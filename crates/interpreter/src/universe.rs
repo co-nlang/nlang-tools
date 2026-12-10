@@ -426,9 +426,13 @@ type HashSet<T> = std::collections::HashSet<T>;
 /// does not change when a coordinate it does not read arrives: atoms,
 /// thunks with no open term, horizons (Q-130), and records and unions of
 /// them. Not `_` (a meet drops a field that is `_`), not ⊥ (a meet keeps a
-/// bare `#conflict`, D117), not an anchor, a reference or a pending spread.
+/// bare `#conflict`, D117), not an anchor or a pending spread.
+/// Q-169: a reference is stored as itself (SYNTAX_07 §2 #4) and read
+/// through when it is read: a coordinate that arrives leaves it as it is,
+/// and it carries no label to settle.
 fn fast_value(v: &Value) -> bool {
     match v {
+        Value::Ref(_) => true,
         Value::Atom(kind, ..) => matches!(
             kind,
             AtomKind::Int(_)
