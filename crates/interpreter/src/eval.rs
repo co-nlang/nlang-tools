@@ -1537,15 +1537,17 @@ impl Ouroboros {
                         r.insert(first.to_string());
                     }
                 });
-                let mut found: Option<Value> = None;
+                // Q-170: read by reference: a label of a path costs the path, not a
+                // copy of every record it finds or walks through.
+                let mut found: Option<&Value> = None;
                 for scope in ctx.scopes.iter().rev() {
                     if let Some(v) = scope.get_field(first) {
-                        found = Some(v.clone());
+                        found = Some(v);
                         break;
                     }
                     let ln = format!("/{}", first);
                     if let Some(v) = scope.get_field(&ln) {
-                        found = Some(v.clone());
+                        found = Some(v);
                         break;
                     }
                 }
@@ -1559,31 +1561,31 @@ impl Ouroboros {
                 }
                 if found.is_none() {
                     if let Some(v) = ctx.root.get_field(first) {
-                        found = Some(v.clone());
+                        found = Some(v);
                     } else {
                         let ln = format!("/{}", first);
                         if let Some(v) = ctx.root.get_field(&ln) {
-                            found = Some(v.clone());
+                            found = Some(v);
                         }
                     }
                 }
                 if found.is_none() {
                     if let Some(v) = ctx.standard_root.get_field(first) {
-                        found = Some(v.clone());
+                        found = Some(v);
                     } else {
                         let ln = format!("/{}", first);
                         if let Some(v) = ctx.standard_root.get_field(&ln) {
-                            found = Some(v.clone());
+                            found = Some(v);
                         }
                     }
                 }
                 if let Some(ref s) = ctx.staged {
                     if let Some(v) = s.get_field(first) {
-                        found = Some(v.clone());
+                        found = Some(v);
                     } else {
                         let ln = format!("/{}", first);
                         if let Some(v) = s.get_field(&ln) {
-                            found = Some(v.clone());
+                            found = Some(v);
                         }
                     }
                 }
@@ -1596,7 +1598,7 @@ impl Ouroboros {
                         .is_some_and(|s| s.get_field(first).is_some() || s.get_field(&ln).is_some());
                     if !in_staged && !ctx.lookahead_skip.iter().any(|c| c == first) {
                         if let Some(v) = la.get_field(first).or_else(|| la.get_field(&ln)) {
-                            found = Some(v.clone());
+                            found = Some(v);
                         }
                     }
                 }
@@ -1612,7 +1614,7 @@ impl Ouroboros {
                                 .or_else(|| c.get_field(&format!("/{}", seg)))
                                 .or_else(|| c.get_field(&format!("@{}", seg)))
                             {
-                                cur = v.clone();
+                                cur = v;
                             } else {
                                 break;
                             }
