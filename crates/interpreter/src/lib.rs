@@ -614,6 +614,63 @@ fn other_recipe(n: &str, val: &Value, force: impl FnOnce() -> Value) -> Value {
     out
 }
 
+/// Q-170: a record a path step reads in place — what `navigate_segments`
+/// does to it before looking the field up is nothing: no pending spread to
+/// expand, not a pure wrapper or a structural view to peel, no `%effect`
+/// to read as a declaration.
+fn record_in_place(c: &ComboVal) -> bool {
+    c.pending_spreads.is_empty()
+        && !c.is_pure_wrapper()
+        && !crate::value::is_structural_view(c)
+        && c.get_field("%effect").is_none()
+}
+
+/// Q-170: what forcing a record that needs no work leaves behind (the flags
+/// `force_once_unmarked` and `force_once_metered` take).
+fn forced_a_record() {
+    APPLIED.with(|c| c.set(false));
+    NAME_KEPT.with(|c| c.set(false));
+}
+
+/// `OO_Q170_SHADOW`: 1 reads a path in place, then as before; 2 as before,
+/// then in place; else 0.
+fn q170_shadow() -> u8 {
+    static ON: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("OO_Q170_SHADOW").as_deref() {
+        Ok("1") => 1,
+        Ok("2") => 2,
+        _ => 0,
+    })
+}
+
+/// Q-170 shadow: a path read in place reads what it read before. A read
+/// that did an effect is not read twice alike (two draws).
+fn q170_check(new: &Value, old: &Value, segments: &[String]) {
+    if new.effect().has_active() || old.effect().has_active() {
+        return;
+    }
+    // Q-131: a record a commit projection forces again is its quote, so the
+    // second of two reads in one projection reads the quote, either way round.
+    let quote = |v: &Value| {
+        matches!(v, Value::Thunk { expr, closure, .. }
+            if closure.is_empty()
+                && expr.span == nlang_parser::ast::Span::unknown()
+                && matches!(&expr.kind, ExprKind::Path(p) if p.anchor == PathAnchor::Root))
+    };
+    if quote(new) || quote(old) {
+        return;
+    }
+    // Both reads are charged on one meter: at the horizon the first spends
+    // what the second would, so a horizon met is not read twice alike.
+    if new.contains_blur() || old.contains_blur() {
+        return;
+    }
+    if new != old || new.effect() != old.effect() {
+        let s = |v: &Value| format!("{:?}", v).chars().take(300).collect::<String>();
+        panic!("Q-170 shadow: {:?} read in place {} but before {}", segments, s(new), s(old));
+    }
+}
+
 /// Q-126: the memo is cleared (commit, load, refine); records kept as one
 /// value go with it (they would not be read again — the root moved — but
 /// they hold it). What an effect gave stays.
@@ -6394,6 +6451,11 @@ impl Ouroboros {
                     ctx.scopes = scopes;
                     return v;
                 }
+                // Q-170: the root is read where it lies, not copied per read.
+                if !path.segments.is_empty() {
+                    let root = ctx.root.clone();
+                    return self.navigate_frame(&root, &path.segments, ctx);
+                }
                 Value::Combo((*ctx.root).clone())
             }
             PathAnchor::Bare => {
@@ -6484,11 +6546,15 @@ impl Ouroboros {
                         self.record_dep(ctx, "~%Config");
                     }
                 }
+                // Q-170: a record found here is read in place (`bare_record_in_place`).
                 if found.is_none() {
-                    if let Some(ref s) = ctx.staged {
+                    if let Some(s) = ctx.staged.clone() {
                         if let Some(val) = s.get_field(name).or_else(|| s.get_local_field(name)) {
-                            found = Some(val.clone());
                             self.record_dep(ctx, name);
+                            if let Some(out) = self.bare_record_in_place(name, val, path, ctx) {
+                                return out;
+                            }
+                            found = Some(val.clone());
                         } else {
                             let prefixes = vec!["/", "@", "~", "~%"];
                             for p in prefixes {
@@ -6501,8 +6567,11 @@ impl Ouroboros {
                                     .get_field(&alt_name)
                                     .or_else(|| s.get_local_field(&alt_name))
                                 {
-                                    found = Some(val.clone());
                                     self.record_dep(ctx, &alt_name);
+                                    if let Some(out) = self.bare_record_in_place(name, val, path, ctx) {
+                                        return out;
+                                    }
+                                    found = Some(val.clone());
                                     break;
                                 }
                             }
@@ -6513,13 +6582,13 @@ impl Ouroboros {
                     note_open_read(name);
                 }
                 if found.is_none() {
-                    if let Some(val) = ctx
-                        .root
-                        .get_field(name)
-                        .or_else(|| ctx.root.get_local_field(name))
-                    {
-                        found = Some(val.clone());
+                    let root = ctx.root.clone();
+                    if let Some(val) = root.get_field(name).or_else(|| root.get_local_field(name)) {
                         self.record_dep(ctx, name);
+                        if let Some(out) = self.bare_record_in_place(name, val, path, ctx) {
+                            return out;
+                        }
+                        found = Some(val.clone());
                     } else {
                         let prefixes = vec!["/", "@", "~", "~%"];
                         for p in prefixes {
@@ -6528,13 +6597,15 @@ impl Ouroboros {
                             } else {
                                 format!("{}{}", p, name)
                             };
-                            if let Some(val) = ctx
-                                .root
+                            if let Some(val) = root
                                 .get_field(&alt_name)
-                                .or_else(|| ctx.root.get_local_field(&alt_name))
+                                .or_else(|| root.get_local_field(&alt_name))
                             {
-                                found = Some(val.clone());
                                 self.record_dep(ctx, &alt_name);
+                                if let Some(out) = self.bare_record_in_place(name, val, path, ctx) {
+                                    return out;
+                                }
+                                found = Some(val.clone());
                                 break;
                             }
                         }
@@ -6634,24 +6705,32 @@ impl Ouroboros {
                 // Parent(0)=^ → 1 hop to parent (NOT the current frame).
                 let hops = count as usize + 1;
                 let len = ctx.scopes.len();
-                if hops < len {
-                    // Still inside sealed frames: scopes[len-1] is current,
-                    // scopes[len-1-hops] is the designated ancestor.
-                    Value::Combo((*ctx.scopes[len - 1 - hops]).clone())
+                // Still inside sealed frames: scopes[len-1] is current,
+                // scopes[len-1-hops] is the designated ancestor. Exactly
+                // through all frames → root universe.
+                let frame = if hops < len {
+                    ctx.scopes[len - 1 - hops].clone()
                 } else if hops == len {
-                    // Exactly through all frames → root universe.
-                    Value::Combo((*ctx.root).clone())
+                    ctx.root.clone()
                 } else {
                     // Past root.
                     return BottomCause::OutOfHorizon.into();
+                };
+                // Q-170: the frame is read where it lies, not copied per read.
+                if !path.segments.is_empty() {
+                    return self.navigate_frame(&frame, &path.segments, ctx);
                 }
+                Value::Combo((*frame).clone())
             }
             PathAnchor::Current => {
-                if let Some(top) = ctx.scopes.last() {
-                    Value::Combo((**top).clone())
-                } else {
-                    Value::Combo((*ctx.root).clone())
+                let frame = match ctx.scopes.last() {
+                    Some(top) => top.clone(),
+                    None => ctx.root.clone(),
+                };
+                if !path.segments.is_empty() {
+                    return self.navigate_frame(&frame, &path.segments, ctx);
                 }
+                Value::Combo((*frame).clone())
             }
             // Local store only (this arc). Missing address is a named
             // refusal, never silent `_` (§4.2). The act of resolving is
@@ -6832,6 +6911,140 @@ impl Ouroboros {
         }
     }
 
+    /// Q-170: a path read where its records lie. Reading a field of a record
+    /// costs the read, not a copy of the record (D132): a step looks the
+    /// field up on the record in place and copies only what it reads. Each
+    /// step does what `navigate_segments` does to a record that needs no
+    /// work to be read — charges the step, forces the record (which leaves it
+    /// as it is), gathers its effect — and a step it cannot take that way is
+    /// taken by `navigate_segments_from`, where the walk stopped. None: not
+    /// one step taken; read the path as before.
+    fn navigate_in_place(
+        &self,
+        start: &ComboVal,
+        segments: &[String],
+        ctx: &mut EvalContext,
+        path_prefix: &str,
+    ) -> Option<Value> {
+        // Q-155: a record a name reads as has its own head (`navigate_segments`).
+        if segments.is_empty() || start.read_as.is_some() {
+            return None;
+        }
+        let mut acc = start.effect;
+        let mut path_so_far = path_prefix.to_string();
+        let mut cur: &ComboVal = start;
+        for (i, raw) in segments.iter().enumerate() {
+            let seg = raw.trim();
+            let field = if record_in_place(cur) && !seg.starts_with('%') && !seg.starts_with('~') {
+                cur.get_field(seg)
+                    .or_else(|| cur.get_field(&format!("/{}", seg)))
+                    .or_else(|| cur.get_field(&format!("@{}", seg)))
+            } else {
+                None
+            };
+            let Some(field) = field else {
+                if i == 0 {
+                    return None;
+                }
+                return Some(self.navigate_segments_from(
+                    Value::Combo(cur.clone()),
+                    &segments[i..],
+                    ctx,
+                    &path_so_far,
+                    acc,
+                ));
+            };
+            if let Err(e) = ctx.check_resources(mbu::SUBSPACE_EXPANSION) {
+                return Some(handle_resource_exhausted(e, ctx.strategy, &*ctx, None, acc));
+            }
+            forced_a_record();
+            acc = acc.union(cur.effect);
+            path_so_far = if path_so_far.is_empty() {
+                seg.to_string()
+            } else {
+                format!("{}.{}", path_so_far, seg)
+            };
+            let last = i + 1 == segments.len();
+            match field {
+                // A field of a node no meet made is itself (`rebind_to_met`).
+                Value::Combo(next) if !last && cur.merged_from.is_empty() => cur = next,
+                _ => {
+                    let owned = crate::value::rebind_to_met(cur, field.clone());
+                    if last {
+                        return Some(owned.with_effect(acc));
+                    }
+                    return Some(self.navigate_segments_from(owned, &segments[i + 1..], ctx, &path_so_far, acc));
+                }
+            }
+        }
+        None
+    }
+
+    /// Q-170: a path from a frame (the root, a record's frame) read in place;
+    /// `OO_Q170_SHADOW=1` reads it as before too, after (`=2`: before), and
+    /// stops on a difference.
+    fn navigate_frame(
+        &self,
+        frame: &std::sync::Arc<ComboVal>,
+        segments: &[String],
+        ctx: &mut EvalContext,
+    ) -> Value {
+        let before = (q170_shadow() == 2)
+            .then(|| self.navigate_segments(Value::Combo((**frame).clone()), segments, ctx, ""));
+        match self.navigate_in_place(frame, segments, ctx, "") {
+            Some(v) => {
+                let old = match before {
+                    Some(old) => Some(old),
+                    None if q170_shadow() == 1 => {
+                        Some(self.navigate_segments(Value::Combo((**frame).clone()), segments, ctx, ""))
+                    }
+                    None => None,
+                };
+                if let Some(old) = old {
+                    q170_check(&v, &old, segments);
+                }
+                v
+            }
+            None => match before {
+                Some(old) => old,
+                None => self.navigate_segments(Value::Combo((**frame).clone()), segments, ctx, ""),
+            },
+        }
+    }
+
+    /// Q-170: a bare name whose coordinate holds a record, read with more
+    /// segments. Forcing the coordinate leaves the record as it is (no pending
+    /// spread: no gate, `force_once` gives it back); the rest is read in place.
+    fn bare_record_in_place(&self, name: &str, v: &Value, path: &Path, ctx: &mut EvalContext) -> Option<Value> {
+        let Value::Combo(c) = v else { return None };
+        if path.segments.len() < 2 || !c.pending_spreads.is_empty() {
+            return None;
+        }
+        let rest = &path.segments[1..];
+        forced_a_record();
+        // Q-127 step 19: a path's first segment is a read too.
+        note_seen(c.effect, c.effect);
+        let before = (q170_shadow() == 2).then(|| self.navigate_segments(v.clone(), rest, ctx, name));
+        let out = match self.navigate_in_place(c, rest, ctx, name) {
+            Some(out) => {
+                let old = match before {
+                    Some(old) => Some(old),
+                    None if q170_shadow() == 1 => Some(self.navigate_segments(v.clone(), rest, ctx, name)),
+                    None => None,
+                };
+                if let Some(old) = old {
+                    q170_check(&out, &old, &path.segments);
+                }
+                out
+            }
+            None => match before {
+                Some(old) => old,
+                None => self.navigate_segments(v.clone(), rest, ctx, name),
+            },
+        };
+        Some(out)
+    }
+
     fn navigate_segments_unmarked(
         &self,
         start: Value,
@@ -6839,8 +7052,20 @@ impl Ouroboros {
         ctx: &mut EvalContext,
         path_prefix: &str,
     ) -> Value {
+        self.navigate_segments_from(start, segments, ctx, path_prefix, EffectTag::Pure)
+    }
+
+    /// `init`: the effect the steps before `start` gathered (Q-170).
+    fn navigate_segments_from(
+        &self,
+        start: Value,
+        segments: &[String],
+        ctx: &mut EvalContext,
+        path_prefix: &str,
+        init: EffectTag,
+    ) -> Value {
         let mut val = start;
-        let mut accumulated_effect = val.effect();
+        let mut accumulated_effect = init.union(val.effect());
         let mut path_so_far = path_prefix.to_string();
         for seg in segments {
             if let Err(e) = ctx.check_resources(mbu::SUBSPACE_EXPANSION) {
