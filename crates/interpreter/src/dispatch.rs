@@ -742,7 +742,7 @@ impl Ouroboros {
                         } => Value::Thunk {
                             expr,
                             closure,
-                            context: Some(Box::new(arg.clone())),
+                            context: Some(std::sync::Arc::new(arg.clone())),
                             effect,
                         },
                         other => other,
@@ -860,7 +860,7 @@ impl Ouroboros {
                 let params =
                     ComboVal::new(arg_map, false, IndexMap::new(), EffectTag::Pure, vec![]);
                 call_ctx.scopes.push(std::sync::Arc::new(params));
-                call_ctx.context_value = Some(arg.clone());
+                call_ctx.context_value = Some(std::sync::Arc::new(arg.clone()));
                 call_ctx.application = crate::next_application();
 
                 let out = self.eval(expr, &mut call_ctx);
@@ -883,7 +883,7 @@ impl Ouroboros {
                     } => Value::Thunk {
                         expr,
                         closure,
-                        context: Some(Box::new(arg.clone())),
+                        context: Some(std::sync::Arc::new(arg.clone())),
                         effect,
                     },
                     other => other,
@@ -1016,7 +1016,7 @@ fn rekey_value(v: Value, memo: &mut RekeyMemo) -> Value {
                     done
                 })
                 .collect(),
-            context: context.map(|c| Box::new(rekey_value(*c, memo))),
+            context: context.map(|c| std::sync::Arc::new(rekey_value(std::sync::Arc::unwrap_or_clone(c), memo))),
             effect,
         },
         Value::Range { start, end, step } => Value::Range {

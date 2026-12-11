@@ -1328,7 +1328,7 @@ fn decode_thunk(sys: &IndexMap<String, (Expr, Option<Value>)>) -> Result<Value> 
         None => Vec::new(),
     };
     let context = match sys.get(CONTEXT) {
-        Some((e, _)) => Some(Box::new(expr_to_value(e)?)),
+        Some((e, _)) => Some(std::sync::Arc::new(expr_to_value(e)?)),
         None => None,
     };
     let effect = match sys.get(EFFECT) {

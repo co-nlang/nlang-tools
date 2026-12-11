@@ -444,7 +444,7 @@ pub(crate) fn bind_open_terms(v: Value, input: &Value) -> Value {
         } if nlang_parser::tier::has_free_dollar(&expr) => Value::Thunk {
             expr,
             closure,
-            context: Some(Box::new(input.clone())),
+            context: Some(std::sync::Arc::new(input.clone())),
             effect,
         },
         Value::Combo(mut c) => {
@@ -708,7 +708,7 @@ fn combo_field_from_expr(oo: &Ouroboros, expr: &Expr, ctx: &mut EvalContext) -> 
                     return Value::Thunk {
                         expr: std::sync::Arc::new(Expr::new(ExprKind::Atom(kind), expr.span)),
                         closure: ctx.scopes.clone(),
-                        context: ctx.context_value.clone().map(Box::new),
+                        context: ctx.context_value.clone(),
                         effect: e,
                     };
                 }
@@ -719,7 +719,7 @@ fn combo_field_from_expr(oo: &Ouroboros, expr: &Expr, ctx: &mut EvalContext) -> 
     Value::Thunk {
         expr: std::sync::Arc::new(expr.clone()),
         closure: ctx.scopes.clone(),
-        context: ctx.context_value.clone().map(Box::new),
+        context: ctx.context_value.clone(),
         effect: te,
     }
 }
@@ -1843,7 +1843,7 @@ impl Ouroboros {
             other => other,
         };
         let mut call_ctx = self.sub_context(ctx);
-        call_ctx.context_value = Some(lv.clone());
+        call_ctx.context_value = Some(std::sync::Arc::new(lv.clone()));
         call_ctx.application = crate::next_application();
         // Solidify field *thunks* on multi-segment paths like `p.add`
         // (GUIDE_03 §11.4 leaves them unforced) so morphism judgment sees
@@ -2130,7 +2130,7 @@ impl Ouroboros {
                             pending_spreads.push(Value::Thunk {
                                 expr: std::sync::Arc::new(f.value.clone()),
                                 closure: ctx.scopes.clone(),
-                                context: ctx.context_value.clone().map(Box::new),
+                                context: ctx.context_value.clone(),
                                 effect: te,
                             });
                             if !*closed {
@@ -2192,7 +2192,7 @@ impl Ouroboros {
                             let thunk = Value::Thunk {
                                 expr: std::sync::Arc::new(f.value.clone()),
                                 closure: ctx.scopes.clone(),
-                                context: ctx.context_value.clone().map(Box::new),
+                                context: ctx.context_value.clone(),
                                 effect: te,
                             };
                             if !*closed {
@@ -2214,7 +2214,7 @@ impl Ouroboros {
                             let body = Value::Thunk {
                                 expr: std::sync::Arc::new(f.value.clone()),
                                 closure: ctx.scopes.clone(),
-                                context: ctx.context_value.clone().map(Box::new),
+                                context: ctx.context_value.clone(),
                                 effect: te,
                             };
                             pattern_rules.push((pattern, body));
@@ -2567,7 +2567,7 @@ impl Ouroboros {
             ExprKind::Context => match &ctx.context_value {
                 Some(v) => {
                     crate::note_dollar_read();
-                    v.clone()
+                    (**v).clone()
                 }
                 None => Value::Bottom(Box::new(BottomDetail {
                     cause: BottomCause::NoContext,

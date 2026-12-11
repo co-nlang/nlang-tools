@@ -1225,7 +1225,7 @@ fn hydrate_systems_in_value(
                 hydrate_system_table(std::sync::Arc::make_mut(frame), standards, requested)?;
             }
             if let Some(context) = context {
-                hydrate_systems_in_value(context, standards, requested)?;
+                hydrate_systems_in_value(std::sync::Arc::make_mut(context), standards, requested)?;
             }
             Ok(())
         }

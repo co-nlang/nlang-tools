@@ -324,7 +324,7 @@ pub enum Value {
         /// cloned once per level; Arc-ing Value::Combo is out of scope).
         closure: Vec<std::sync::Arc<ComboVal>>,
         #[serde(default)]
-        context: Option<Box<Value>>,
+        context: Option<std::sync::Arc<Value>>,
         effect: EffectTag,
     },
     Ref(RefPath),
@@ -3218,7 +3218,7 @@ impl Value {
                     *c = combo;
                 });
                 if let Some(context) = context {
-                    context.materialize_effect_fields_in(memo);
+                    std::sync::Arc::make_mut(context).materialize_effect_fields_in(memo);
                 }
             }
             _ => {}
@@ -3247,7 +3247,7 @@ impl Value {
                 std::sync::Arc::make_mut(expr).mark_spans_unknown();
                 map_frames_once(closure, memo, &mut |c, memo| mark_combo_spans_unknown(c, memo));
                 if let Some(context) = context {
-                    context.mark_spans_unknown_in(memo);
+                    std::sync::Arc::make_mut(context).mark_spans_unknown_in(memo);
                 }
             }
             Value::Ref(path) => path.span = Span::unknown(),
@@ -4130,7 +4130,7 @@ impl Value {
             } => Value::Thunk {
                 expr,
                 closure,
-                context: context.map(|c| Box::new((*c).solidify_effects())),
+                context: context.map(|c| std::sync::Arc::new(std::sync::Arc::unwrap_or_clone(c).solidify_effects())),
                 effect: Self::solidify_active_effect(effect),
             },
             // Top / TopCaused / Bottom / Code / Ref: no active effect surface.
@@ -4198,7 +4198,7 @@ impl Value {
             } => Value::Thunk {
                 expr,
                 closure,
-                context: context.map(|c| Box::new((*c).purify_effects())),
+                context: context.map(|c| std::sync::Arc::new(std::sync::Arc::unwrap_or_clone(c).purify_effects())),
                 effect: Self::purify_active_effect(effect),
             },
             other => other,
