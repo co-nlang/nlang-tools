@@ -23,7 +23,7 @@ fn thunk_construction_does_not_consume_fuel() {
 
     // Construct a Thunk wrapping a literal int expression. No eval, no force.
     let thunk = Value::Thunk {
-        expr: Box::new(Expr::new(
+        expr: std::sync::Arc::new(Expr::new(
             ExprKind::Atom(AtomKind::Int(42.into())),
             Span::new(0, 0),
         )),
@@ -75,7 +75,7 @@ fn unobserved_combo_field_thunk_construction_is_free() {
         Span::new(0, 0),
     );
     let thunk = Value::Thunk {
-        expr: Box::new(expr),
+        expr: std::sync::Arc::new(expr),
         closure: vec![],
         context: None,
         effect: EffectTag::Pure,

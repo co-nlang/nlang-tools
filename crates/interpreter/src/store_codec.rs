@@ -1336,7 +1336,7 @@ fn decode_thunk(sys: &IndexMap<String, (Expr, Option<Value>)>) -> Result<Value> 
         None => EffectTag::Pure,
     };
     Ok(Value::Thunk {
-        expr,
+        expr: std::sync::Arc::from(expr),
         closure,
         context,
         effect,

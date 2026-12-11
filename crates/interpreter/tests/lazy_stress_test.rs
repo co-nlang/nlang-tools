@@ -53,7 +53,7 @@ fn test_chained_thunk_performance() {
                 root.insert_field(
                     &key,
                     Value::Thunk {
-                        expr: Box::new(expr),
+                        expr: std::sync::Arc::new(expr),
                         closure: vec![],
                         context: None,
                         effect: EffectTag::Pure,
@@ -109,7 +109,7 @@ fn test_sparse_combo_definition_speed() {
         root_fields.insert(
             format!("f{}", i),
             Value::Thunk {
-                expr: Box::new(int_expr(i as i64)), // 雖然只是 int，但包裹在 Thunk 中
+                expr: std::sync::Arc::new(int_expr(i as i64)), // 雖然只是 int，但包裹在 Thunk 中
                 closure: vec![],
                 context: None,
                 effect: EffectTag::Pure,

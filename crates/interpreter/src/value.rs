@@ -316,7 +316,7 @@ pub enum Value {
     Union(Vec<Value>),
     Code(Box<Expr>),
     Thunk {
-        expr: Box<Expr>,
+        expr: std::sync::Arc<Expr>,
         /// Scope frames shared by refcount (D1: every level of nesting doubles
         /// the universe). Was `Vec<ComboVal>` by value — seal_defining_scope
         /// deep-cloned the whole frame into every field thunk → 2^depth.
@@ -1259,14 +1259,84 @@ pub fn normalize_union(branches: impl IntoIterator<Item = Value>) -> Value {
     }
 }
 
+
+/// Q-171: a record's field map, shared until it is written. Reading goes
+/// through `Deref`; writing through `DerefMut` copies it first when another
+/// record holds it (`Arc::make_mut`), so a copy of a record is a copy of its
+/// handles. Serialized as the map itself.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CowMap(Arc<IndexMap<String, Value>>);
+
+impl Clone for CowMap {
+    fn clone(&self) -> Self {
+        CowMap(Arc::clone(&self.0))
+    }
+}
+
+impl std::ops::Deref for CowMap {
+    type Target = IndexMap<String, Value>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for CowMap {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<IndexMap<String, Value>> for CowMap {
+    fn from(m: IndexMap<String, Value>) -> Self {
+        CowMap(Arc::new(m))
+    }
+}
+
+impl FromIterator<(String, Value)> for CowMap {
+    fn from_iter<I: IntoIterator<Item = (String, Value)>>(it: I) -> Self {
+        CowMap(Arc::new(it.into_iter().collect()))
+    }
+}
+
+impl CowMap {
+    pub fn new() -> Self {
+        CowMap::default()
+    }
+    /// The map itself: moved out when no other record holds it.
+    pub fn into_inner(self) -> IndexMap<String, Value> {
+        Arc::try_unwrap(self.0).unwrap_or_else(|a| (*a).clone())
+    }
+    /// Q-171: the same map, not a copy (two records holding one map).
+    pub fn shares(&self, other: &CowMap) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl IntoIterator for CowMap {
+    type Item = (String, Value);
+    type IntoIter = indexmap::map::IntoIter<String, Value>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_inner().into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a CowMap {
+    type Item = (&'a String, &'a Value);
+    type IntoIter = indexmap::map::Iter<'a, String, Value>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ComboVal {
-    pub data: IndexMap<String, Value>,
-    pub types: IndexMap<String, Value>,
-    pub rules: IndexMap<String, Value>,
-    pub meta: IndexMap<String, Value>,
-    pub system: IndexMap<String, Value>,
-    pub local: IndexMap<String, Value>,
+    pub data: CowMap,
+    pub types: CowMap,
+    pub rules: CowMap,
+    pub meta: CowMap,
+    pub system: CowMap,
+    pub local: CowMap,
     pub closed: bool,
     pub effect: EffectTag,
     pub relations: Vec<ValRelation>,
@@ -1290,9 +1360,9 @@ pub struct ComboVal {
     #[serde(skip, default = "default_cache_id")]
     pub cycle_frame_id: Arc<RwLock<Option<ContentHash>>>,
     #[serde(skip, default)]
-    pub legacy_fields: IndexMap<String, Value>,
+    pub legacy_fields: CowMap,
     #[serde(skip, default)]
-    pub legacy_local: IndexMap<String, Value>,
+    pub legacy_local: CowMap,
     /// D118: which written node this is (0: none), and the nodes met into
     /// it. Evaluation machinery only — not identity, not equality.
     #[serde(skip, default)]
@@ -1540,7 +1610,7 @@ pub fn pending_meet(l: Value, r: Value) -> Value {
         span: Span::unknown(),
     };
     Value::Thunk {
-        expr: Box::new(Expr {
+        expr: std::sync::Arc::new(Expr {
             kind: nlang_parser::ast::ExprKind::Meet(Box::new(side(MEET_L)), Box::new(side(MEET_R))),
             span: Span::unknown(),
         }),
@@ -1868,12 +1938,12 @@ impl Clone for ComboVal {
 impl Default for ComboVal {
     fn default() -> Self {
         Self {
-            data: IndexMap::new(),
-            types: IndexMap::new(),
-            rules: IndexMap::new(),
-            meta: IndexMap::new(),
-            system: IndexMap::new(),
-            local: IndexMap::new(),
+            data: CowMap::new(),
+            types: CowMap::new(),
+            rules: CowMap::new(),
+            meta: CowMap::new(),
+            system: CowMap::new(),
+            local: CowMap::new(),
             closed: false,
             effect: EffectTag::Pure,
             relations: vec![],
@@ -1882,8 +1952,8 @@ impl Default for ComboVal {
             spread_rows: std::collections::BTreeSet::new(),
             cache_id: default_cache_id(),
             cycle_frame_id: default_cache_id(),
-            legacy_fields: IndexMap::new(),
-            legacy_local: IndexMap::new(),
+            legacy_fields: CowMap::new(),
+            legacy_local: CowMap::new(),
             node_id: 0,
             merged_from: Vec::new(),
             read_as: None,
@@ -3174,7 +3244,7 @@ impl Value {
                 context,
                 ..
             } => {
-                expr.mark_spans_unknown();
+                std::sync::Arc::make_mut(expr).mark_spans_unknown();
                 map_frames_once(closure, memo, &mut |c, memo| mark_combo_spans_unknown(c, memo));
                 if let Some(context) = context {
                     context.mark_spans_unknown_in(memo);
@@ -3891,12 +3961,12 @@ impl Value {
             Value::Bottom(_) => Value::Bottom(Box::new(BottomDetail::default())),
             Value::Combo(c) => {
                 let mut c = c.clone();
-                c.data = axis(&c.data);
-                c.types = axis(&c.types);
-                c.rules = axis(&c.rules);
-                c.meta = axis(&c.meta);
-                c.system = axis(&c.system);
-                c.local = axis(&c.local);
+                c.data = (axis(&c.data)).into();
+                c.types = (axis(&c.types)).into();
+                c.rules = (axis(&c.rules)).into();
+                c.meta = (axis(&c.meta)).into();
+                c.system = (axis(&c.system)).into();
+                c.local = (axis(&c.local)).into();
                 Value::Combo(c)
             }
             Value::Union(items) => Value::Union(items.iter().map(|v| v.without_bottom_fibres()).collect()),

@@ -493,7 +493,7 @@ pub fn defer_lazy_reads(on: bool) {
 /// many readers it has.
 struct Observed {
     frame: std::sync::Arc<ComboVal>,
-    written: HashMap<(usize, usize), Vec<(Expr, Kept)>>,
+    written: HashMap<(usize, usize), Vec<(std::sync::Arc<Expr>, Kept)>>,
     syntax: HashMap<String, Kept>,
     one: HashMap<String, bool>,
 }
@@ -1321,18 +1321,48 @@ fn frames_content_digest(closure: &[std::sync::Arc<ComboVal>]) -> ContentHash {
     ContentHash::v1(h.finalize().to_vec())
 }
 
+thread_local! {
+    // Q-171: the digest of an expression's text, per shared expression. The
+    // Weak keeps the allocation, so an address is not reused while its entry
+    // stands; one whose expression is gone is worked out again.
+    static EXPR_TEXT: std::cell::RefCell<HashMap<usize, (std::sync::Weak<Expr>, [u8; 32])>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Q-171: sha256 of `expr.to_nlang(0)`, worked out once per shared
+/// expression: a thunk read again does not print its syntax again.
+pub(crate) fn expr_text_digest(expr: &std::sync::Arc<Expr>) -> [u8; 32] {
+    let at = std::sync::Arc::as_ptr(expr) as usize;
+    let known = EXPR_TEXT.with(|m| {
+        m.borrow().get(&at).and_then(|(w, d)| {
+            w.upgrade().filter(|e| std::sync::Arc::ptr_eq(e, expr)).map(|_| *d)
+        })
+    });
+    if let Some(d) = known {
+        return d;
+    }
+    let d: [u8; 32] = sha2::Sha256::digest(expr.to_nlang(0).as_bytes()).into();
+    EXPR_TEXT.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() >= 1 << 18 {
+            m.clear();
+        }
+        m.insert(at, (std::sync::Arc::downgrade(expr), d));
+    });
+    d
+}
+
 /// Cycle / memo identity for a thunk under force. Frame component is content
 /// (M1), not `Arc::as_ptr` — pointer keys missed re-entry of equal frames in
 /// separate allocations (SPEC_01 §2.4.1).
 pub(crate) fn thunk_cycle_id(
-    expr: &Expr,
+    expr: &std::sync::Arc<Expr>,
     closure: &[std::sync::Arc<ComboVal>],
     context: &Option<Box<Value>>,
     effect: EffectTag,
 ) -> ContentHash {
     let mut h = sha2::Sha256::new();
-    h.update(b"thunk_cycle:v1:");
-    h.update(expr.to_nlang(0).as_bytes());
+    h.update(b"thunk_cycle:v2:");
+    h.update(&expr_text_digest(expr));
     h.update(&frames_content_digest(closure).digest);
     match context {
         None => h.update(b"|#open"),
@@ -4605,7 +4635,7 @@ impl Ouroboros {
                     fs.push(ctx.root.clone());
                     on_root = true;
                 }
-                (fs, Some(expr.as_ref()))
+                (fs, Some(expr))
             }
             _ => (Vec::new(), None),
         };
@@ -4635,7 +4665,7 @@ impl Ouroboros {
                     // As written; else by syntax, when one field of the node
                     // is written so (its places differ between two read-backs
                     // of the same node).
-                    if let Some(v) = o.written.get(&(expr.span.start, expr.span.end)).and_then(|vs| vs.iter().find(|(e, _)| e == *expr)) {
+                    if let Some(v) = o.written.get(&(expr.span.start, expr.span.end)).and_then(|vs| vs.iter().find(|(e, _)| std::sync::Arc::ptr_eq(e, *expr) || **e == ***expr)) {
                         return Some(v.1.clone());
                     }
                     let (bare, t) = text.get_or_insert_with(|| {
@@ -4729,7 +4759,7 @@ impl Ouroboros {
                         // One answer per application is kept: the last.
                         let at = o.written.entry((expr.span.start, expr.span.end)).or_default();
                         // (So the first one written alike is the one to read.)
-                        match at.iter_mut().find(|(e, old)| old.of.is_some() && *e == expr) {
+                        match at.iter_mut().find(|(e, old)| old.of.is_some() && (std::sync::Arc::ptr_eq(e, &expr) || **e == *expr)) {
                             Some(old) => old.1 = k.clone(),
                             None => at.push((expr.clone(), k.clone())),
                         }
@@ -4987,11 +5017,7 @@ impl Ouroboros {
                 let should_memo = matches!(tier, Some(Tier::C) | Some(Tier::M));
                 let staged_ok = ctx.staged.is_none() && ctx.memo_enabled;
                 let memo_key = if should_memo && staged_ok {
-                    let expr_caid = {
-                        let mut h = sha2::Sha256::new();
-                        h.update(expr.to_nlang(0).as_bytes());
-                        ContentHash::v1(h.finalize().to_vec())
-                    };
+                    let expr_caid = ContentHash::v1(expr_text_digest(&expr).to_vec());
                     // Frame identity for memo: content digests of Arc frames
                     // (see thunk_cycle_id / frames_content_digest).
                     let frame_caid = frames_content_digest(&closure);
@@ -5574,7 +5600,7 @@ impl Ouroboros {
                 if let Some(segments) = at.filter(|s| !s.is_empty()) {
                     ctx.depth -= 1;
                     return Value::Thunk {
-                        expr: Box::new(nlang_parser::ast::Expr {
+                        expr: std::sync::Arc::new(nlang_parser::ast::Expr {
                             kind: ExprKind::Path(nlang_parser::ast::Path {
                                 anchor: nlang_parser::ast::PathAnchor::Root,
                                 segments,
