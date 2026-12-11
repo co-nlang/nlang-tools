@@ -402,7 +402,7 @@ fn recipe_instead_of_pure_answer(
                 && e.to_nlang(0) != expr.to_nlang(0) =>
         {
             Value::Thunk {
-                expr: Box::new(expr.clone()),
+                expr: std::sync::Arc::new(expr.clone()),
                 closure: ctx.scopes.clone(),
                 context: ctx.context_value.clone().map(Box::new),
                 effect: engine.predict_effect(expr, ctx),
@@ -411,7 +411,7 @@ fn recipe_instead_of_pure_answer(
         Value::Bottom(_) | Value::Blur(_) | Value::Thunk { .. } => val,
         Value::Top | Value::TopCaused { .. } | Value::Ref(_) => val,
         _ if val.effect().is_pure() || derived_read => Value::Thunk {
-            expr: Box::new(expr.clone()),
+            expr: std::sync::Arc::new(expr.clone()),
             closure: ctx.scopes.clone(),
             context: ctx.context_value.clone().map(Box::new),
             effect: engine.predict_effect(expr, ctx),
@@ -1674,7 +1674,7 @@ impl Universe {
         let mut answer: Option<Value> = None;
         let mut val = if ctx.context_value.is_none() && (is_open_term(&field.value) || live) {
             Value::Thunk {
-                expr: Box::new(field.value.clone()),
+                expr: std::sync::Arc::new(field.value.clone()),
                 closure: ctx.scopes.clone(),
                 context: None,
                 effect: engine.predict_effect(&field.value, &ctx),
@@ -1717,7 +1717,7 @@ impl Universe {
                 p
             } else if lazy {
                 Value::Thunk {
-                    expr: Box::new(field.value.clone()),
+                    expr: std::sync::Arc::new(field.value.clone()),
                     closure: ctx.scopes.clone(),
                     context: ctx.context_value.clone().map(Box::new),
                     effect: engine.predict_effect(&field.value, &ctx),
@@ -1732,7 +1732,7 @@ impl Universe {
                         && holds_an_effect_recipe(&v) =>
                     {
                         Value::Thunk {
-                        expr: Box::new(field.value.clone()),
+                        expr: std::sync::Arc::new(field.value.clone()),
                         closure: ctx.scopes.clone(),
                         context: ctx.context_value.clone().map(Box::new),
                         effect: engine.predict_effect(&field.value, &ctx),
@@ -1749,7 +1749,7 @@ impl Universe {
                 if hit || crate::EFFECTS_SKIPPED.with(|c| c.get()) != quiet_skipped {
                     crate::EFFECT_RECIPES.with(|r| r.borrow_mut().extend(coords.iter().cloned()));
                     Value::Thunk {
-                        expr: Box::new(field.value.clone()),
+                        expr: std::sync::Arc::new(field.value.clone()),
                         closure: ctx.scopes.clone(),
                         context: ctx.context_value.clone().map(Box::new),
                         effect: engine.predict_effect(&field.value, &ctx),
@@ -1821,7 +1821,7 @@ impl Universe {
         // Q-126: an answer that observed an effect is what was observed, `_` too.
         if is_forward_open_miss && !ran && !is_literal_top(&field.value) {
             val = Value::Thunk {
-                expr: Box::new(field.value.clone()),
+                expr: std::sync::Arc::new(field.value.clone()),
                 closure: ctx.scopes.clone(),
                 context: ctx.context_value.clone().map(Box::new),
                 effect: engine.predict_effect(&field.value, &ctx),
@@ -2475,7 +2475,7 @@ impl Universe {
                                 rc.insert_field(
                                     "%pattern",
                                     Value::Thunk {
-                                        expr: Box::new(k.clone()),
+                                        expr: std::sync::Arc::new(k.clone()),
                                         closure: ctx.scopes.clone(),
                                         context: None,
                                         effect: engine.predict_effect(k, ctx),
@@ -2594,7 +2594,7 @@ impl Universe {
         let te = engine.predict_effect(&field.value, &mut ctx);
         let mut holder = ComboVal::default();
         holder.pending_spreads.push(Value::Thunk {
-            expr: Box::new(field.value.clone()),
+            expr: std::sync::Arc::new(field.value.clone()),
             closure: ctx.scopes.clone(),
             context: ctx.context_value.clone().map(Box::new),
             effect: te,
@@ -2633,7 +2633,7 @@ impl Universe {
             q.segments.push(k.to_string());
             let e = Expr::new(ExprKind::Path(q), field.value.span);
             Some(Value::Thunk {
-                expr: Box::new(e),
+                expr: std::sync::Arc::new(e),
                 closure: frames.clone(),
                 context: None,
                 effect: crate::value::EffectTag::Pure,
@@ -5329,7 +5329,7 @@ fn record_of<'a>(engine: &Ouroboros, v: &'a Value) -> Option<std::borrow::Cow<'a
         Value::Thunk { expr, closure, context, effect } => match &expr.kind {
             nlang_parser::ast::ExprKind::Meet(a, b) => {
                 let side = |e: &nlang_parser::ast::Expr| Value::Thunk {
-                    expr: Box::new(e.clone()),
+                    expr: std::sync::Arc::new(e.clone()),
                     closure: closure.clone(),
                     context: context.clone(),
                     effect: *effect,

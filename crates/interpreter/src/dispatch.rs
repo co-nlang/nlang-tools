@@ -1037,12 +1037,12 @@ fn rekey_map(m: IndexMap<String, Value>, memo: &mut RekeyMemo) -> IndexMap<Strin
 }
 
 fn rekey_combo(mut c: ComboVal, memo: &mut RekeyMemo) -> ComboVal {
-    c.data = rekey_map(std::mem::take(&mut c.data), memo);
-    c.types = rekey_map(std::mem::take(&mut c.types), memo);
-    c.rules = rekey_map(std::mem::take(&mut c.rules), memo);
-    c.meta = rekey_map(std::mem::take(&mut c.meta), memo);
-    c.system = rekey_map(std::mem::take(&mut c.system), memo);
-    c.local = rekey_map(std::mem::take(&mut c.local), memo);
+    c.data = (rekey_map(std::mem::take(&mut c.data).into_inner(), memo)).into();
+    c.types = (rekey_map(std::mem::take(&mut c.types).into_inner(), memo)).into();
+    c.rules = (rekey_map(std::mem::take(&mut c.rules).into_inner(), memo)).into();
+    c.meta = (rekey_map(std::mem::take(&mut c.meta).into_inner(), memo)).into();
+    c.system = (rekey_map(std::mem::take(&mut c.system).into_inner(), memo)).into();
+    c.local = (rekey_map(std::mem::take(&mut c.local).into_inner(), memo)).into();
     if let Some(Value::Combo(bs)) = c.get_field("%bodies").cloned() {
         let mut set: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
         for (_, b) in bs.data.clone() {
@@ -1057,7 +1057,7 @@ fn rekey_combo(mut c: ComboVal, memo: &mut RekeyMemo) -> ComboVal {
     if let Some(Value::Combo(rules)) = c.get_field("%rules").cloned() {
         if rules_have_pattern(&rules) {
             let mut out = rules.clone();
-            out.data = IndexMap::new();
+            out.data = crate::value::CowMap::new();
             for (k, r) in rules.data {
                 let name = match &r {
                     Value::Combo(rc) => match rc.get_field("%pattern") {

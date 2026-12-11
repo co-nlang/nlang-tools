@@ -425,7 +425,8 @@ pub(crate) fn captures(free: &HashSet<String>, prefix: &str, name: &str) -> bool
 
 fn value_dependencies(value: &Value) -> HashSet<String> {
     match value {
-        Value::Thunk { expr, .. } | Value::Code(expr) => free_bare_names(expr, &HashSet::new()),
+        Value::Thunk { expr, .. } => free_bare_names(expr, &HashSet::new()),
+        Value::Code(expr) => free_bare_names(expr, &HashSet::new()),
         _ => HashSet::new(),
     }
 }
@@ -705,7 +706,7 @@ fn combo_field_from_expr(oo: &Ouroboros, expr: &Expr, ctx: &mut EvalContext) -> 
             match oo.eval(expr, ctx) {
                 Value::Atom(kind, e, _) => {
                     return Value::Thunk {
-                        expr: Box::new(Expr::new(ExprKind::Atom(kind), expr.span)),
+                        expr: std::sync::Arc::new(Expr::new(ExprKind::Atom(kind), expr.span)),
                         closure: ctx.scopes.clone(),
                         context: ctx.context_value.clone().map(Box::new),
                         effect: e,
@@ -716,7 +717,7 @@ fn combo_field_from_expr(oo: &Ouroboros, expr: &Expr, ctx: &mut EvalContext) -> 
         }
     }
     Value::Thunk {
-        expr: Box::new(expr.clone()),
+        expr: std::sync::Arc::new(expr.clone()),
         closure: ctx.scopes.clone(),
         context: ctx.context_value.clone().map(Box::new),
         effect: te,
@@ -2127,7 +2128,7 @@ impl Ouroboros {
                             // resolve (SPEC_03 §3.1 timing clause).
                             let te = self.predict_effect(&f.value, ctx);
                             pending_spreads.push(Value::Thunk {
-                                expr: Box::new(f.value.clone()),
+                                expr: std::sync::Arc::new(f.value.clone()),
                                 closure: ctx.scopes.clone(),
                                 context: ctx.context_value.clone().map(Box::new),
                                 effect: te,
@@ -2189,7 +2190,7 @@ impl Ouroboros {
                         FieldKey::Quoted(name) => {
                             let te = self.predict_effect(&f.value, ctx);
                             let thunk = Value::Thunk {
-                                expr: Box::new(f.value.clone()),
+                                expr: std::sync::Arc::new(f.value.clone()),
                                 closure: ctx.scopes.clone(),
                                 context: ctx.context_value.clone().map(Box::new),
                                 effect: te,
@@ -2211,7 +2212,7 @@ impl Ouroboros {
                             let pattern = self.eval(pe, ctx);
                             let te = self.predict_effect(&f.value, ctx);
                             let body = Value::Thunk {
-                                expr: Box::new(f.value.clone()),
+                                expr: std::sync::Arc::new(f.value.clone()),
                                 closure: ctx.scopes.clone(),
                                 context: ctx.context_value.clone().map(Box::new),
                                 effect: te,
@@ -3811,7 +3812,7 @@ fn readers_of_a_name(orig: &Value, v: Value) -> Value {
         let mut q = p.clone();
         q.segments.push(k.to_string());
         Value::Thunk {
-            expr: Box::new(Expr { kind: ExprKind::Path(q), span: nlang_parser::ast::Span::unknown() }),
+            expr: std::sync::Arc::new(Expr { kind: ExprKind::Path(q), span: nlang_parser::ast::Span::unknown() }),
             closure: cl.clone(),
             context: None,
             effect: e,

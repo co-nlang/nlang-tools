@@ -171,8 +171,8 @@ fn two_applications(a: Value, b: Value) -> Value {
         let two_places = !e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span;
         if two_places && same_frames && !c1.iter().any(|f| crate::value::is_meet_frame(f)) {
             return Value::Thunk {
-                expr: Box::new(nlang_parser::ast::Expr {
-                    kind: nlang_parser::ast::ExprKind::Meet(e1.clone(), e2.clone()),
+                expr: std::sync::Arc::new(nlang_parser::ast::Expr {
+                    kind: nlang_parser::ast::ExprKind::Meet(Box::new((**e1).clone()), Box::new((**e2).clone())),
                     span: nlang_parser::ast::Span::unknown(),
                 }),
                 closure: c1.clone(),
@@ -204,8 +204,8 @@ fn more_applications(a: &Value, b: &Value) -> Option<Value> {
             std::sync::Arc::ptr_eq(f, g) || f.content_hash() == g.content_hash() || (f.node_id != 0 && g.node_id != 0)
         });
     one_frame.then(|| Value::Thunk {
-        expr: Box::new(nlang_parser::ast::Expr {
-            kind: nlang_parser::ast::ExprKind::Meet(e1.clone(), e2.clone()),
+        expr: std::sync::Arc::new(nlang_parser::ast::Expr {
+            kind: nlang_parser::ast::ExprKind::Meet(Box::new((**e1).clone()), Box::new((**e2).clone())),
             span: nlang_parser::ast::Span::unknown(),
         }),
         closure: c1.clone(),
@@ -739,7 +739,7 @@ impl Ouroboros {
             )
         });
         Value::Thunk {
-            expr: Box::new(expr),
+            expr: std::sync::Arc::new(expr),
             closure: Vec::new(),
             context: None,
             effect: a.effect().union(b.effect()),
@@ -1532,12 +1532,12 @@ impl Ouroboros {
             .chain(b.relations.iter())
             .cloned()
             .collect();
-        out.data = data;
-        out.types = types;
-        out.rules = rules;
-        out.meta = meta;
-        out.system = system;
-        out.local = local;
+        out.data = (data).into();
+        out.types = (types).into();
+        out.rules = (rules).into();
+        out.meta = (meta).into();
+        out.system = (system).into();
+        out.local = (local).into();
         // Preserve deferred spreads that expand could not resolve yet
         // (forward_spread: evolve/observe-entry unify vs system root).
         out.pending_spreads = pending_spreads;
