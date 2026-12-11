@@ -484,18 +484,21 @@ fn g1_what_was_right_stays() {
     let deep = DEEP;
     let fuel = format!("k0: {FUEL} + 0\nk1: {FUEL} + 1\nk2: {FUEL} + 2");
     let chain = "k130: 0\nk129: k130 + 1\nk128: k129 + 1\nk127: k128 + 1\nk126: k127 + 1\nk125: k126 + 1\nk124: k125 + 1\nk123: k124 + 1\nk122: k123 + 1\nk121: k122 + 1\nk120: k121 + 1\nk119: k120 + 1\nk118: k119 + 1\nk117: k118 + 1\nk116: k117 + 1\nk115: k116 + 1\nk114: k115 + 1\nk113: k114 + 1\nk112: k113 + 1\nk111: k112 + 1\nk110: k111 + 1\nk109: k110 + 1\nk108: k109 + 1\nk107: k108 + 1\nk106: k107 + 1\nk105: k106 + 1\nk104: k105 + 1\nk103: k104 + 1\nk102: k103 + 1\nk101: k102 + 1\nk100: k101 + 1\nk99: k100 + 1\nk98: k99 + 1\nk97: k98 + 1\nk96: k97 + 1\nk95: k96 + 1\nk94: k95 + 1\nk93: k94 + 1\nk92: k93 + 1\nk91: k92 + 1\nk90: k91 + 1\nk89: k90 + 1\nk88: k89 + 1\nk87: k88 + 1\nk86: k87 + 1\nk85: k86 + 1\nk84: k85 + 1\nk83: k84 + 1\nk82: k83 + 1\nk81: k82 + 1\nk80: k81 + 1\nk79: k80 + 1\nk78: k79 + 1\nk77: k78 + 1\nk76: k77 + 1\nk75: k76 + 1\nk74: k75 + 1\nk73: k74 + 1\nk72: k73 + 1\nk71: k72 + 1\nk70: k71 + 1\nk69: k70 + 1\nk68: k69 + 1\nk67: k68 + 1\nk66: k67 + 1\nk65: k66 + 1\nk64: k65 + 1\nk63: k64 + 1\nk62: k63 + 1\nk61: k62 + 1\nk60: k61 + 1\nk59: k60 + 1\nk58: k59 + 1\nk57: k58 + 1\nk56: k57 + 1\nk55: k56 + 1\nk54: k55 + 1\nk53: k54 + 1\nk52: k53 + 1\nk51: k52 + 1\nk50: k51 + 1\nk49: k50 + 1\nk48: k49 + 1\nk47: k48 + 1\nk46: k47 + 1\nk45: k46 + 1\nk44: k45 + 1\nk43: k44 + 1\nk42: k43 + 1\nk41: k42 + 1\nk40: k41 + 1\nk39: k40 + 1\nk38: k39 + 1\nk37: k38 + 1\nk36: k37 + 1\nk35: k36 + 1\nk34: k35 + 1\nk33: k34 + 1\nk32: k33 + 1\nk31: k32 + 1\nk30: k31 + 1\nk29: k30 + 1\nk28: k29 + 1\nk27: k28 + 1\nk26: k27 + 1\nk25: k26 + 1\nk24: k25 + 1\nk23: k24 + 1\nk22: k23 + 1\nk21: k22 + 1\nk20: k21 + 1\nk19: k20 + 1\nk18: k19 + 1\nk17: k18 + 1\nk16: k17 + 1\nk15: k16 + 1\nk14: k15 + 1\nk13: k14 + 1\nk12: k13 + 1\nk11: k12 + 1\nk10: k11 + 1\nk9: k10 + 1\nk8: k9 + 1\nk7: k8 + 1\nk6: k7 + 1\nk5: k6 + 1\nk4: k5 + 1\nk3: k4 + 1\nk2: k3 + 1\nk1: k2 + 1\nk0: k1 + 1";
+    // Q-173 pre-revision (2026-12-11): nine depth-horizon roots move — a meet
+    // with `_` spends no fuel, and a stored horizon carries the fuel it had
+    // left. The readings do not move.
     let cells: Vec<(Vec<String>, Vec<&str>, &str)> = vec![
-        (vec![format!("{deep}k0: h + 0\nk1: h + 1\nk2: h + 2")], vec!["_.k2"], "a4da0d72f53c582c2352280b118e60561bea6e2b8e923d2681fd881832f9276c #blur #max_depth_exceeded"),
+        (vec![format!("{deep}k0: h + 0\nk1: h + 1\nk2: h + 2")], vec!["_.k2"], "4f95335df1d97d96a8bf245ac8224bdbcd649a4ee6e9cc947b1f0d0b4f00831a #blur #max_depth_exceeded"),
         // Q-127 pre-revision (2026-11-18): v0.128.0 stored `415f3955…` readers
         // first (D130 lets it depend on the order); a write that lands in the
         // order its reads settle stores the name-first root in both.
-        (vec![format!("k0: h + 0\nk1: h + 1\nk2: h + 2\n{deep}")], vec!["_.k2"], "a4da0d72f53c582c2352280b118e60561bea6e2b8e923d2681fd881832f9276c #blur #max_depth_exceeded"),
-        (vec![format!("{deep}k0: {{ v: h, i: 0 }}\nk1: {{ v: h, i: 1 }}")], vec!["_.k1.i", "_.k1.v"], "92cba6dcf2bef080bf1055031445ef0d0bc608f6e9af5cd1be371ff08c7425d9 1 | #blur #max_depth_exceeded"),
-        (vec![format!("{deep}~k0: h + 0\nm: [~k0]")], vec!["_.m.0"], "28e1a1319ab3f524bf4ebf0b46c3ce01474fab8561562da481ee215fcec14f13 #blur #max_depth_exceeded"),
+        (vec![format!("k0: h + 0\nk1: h + 1\nk2: h + 2\n{deep}")], vec!["_.k2"], "4f95335df1d97d96a8bf245ac8224bdbcd649a4ee6e9cc947b1f0d0b4f00831a #blur #max_depth_exceeded"),
+        (vec![format!("{deep}k0: {{ v: h, i: 0 }}\nk1: {{ v: h, i: 1 }}")], vec!["_.k1.i", "_.k1.v"], "7b416effe64f1bfee95ee682dfa166f50c6094a2639a46e8f458f455ea434182 1 | #blur #max_depth_exceeded"),
+        (vec![format!("{deep}~k0: h + 0\nm: [~k0]")], vec!["_.m.0"], "a6035ffb9670bcd61467160131581887a65919c60ae2dbc21fb96a98d7ea3a61 #blur #max_depth_exceeded"),
         (vec![chain.to_string()], vec!["_.k0", "_.k129"], "e55bac15beecddece5c5e5f38728c0cb7de8f7e9311062028e25de4857506968 #blur #max_depth_exceeded | 1"),
         (vec![fuel], vec!["_.k1"], "1f94b45d1d4090f590214c401645509fa00c8cece0c307384cb5fed370855009 #blur #fuel_exhausted"),
-        (vec![deep.to_string(), "k0: h + 0\nk1: h + 1".to_string()], vec!["_.k1"], "7fc08ed74a0ca3f20b0d8162478e2d59259596a783d28f9ff940e3c9b9210f68 #blur #max_depth_exceeded"),
-        (vec![format!("{deep}k: [h, h]\nu: (k, h)\nj: h | 1")], vec!["_.u.1"], "71f5c97d313341f82ff26572bc96403a12b6cb81fd9d2e989cd9fd7075974c4f #blur #max_depth_exceeded"),
+        (vec![deep.to_string(), "k0: h + 0\nk1: h + 1".to_string()], vec!["_.k1"], "2e6f7951572dd5362134d757ae18eee6d5202580c6f27fafee5d1cfe5adc9dbe #blur #max_depth_exceeded"),
+        (vec![format!("{deep}k: [h, h]\nu: (k, h)\nj: h | 1")], vec!["_.u.1"], "f00748d02342213e4859a62f1aa9df4c07904dcc19489e2b31ffdad90908ab4b #blur #max_depth_exceeded"),
     ];
     let mut n = 0;
     for (calls, qs, want) in &cells {
@@ -507,9 +510,9 @@ fn g1_what_was_right_stays() {
     // Over a committed root (D127): a horizon where HEAD holds a value, a
     // value where HEAD holds a horizon, a reader of a horizon HEAD holds.
     for (pre, src, qs, want) in [
-        ("/f: (x -> x == 0 ? 0 : /f (x - 1))\nr: 7", "r: /f 5000\nk: 1", ["_.r", "_.k"], "e0 c0 e0 c0 d54c5ebfdb3e2ca984c127ef98368ed482dcc19d38082c548a7c211246c0d999 #blur #max_depth_exceeded | 1"),
-        ("/f: (x -> x == 0 ? 0 : /f (x - 1))\nr: /f 5000", "r: 7\nk: 1", ["_.r", "_.k"], "e0 c0 e0 c0 d54c5ebfdb3e2ca984c127ef98368ed482dcc19d38082c548a7c211246c0d999 #blur #max_depth_exceeded | 1"),
-        ("/f: (x -> x == 0 ? 0 : /f (x - 1))\nh: /f 5000", "k: h + 1\nm: [k]", ["_.k", "_.m.0"], "e0 c0 e0 c0 ca87f139c4c0558f5c13cdfd9d314bee6cf433818e0530cef3dd9adedad1b2a8 #blur #max_depth_exceeded | #blur #max_depth_exceeded"),
+        ("/f: (x -> x == 0 ? 0 : /f (x - 1))\nr: 7", "r: /f 5000\nk: 1", ["_.r", "_.k"], "e0 c0 e0 c0 f013b3267278f0a208ff49b2f016971a75b93017545dc4555bd95876df0235de #blur #max_depth_exceeded | 1"),
+        ("/f: (x -> x == 0 ? 0 : /f (x - 1))\nr: /f 5000", "r: 7\nk: 1", ["_.r", "_.k"], "e0 c0 e0 c0 f013b3267278f0a208ff49b2f016971a75b93017545dc4555bd95876df0235de #blur #max_depth_exceeded | 1"),
+        ("/f: (x -> x == 0 ? 0 : /f (x - 1))\nh: /f 5000", "k: h + 1\nm: [k]", ["_.k", "_.m.0"], "e0 c0 e0 c0 5bf367e9969979cbaa263300f9aba31551431137bbb5c4b750d4bef491b52d38 #blur #max_depth_exceeded | #blur #max_depth_exceeded"),
     ] {
         let w = Ws::new("over");
         let a = w.writes(&[pre]);

@@ -251,8 +251,11 @@ const W: &str = "77777";
 const DEPTH: &str = "#blur #max_depth_exceeded";
 
 /// A closed definition that reads as a fuel horizon at the default fuel.
+/// Q-173 pre-revision (2026-12-11): a meet of 3000 fields on each side no
+/// longer runs out (a field on one side only meets `_` and spends nothing);
+/// a thousand applications of a function over a list do.
 fn fu() -> String {
-    format!("({} & {{ {} }}).k2999", rec(3000), fields(3000, |i| format!("j{i}: {i}")))
+    format!("([{}] |> (x -> x + 1)).999", (0..1000).map(|i| i.to_string()).collect::<Vec<_>>().join(", "))
 }
 
 /// (name, the horizon's source, what goes before it, its reading)
@@ -302,7 +305,7 @@ fn kept_cell(label: String, srcs: Vec<String>, evolve_only: bool, marker_write: 
 /// What in the root object shows that the horizon is kept: its snapshot, or
 /// its definition.
 fn mark(name: &str) -> String {
-    if name == "depth" { "max_depth_exceeded|/f 5000".into() } else { "fuel_exhausted|k2999".into() }
+    if name == "depth" { "max_depth_exceeded|/f 5000".into() } else { "fuel_exhausted|(x -> x + 1)).999".into() }
 }
 
 fn holds_either(obj: &str, m: &str) -> bool {
@@ -394,7 +397,10 @@ fn r3_a_clash_is_judged_on_what_a_reader_reads() {
         Box::new(move || {
             let mut bad = Vec::new();
             let w = Ws::new("r3");
-            let def = format!("({} & {{ {} }}).k{}", rec(n), fields(n, |i| format!("j{i}: {i}")), n - 1);
+            // Q-173 pre-revision: a meet of n fields on each side no longer
+            // runs out; n applications of a function over a list do (1000
+            // reads as a horizon, 10 does not).
+            let def = format!("([{}] |> (x -> x + 1)).{}", (0..n).map(|i| i.to_string()).collect::<Vec<_>>().join(", "), n - 1);
             let (a, b) = if first { (format!("h: {{ a: {def} }}"), format!("h: {{ a: {W} }}")) } else { (format!("h: {{ a: {W} }}"), format!("h: {{ a: {def} }}")) };
             check(&mut bad, &format!("N={n} first={first}: first write"), w.write(&a), "e0 c0");
             // What a reader reads of the definition alone, from the root.
@@ -412,7 +418,7 @@ fn r3_a_clash_is_judged_on_what_a_reader_reads() {
             bad
         })
     };
-    let n = cells(&mut bad, vec![cell(10, true), cell(10, false), cell(3000, true), cell(3000, false)]);
+    let n = cells(&mut bad, vec![cell(10, true), cell(10, false), cell(1000, true), cell(1000, false)]);
     verdict(bad, n);
 }
 
