@@ -227,6 +227,17 @@ fn cannot_keep(v: &Value) -> Value {
     }))
 }
 
+/// Q-173: `_` as a meet sees it — the value Top, the atom `_`, or a field
+/// written `k: _` (a thunk of the literal, not yet forced). A meet with it
+/// intersects nothing.
+fn is_written_top(v: &Value) -> bool {
+    match v {
+        Value::Top | Value::Atom(AtomKind::Top, _, _) => true,
+        Value::Thunk { expr, .. } => matches!(expr.kind, nlang_parser::ast::ExprKind::Atom(AtomKind::Top)),
+        _ => false,
+    }
+}
+
 impl Ouroboros {
     /// D113 (Q-120): a meet with no observation around it is one the
     /// universe makes for itself (is a member already at HEAD, would
@@ -788,7 +799,11 @@ impl Ouroboros {
         // D113: the universe's own merge (staging, members, commit, the
         // observation view) is bookkeeping, not an observation; it spends
         // no fuel. A coordinate is a horizon only when its own definition is.
-        let metered = !crate::UNMETERED_MERGE.with(|c| c.get()) && !crate::FREE_MEET.with(|c| c.get());
+        // Q-173: `x & _` is x — no subspace is intersected, so no merge is
+        // billed. A record's field written on one side only meets `_` on the
+        // other; billing it made a path read pay for every field of the union.
+        let with_top = is_written_top(&a) || is_written_top(&b);
+        let metered = !with_top && !crate::UNMETERED_MERGE.with(|c| c.get()) && !crate::FREE_MEET.with(|c| c.get());
         if let Err(e) = if metered { ctx.check_resources(mbu::ORTHOGONAL_MERGE) } else { Ok(()) } {
             let partial = if crate::observation::needs_partial_body(&e, ctx.strategy) {
                 Some(Value::Union(vec![a.clone(), b.clone()]))
