@@ -480,9 +480,15 @@ fn g1_an_observation_is_still_charged_on_one_meter() {
     let j = |n: usize| format!("{{ {} }}", fields(n, |i| format!("j{i}: {i}")));
     let e = Ws::new("g1-eval");
     // A meet the user writes is the user's observation (D113: "交會途中被強制的定義照常計費").
-    check(&mut bad, "(1000 & 1000).k999", short(&e.eval(&format!("({} & {}).k999", rec(1000), j(1000)))), FUEL);
+    // Q-173 pre-revision (2026-12-11): a field on one side only meets `_` and
+    // spends nothing, so the metered meet here is one of the same 3000 keys;
+    // `(1000 & 1000).k999` over disjoint keys reads `999` (Q-173 r1).
+    let same = |n: usize| format!("{{ {}, z: 0 }}", fields(n, |i| format!("k{i}: {i}")));
+    check(&mut bad, "(3000 & the same 3000 + z).k2999", short(&e.eval(&format!("({} & {}).k2999", rec(3000), same(3000)))), FUEL);
     check(&mut bad, "(100 & 100).k99", short(&e.eval(&format!("({} & {}).k99", rec(100), j(100)))), "99");
-    check(&mut bad, "((4000 | 5) & { k0: _ }).k3999", short(&e.eval(&format!("(({} | 5) & {{ k0: _ }}).k3999", rec(4000)))), FUEL);
+    // Q-173: `{ k0: _ }` intersects nothing; the union reads what ten fields
+    // read on v0.172.0 and before, `9 | _`.
+    check(&mut bad, "((4000 | 5) & { k0: _ }).k3999", short(&e.eval(&format!("(({} | 5) & {{ k0: _ }}).k3999", rec(4000)))), "3999 | _");
     check(&mut bad, "4000 directly .k3999", short(&e.eval(&format!("{}.k3999", rec(4000)))), "3999");
     check(&mut bad, "depth: /f 5000", short(&e.eval("({ /f: (x -> x == 0 ? 0 : /f (x - 1)), r: /f 5000 }).r")), "#blur #max_depth_exceeded");
     // A stored recipe reads what the same recipe read in place reads (D110).
@@ -491,7 +497,9 @@ fn g1_an_observation_is_still_charged_on_one_meter() {
     check(&mut bad, "alias: agreeing write", w.write("r: { k3999: 3999 }"), "e0 c0");
     let stored = short(&w.eval("_.r.k3999"));
     let in_place = short(&w.eval("(_.c & { k3999: 3999 }).k3999"));
-    check(&mut bad, "alias: read equals read in place", format!("{stored} / {in_place}"), &format!("{FUEL} / {FUEL}"));
+    // Q-173: `{ k3999: 3999 }` meets the 4000 fields once, not 4000 times;
+    // the stored recipe still reads what it reads in place.
+    check(&mut bad, "alias: read equals read in place", format!("{stored} / {in_place}"), "3999 / 3999");
     // A definition worked out inside the universe's walk is one observation:
     // `z`'s own comparison runs out, so the commit has no ⊥ to report and
     // reading `z` answers the horizon.
