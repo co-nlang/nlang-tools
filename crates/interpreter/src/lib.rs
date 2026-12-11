@@ -944,7 +944,7 @@ pub struct EvalContext {
     /// stays pure dedupe — absorption's internal meets must not re-enter
     /// the absorbing normalizer (single-layer; compare raw branches).
     pub union_absorb_fence: bool,
-    pub context_value: Option<Value>,
+    pub context_value: Option<std::sync::Arc<Value>>,
     /// Q-126: which application bound `context_value` (0: none did).
     pub application: u64,
     pub fuel: u64,
@@ -1357,7 +1357,7 @@ pub(crate) fn expr_text_digest(expr: &std::sync::Arc<Expr>) -> [u8; 32] {
 pub(crate) fn thunk_cycle_id(
     expr: &std::sync::Arc<Expr>,
     closure: &[std::sync::Arc<ComboVal>],
-    context: &Option<Box<Value>>,
+    context: &Option<std::sync::Arc<Value>>,
     effect: EffectTag,
 ) -> ContentHash {
     let mut h = sha2::Sha256::new();
@@ -5009,9 +5009,8 @@ impl Ouroboros {
                 // Stage 5 (§5-pre): staged gate — evolve-time forces read
                 // staged, which the key does not include.
                 let carries_input = context.is_some();
-                let effective_context: Option<Value> = context
-                    .as_ref()
-                    .map(|b| (**b).clone())
+                let effective_context: Option<std::sync::Arc<Value>> = context
+                    .clone()
                     .or(ctx.context_value.clone());
                 let tier: Option<Tier> = classify_tier(&expr).0.into();
                 let should_memo = matches!(tier, Some(Tier::C) | Some(Tier::M));

@@ -404,7 +404,7 @@ fn recipe_instead_of_pure_answer(
             Value::Thunk {
                 expr: std::sync::Arc::new(expr.clone()),
                 closure: ctx.scopes.clone(),
-                context: ctx.context_value.clone().map(Box::new),
+                context: ctx.context_value.clone(),
                 effect: engine.predict_effect(expr, ctx),
             }
         }
@@ -413,7 +413,7 @@ fn recipe_instead_of_pure_answer(
         _ if val.effect().is_pure() || derived_read => Value::Thunk {
             expr: std::sync::Arc::new(expr.clone()),
             closure: ctx.scopes.clone(),
-            context: ctx.context_value.clone().map(Box::new),
+            context: ctx.context_value.clone(),
             effect: engine.predict_effect(expr, ctx),
         },
         _ => val,
@@ -1719,7 +1719,7 @@ impl Universe {
                 Value::Thunk {
                     expr: std::sync::Arc::new(field.value.clone()),
                     closure: ctx.scopes.clone(),
-                    context: ctx.context_value.clone().map(Box::new),
+                    context: ctx.context_value.clone(),
                     effect: engine.predict_effect(&field.value, &ctx),
                 }
             } else {
@@ -1734,7 +1734,7 @@ impl Universe {
                         Value::Thunk {
                         expr: std::sync::Arc::new(field.value.clone()),
                         closure: ctx.scopes.clone(),
-                        context: ctx.context_value.clone().map(Box::new),
+                        context: ctx.context_value.clone(),
                         effect: engine.predict_effect(&field.value, &ctx),
                         }
                     }
@@ -1751,7 +1751,7 @@ impl Universe {
                     Value::Thunk {
                         expr: std::sync::Arc::new(field.value.clone()),
                         closure: ctx.scopes.clone(),
-                        context: ctx.context_value.clone().map(Box::new),
+                        context: ctx.context_value.clone(),
                         effect: engine.predict_effect(&field.value, &ctx),
                     }
                 } else {
@@ -1823,7 +1823,7 @@ impl Universe {
             val = Value::Thunk {
                 expr: std::sync::Arc::new(field.value.clone()),
                 closure: ctx.scopes.clone(),
-                context: ctx.context_value.clone().map(Box::new),
+                context: ctx.context_value.clone(),
                 effect: engine.predict_effect(&field.value, &ctx),
             };
         } else if !is_root_config_field_write(&field.key) {
@@ -2596,7 +2596,7 @@ impl Universe {
         holder.pending_spreads.push(Value::Thunk {
             expr: std::sync::Arc::new(field.value.clone()),
             closure: ctx.scopes.clone(),
-            context: ctx.context_value.clone().map(Box::new),
+            context: ctx.context_value.clone(),
             effect: te,
         });
         let outer = crate::READ_WORLD.with(|c| c.replace(false));
