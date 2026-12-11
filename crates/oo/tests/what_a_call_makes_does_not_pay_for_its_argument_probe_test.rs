@@ -13,13 +13,16 @@
 //
 // r1 — cost: for each way of calling, a file whose argument and answer have
 //      3000 fields evolves and commits each in at most twice the time of the
-//      same answer written out, plus 0.35 s, and reads what it read.
+//      same answer written out, plus 0.35 s, and reads what it read. An answer
+//      whose fields are records is one of the ways: a thunk made while a field
+//      is worked out shares the call's context too.
 // r2 — what is read, refused and stored is what it was: arguments read by
 //      name and by `$`, the same and different arguments, answers that are
 //      functions, draws in the answer and in the argument, pipes, tables,
 //      private fields, defaults, unions, bottoms, arguments written or grown
 //      later, calls in frames, curried and nested calls, `$` outside a call,
-//      and calls written in later evolves of one session.
+//      a recipe reading its own `$` read under another call's `$`, and calls
+//      written in later evolves of one session.
 // r3 — roots: the r1 files at 60 fields keep their roots.
 //
 // Not here: N calls each handed one big argument still pay the argument per
@@ -202,10 +205,12 @@ fn shape(kind: &str, n: usize) -> (String, String) {
         "a function piped to" => (vec![big, format!("g: (p -> {})", made()), "o: r |> g".into()], last),
         "a function in a record" => (vec![big, format!("m: {{ f: (p -> {}) }}", made()), "o: m.f r".into()], last),
         "a call handing its argument on" => (vec![big, format!("h: (q -> {})", made()), "g: (p -> h p)".into(), "o: g r".into()], last),
+        "a call's record of records" => (vec![big, format!("g: (p -> {{ {} }})", each(n, |i| format!("a{i}: {{ x: {i} + 1 }}"))), "o: g r".into()], format!("_.o.a{}.x", n - 1)),
         "the record written out" => (vec![big, format!("o: {}", made())], last),
         "the record written out, reading the argument" => (vec![big, format!("o: {{ {} }}", each(n, |i| format!("a{i}: r.k{i} + 1")))], last),
         "the record written out, one deeper" => (vec![big, format!("o: {{ s: {} }}", made())], format!("_.o.s.a{}", n - 1)),
         "the record written out, spreading the argument" => (vec![big, format!("o: {{ ...r, {} }}", each(n, |i| format!("a{i}: {i} + 1")))], last),
+        "the records written out" => (vec![big, format!("o: {{ {} }}", each(n, |i| format!("a{i}: {{ x: {i} + 1 }}")))], format!("_.o.a{}.x", n - 1)),
         _ => unreachable!(),
     };
     (lines.join("\n") + "\n", q)
@@ -233,6 +238,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("a function piped to", "the record written out"),
     ("a function in a record", "the record written out"),
     ("a call handing its argument on", "the record written out"),
+    ("a call's record of records", "the records written out"),
 ];
 
 #[test]
@@ -306,6 +312,7 @@ fn cells() -> Vec<Cell> {
         ("a curried call", vec![vec!["g: (p -> (q -> { a: p.x + q }))\no: g { x: 1 } 2"]], "e0/c0[]", vec![("_.o.a", "3")], "458007b02c6bcad0"),
         ("a call inside a call's record", vec![vec!["h: (q -> q.x + 1)\ng: (p -> { a: h p, b: h $ })\no: g { x: 1 }"]], "e0/c0[]", vec![("_.o.a", "2"), ("_.o.b", "2")], "7ece63e59b1cb663"),
         ("a call handing $ on", vec![vec!["h: (q -> { a: q.x, b: $.x })\ng: (p -> h $)\no: g { x: 3 }"]], "e0/c0[]", vec![("_.o", "{ a: 3 b: 3 }")], "bd6f9e151ed60350"),
+        ("a call's recipe reading $, read under another call", vec![vec!["g: (p -> { a: $.x + 10 })\no: g { x: 1 }\nh: (q -> o.a + q.x)\nk: h { x: 2 }"]], "e0/c0[]", vec![("_.k", "13")], "d2497af4a7de4b18"),
         ("$ outside a call", vec![vec!["k: $"]], "e0/c0[]", vec![("_.k", "_|_ ;; %cause: #no_context ;; free `$` observed without an enclosing evolution (P3)")], "bfe6474c686f8e87"),
         ("a call given its own answer", vec![vec!["g: (p -> { a: p.a })\no: g o"]], "e0/c0[#divergent at o]", vec![("_.o.a", "_|_ ;; %cause: #divergent")], "39d6565d84123428"),
         ("a call's record written twice", vec![vec!["g: (p -> { a: p.x })\no: g { x: 1 }\no: { b: 2 }"]], "e0/c0[]", vec![("_.o", "{ a: 1 b: 2 }")], "fdcd7f7c7f66bf04"),
@@ -373,6 +380,7 @@ fn r3_files_of_calls_keep_their_roots() {
         ("a function piped to", "155d81e98e85e6ae"),
         ("a function in a record", "f0e3de2972086734"),
         ("a call handing its argument on", "b1929566a7c41c7e"),
+        ("a call's record of records", "4049c74355f8fc28"),
     ];
     for (kind, want) in roots.iter() {
         let w = Ws::new(&format!("r3-{}", kind.replace(' ', "-").replace('$', "d").replace('\'', "")));
