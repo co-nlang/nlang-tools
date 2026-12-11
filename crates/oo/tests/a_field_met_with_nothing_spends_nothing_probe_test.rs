@@ -252,10 +252,18 @@ fn r1_a_field_met_with_nothing_reads_its_value() {
 fn r2_cells() -> Vec<(&'static str, String, Vec<(&'static str, &'static str)>, &'static str, &'static str)> {
     let same = |n: usize| format!("r: {}\no: r & {{ {}, z: 0 }}", rec(n, "k"), fields(n, "k", |i| i.to_string()));
     let list = |n: usize| format!("o: ([{}] |> (x -> x + 1)).{}", (0..n).map(|i| i.to_string()).collect::<Vec<_>>().join(", "), n - 1);
+    let eq = |n: usize| {
+        let all = (0..n).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
+        let typed = (0..n - 1).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
+        format!("l: [{all}]\no: l & [{typed}, @int]")
+    };
     vec![
         ("3000 & the same 3000 + z still pays per key", same(3000), vec![("_.o.k2999", FUEL)], "e0/c0[]", "80e622fc537909d3"),
         ("a thousand applications over a list", list(1000), vec![("_.o", FUEL)], "e0/c0[]", ""),
         ("ten applications over a list", list(10), vec![("_.o", "10")], "e0/c0[]", "441b26e71a1cb20f"),
+        // Two values alike still meet: a merge of equal elements is billed.
+        ("3000 equal elements & one type", eq(3000), vec![("_.o.2999", FUEL)], "e0/c0[]", ""),
+        ("1000 equal elements & one type", eq(1000), vec![("_.o.999", "999")], "e0/c0[]", ""),
         ("the depth horizon", "/f: (x -> x == 0 ? 0 : /f (x - 1))\nr: /f 5000".to_string(), vec![("_.r", "#blur #max_depth_exceeded")], "e0/c0[]", ""),
         ("a conflict in a meet", "o: { a: 1, b: 2 } & { a: 3 }".to_string(), vec![("_.o.a", "_|_ #conflict"), ("_.o.b", "2")], "e0/c0[#conflict at o.a]", "49ac9555ea710cb0"),
         ("a type meets a value", "o: { a: 1 } & { a: @int, b: _ }".to_string(), vec![("_.o.a", "1"), ("_.o", "{ a: 1 b: _ }")], "e0/c0[]", "defb209b04c4ddae"),
