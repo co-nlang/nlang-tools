@@ -245,6 +245,29 @@ fn parse_field_key(pair: pest::iterators::Pair<Rule>) -> Result<FieldKey, Box<dy
     }
 }
 
+/// Q-175 / D139: two neighbouring operands of a juxtaposition where a range's
+/// `..` touches a parenthesis. The left ends in `)` and the right is a range
+/// written from `..`; or the left is a range ending in `..` and the right
+/// opens with `(`. `...` is a spread, not a range.
+fn parenthesized_range_bound(
+    left: &pest::iterators::Pair<Rule>,
+    right: &pest::iterators::Pair<Rule>,
+) -> Option<String> {
+    let l = left.as_str().trim_end();
+    let r = right.as_str().trim();
+    let range_from_dots = r.starts_with("..") && !r.starts_with("...");
+    let range_to_dots = l.ends_with("..") && !l.ends_with("...");
+    if (l.ends_with(')') && range_from_dots) || (range_to_dots && r.starts_with('(')) {
+        let (line, col) = left.as_span().start_pos().line_col();
+        let text: String = format!("{l} {r}").chars().take(60).collect();
+        return Some(format!(
+            "range bound in parentheses at {line}:{col}: `{text}` — a range bound is an atom or a path \
+             (SYNTAX_04 §1, D139); write the value as a name first (`b: n + 4`, then `n .. b`)"
+        ));
+    }
+    None
+}
+
 fn parse_expr(pair: pest::iterators::Pair<Rule>) -> Result<Expr, Box<dyn Error>> {
     let span = Span::new(pair.as_span().start(), pair.as_span().end());
     match pair.as_rule() {
@@ -383,6 +406,17 @@ fn parse_expr(pair: pest::iterators::Pair<Rule>) -> Result<Expr, Box<dyn Error>>
             let inner: Vec<_> = pair.into_inner().collect();
             if inner.len() == 1 {
                 return parse_expr(inner[0].clone());
+            }
+            // Q-175 / D139: a range bound is an atom or a path (SYNTAX_04 §1).
+            // Written in parentheses, the bound is not taken: `(3) .. 7` reads
+            // as `(3)` applied to `..7`, `n .. (n + 4)` as `n..` applied to
+            // `(n + 4)` — silently a ⊥, or a pattern that matches nothing.
+            // Refuse the text by name instead. The printer writes both bounds
+            // (`1..#_`), so no stored recipe text has this shape.
+            for w in inner.windows(2) {
+                if let Some(msg) = parenthesized_range_bound(&w[0], &w[1]) {
+                    return Err(msg.into());
+                }
             }
             let mut left = parse_expr(inner[0].clone())?;
             for item in inner.into_iter().skip(1) {
