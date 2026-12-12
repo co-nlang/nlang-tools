@@ -677,6 +677,11 @@ impl Ouroboros {
         }
 
         let mut is_minimal = vec![true; n];
+        // Q-174 / SPEC_06 §1.5: `A ⊆ B` iff `A & B = A`, `=` on values. A
+        // record pattern keeps its fields as thunks; compared as stored, no
+        // record pattern was ever finer than another. Force each through once.
+        let forced: Vec<Value> =
+            branches.iter().map(|b| self.force_recursive(b.1.clone(), ctx)).collect();
 
         for i in 0..n {
             for j in 0..n {
@@ -684,8 +689,8 @@ impl Ouroboros {
                     continue;
                 }
 
-                let (_, pattern_i, _, _) = &branches[i];
-                let (_, pattern_j, _, _) = &branches[j];
+                let pattern_i = &forced[i];
+                let pattern_j = &forced[j];
 
                 // Q-119: which of two patterns is finer is the table's own
                 // bookkeeping over values already forced, not an
@@ -695,9 +700,12 @@ impl Ouroboros {
                 if let Value::Blur(_) = &meet_ij {
                     return Err(meet_ij);
                 }
+                // Q-174: the same `=` as `(p_i & p_j) = p_i` reads — the meet
+                // forced through, a ⊥'s cause a fibre (D117 / D65).
+                let meet_ij = self.force_recursive(meet_ij, ctx).without_bottom_fibres();
 
                 // p_i strictly finer than p_j → j not minimal
-                if meet_ij == *pattern_i && meet_ij != *pattern_j {
+                if meet_ij == pattern_i.without_bottom_fibres() && meet_ij != pattern_j.without_bottom_fibres() {
                     is_minimal[j] = false;
                 }
             }

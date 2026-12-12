@@ -1033,7 +1033,10 @@ fn g1_what_is_carried_and_what_already_distributed() {
         ("(@int | 3) == 3", "_"),
         ("(1 .. 5 | 3) == 3", "_"),
         ("~%Math./add (\"a\" | \"b\", 1)", "_|_ #conflict"),
-        ("(#true | 5) ? 1 : 2", "_"),
+        // Q-174 (SYNTAX_12 §3 #3): the member 5 is now ⊥ and prunes, so
+        // `(#true | 5) ? 1 : 2` reads 1 (pinned there). A member still `_`
+        // (a record with no `%val`, D121) absorbs as before.
+        ("(#true | { a: 1 }) ? 1 : 2", "_"),
         ("(\"a\" | \"b\") == 1", "#false"),
         ("~%Math./add (1, 10)", "11"),
         ("~%List./sum ([1, 10])", "11"),
