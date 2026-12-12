@@ -20,17 +20,50 @@ enum MathOp {
     Rem,
 }
 
+/// Q-174 / SPEC_07 §1.2: a `@{ P }` beside a binder on an arrow's left side
+/// is the binder's pattern, as `x @(P)` is. The parser reads `x @{ 4.. }` as
+/// a juxtaposition (`@{` is one token); on the left of `->` there is nothing
+/// to apply, so it is read as the annotation it was written as.
+fn annotation_of_param(param: &Expr) -> Option<(&Expr, &Expr)> {
+    match &param.kind {
+        ExprKind::TypeAnnotation(binder, ty) => Some((binder, ty)),
+        ExprKind::Apply(binder, ty)
+            if matches!(ty.kind, ExprKind::AnonSet(_))
+                && (binder_name(binder).is_some() || matches!(binder.kind, ExprKind::Atom(AtomKind::Top))) =>
+        {
+            Some((binder, ty))
+        }
+        _ => None,
+    }
+}
+
+/// A value that has settled and is neither `#true` nor `#false`: an atom
+/// (number, string, other tag, unit) or a list (G6; D136 reads a list as a
+/// value). `_`, `_|_`, a record with no `%val` and a union are not.
+fn is_settled_non_bool(v: &Value) -> bool {
+    match v {
+        Value::Atom(AtomKind::Top | AtomKind::Bottom, _, _) => false,
+        Value::Atom(..) => true,
+        Value::Combo(c) => c
+            .get_field("%kind")
+            .map(|k| k.to_string_plain() == "#list")
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 /// Names bound by an arrow parameter. Only bare one-segment paths bind a
 /// lexical name; all other parameter shapes are dispatch patterns.
 fn morphism_parameter_names(param: &Expr) -> HashSet<String> {
     let mut names = HashSet::new();
+    if let Some((inner, _)) = annotation_of_param(param) {
+        // `x @T` binds `x`. The type side is the pattern, not a binder.
+        names.extend(morphism_parameter_names(inner));
+        return names;
+    }
     match &param.kind {
         ExprKind::Path(p) if p.anchor == PathAnchor::Bare && p.segments.len() == 1 => {
             names.insert(p.segments[0].trim().to_string());
-        }
-        // `x @T` binds `x`. The type side is the pattern, not a binder.
-        ExprKind::TypeAnnotation(inner, _) => {
-            names.extend(morphism_parameter_names(inner));
         }
         ExprKind::Tuple(items) => {
             for item in items {
@@ -77,21 +110,21 @@ fn is_binder_only_morphism(param: &Expr) -> bool {
 /// the type value `@int`. Any other type side (`@{ 4.. }`, `(1 | 2)`) is
 /// evaluated as written.
 fn pattern_expr_of_param(param: &Expr) -> (Expr, Option<String>) {
-    match &param.kind {
-        ExprKind::TypeAnnotation(binder, ty) => {
+    match annotation_of_param(param) {
+        Some((binder, ty)) => {
             let pattern = if let Some(name) = binder_name(ty) {
                 if name == "_" {
-                    ty.as_ref().clone()
+                    ty.clone()
                 } else {
                     let ExprKind::Path(path) = &ty.kind else {
-                        return (ty.as_ref().clone(), binder_name(binder));
+                        return (ty.clone(), binder_name(binder));
                     };
                     let mut path = path.clone();
                     path.segments[0] = format!("@{name}");
                     Expr::new(ExprKind::Path(path), ty.span)
                 }
             } else {
-                ty.as_ref().clone()
+                ty.clone()
             };
             (pattern, binder_name(binder))
         }
@@ -2609,6 +2642,19 @@ impl Ouroboros {
                         oo.eval(else_branch, ctx).with_effect(cv.effect())
                     }
                     Value::Bottom(d) => Value::Bottom(d),
+                    // Q-174 / SYNTAX_12 §3 #3: `cond ? a : b` is the table
+                    // `{ #true: a, #false: b, _: _|_ }` — a condition that is a
+                    // value and is neither #true nor #false falls to `_|_`. One
+                    // not yet a value (`_`, a record with no `%val`) stays `_`
+                    // (D119, D121).
+                    ref v if is_settled_non_bool(v) => Value::Bottom(Box::new(BottomDetail {
+                        cause: BottomCause::Conflict,
+                        message: Some(format!(
+                            "`? :` condition is neither #true nor #false: {}",
+                            v.to_nlang(0)
+                        )),
+                        ..Default::default()
+                    })),
                     _ => Value::Top,
                 })
             }
