@@ -199,6 +199,7 @@ fn r1_files() -> Vec<FileCell> {
         ("a stored arrow with @{ }", vec!["f: (x @{ 4.. } -> x * 2)\nr: f 5\ns: f 1"], vec![("_.r", "10"), ("_.s", NO_MATCH), ("_.f 6", "12")], "e0/c0[#no_matching_branch at s]", "2e34d11d821fbaa8"),
         ("an arrow with @{ }, applied in the next evolve", vec!["f: (x @{ 4.. } -> x * 2)", "r: f 5"], vec![("_.r", "10")], "e0/c0[] e0/c0[]", "b9100cdbc7ce3214"),
         ("two arrows with @{ } met", vec!["f: (x @{ 4.. } -> #big) & (x @{ ..3 } -> #small)\nr: f 5\ns: f 2"], vec![("_.r", "#big"), ("_.s", "#small")], "e0/c0[]", "85199b86619eec3b"),
+        ("an @{ } arrow beside a sibling named as its binder", vec!["x: 100\nf: (x @{ 4.. } -> x * 2)\nr: f 5"], vec![("_.r", "10")], "e0/c0[]", "09d72fb73beb9dd1"),
     ]
 }
 
@@ -274,6 +275,8 @@ fn r2_files() -> Vec<FileCell> {
         ("a boolean condition", vec!["n: #false\nk: n ? 1 : 2"], vec![("_.k", "2")], "e0/c0[]", "12271a1b12db20b9"),
         ("@{ } applied outside an arrow (Q-108)", vec!["g: (y -> y)\nr: g (@{ 1.. })"], vec![("_.r", "1..#_")], "e0/c0[]", "15e6556e2194c7a1"),
         ("an @( ) arrow stored", vec!["f: (x @(4..) -> x * 2)\nr: f 5"], vec![("_.r", "10")], "e0/c0[]", "b9100cdbc7ce3214"),
+        // The same arrow written `x @(4..)` beside `x: 100`: the same root as the `@{ }` one in r1.
+        ("an @( ) arrow beside a sibling named as its binder", vec!["x: 100\nf: (x @(4..) -> x * 2)\nr: f 5"], vec![("_.r", "10")], "e0/c0[]", "09d72fb73beb9dd1"),
         ("an atom table stored", vec!["t: { @{ 0.. }: 0, @{ 10.. }: 1 }\nr: t 50"], vec![("_.r", "1")], "e0/c0[]", "93dfc7dcddcb688e"),
         ("incomparable record patterns stored", vec!["t: { @{ { a: 1 } }: #a, @{ { b: 2 } }: #b }\nr: t { a: 1, b: 2 }"], vec![("_.r", "#a | #b")], "e0/c0[]", "7b3f185149e6d569"),
         // A table stored in the universe has its patterns forced when it is
