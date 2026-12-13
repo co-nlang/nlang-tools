@@ -109,16 +109,88 @@
 
 ### 8.1 射程逐項對照
 
+M1。人寫的混合參數具名拒絕。基線在 `Compiling nlang-parser` 與 `Compiling nlang-interpreter` 之後，r1 錯 45／45。抄上之後探針 4／4。`oo eval` 的 `((x @int, y) -> x + y)` 在 `1:2` 拒，訊息含 `mixes names with patterns`、`SYNTAX_11`、`D140`，引用 `` `(x @int, y)` ``。檔 `f: ((x @int, y) -> …)` 在 `1:5` 拒，演化 rc 1，不提交。第二行是 `ok: 1` 再接那支箭頭，報 `2:5`。之後再寫 `f: ((x, 1) -> x)` 仍拒，根尾停在 `653102f987f6c3cd`。記錄裡之後的寫入仍拒，根尾停在 `da243c14d2c2e759`。
+
+M2。另一半照舊。`((x, y) -> x + y) (1, 2)` 讀 `3`。`(x @int -> y @int -> x + y) 1 2` 讀 `3`。`(p @{ (@int, _) } -> p.0 + p.1) (1, 2)` 讀 `3`。表的一列讀 `3`。r2 在基線就是綠的。九個檔的根尾在 Q5。
+
+M3。被拒的檔沒有根。r3 基線錯 7／16，那七個檔當時照收、有根。抄上之後那七個沒有根。另一半的九顆根與探針要的相同。
+
+M4。v0.177.0 寫的倉照舊讀。沒有再寫時根尾 `90f6fae4498299af`，讀數 `5 ; _ ; _|_ #conflict ; _ ; 2`。`z: 1` 是 `e0/c0`，根尾 `81f97d083c4885cf`，讀 `5 ; 2 ; 1`。`c: { d: c.b + 1 }` 是 `e0/c0`，根尾 `0ff1f9937ef9fbd7`，讀 `3 ; 2`。s3 極點與這份逐行相同，含這三顆根。
+
 ### 8.2 順手改動（逐項指名）
+
+只從 `3a8c9ff` 抄了三個檔。blob 與參考相同。
+
+*   `crates/parser/src/lib.rs` `abb349d83965770816d31185dc1e1637f14ad54f`（訂單原本 `bb3ad3954026255519238e8700edd117d2bc1ebb`），numstat `99	0`。
+*   `crates/interpreter/src/store_codec.rs` `7bb8b4ab94ffb40a75cf3e4f14c3722353588d7d`，numstat `2	1`。
+*   `crates/interpreter/src/unify.rs` `c3aab96893cecb2584961776850e4f649311a871`（訂單原本是 Q-177 的 `78aeaa9f7a2f16ee2d3c47775851a6a55a976438`），numstat `4	4`。
+
+短統計 `3 files changed, 105 insertions(+), 5 deletions(-)`。沒有 rustfmt。探針 blob 仍是 `e9c1b3a172de35e98d3e2f57a9ebd4a8c733cec1`。fixture `v177_mixed_parameters_repo` 沒有重生。
+
+人寫的文字走 `refuse_mixed_parameter`。tuple 或並列裡有名字、又不是每個元素都是裸名字，就拒。一個名字帶 `@{ P }` 放行。`parse_stored_expr` 在剖析那一條執行緒把 `STORED_TEXT` 設上，剖析完清掉。倉的 `parse_body` 與 `unify.rs` 四處（`arrow_as_written`、`syntax_of`、印回比雜湊的兩臂）改走它。`parse_expr_only` 與 `parse_program` 不設這個旗標。
 
 ### 8.3 工單哪裡是錯的
 
+工單 §1 的表與這台機器的極點相符。`((x @int, y @int) -> 7) ("a", 2)` 讀 `7`。`((x, y) @{ (@int, _) } -> x) (1, 2)` 讀 `_|_ #no_matching_branch`。`(/f x -> x) 1` 交回箭頭。寫在檔裡照收。基線 r1 45／45、r3 7／16，r2 與 r4 綠。
+
+行列是參數原文的起點。`oo eval` 的 `((x @int, y) -> …)` 報 `1:2`。檔的第一行報 `1:5`。第二行報 `2:5`。記錄欄位裡的 `((x, (y, z)) -> …)` 報 `1:16`。箭頭本體裡再嵌一支，`oo eval` 報 `1:8`。
+
+`((x, ^y) -> x) (1, 2)` 兩版都是文法錯誤，`1:6`，`expected unary_expr`。`oo eval` 直接吃 `f: ((x @int, y) -> x + y)` 兩版都在 `1:2` 停在文法（`expected EOI`），因為這不是一支運算式。同一個文字放進檔，走 `parse_program`，這份才用具名拒絕。
+
 ### 8.4 工單指名要你回答的問題
+
+Q1。各入口讀的是哪一種文字、拒不拒，各量一格。
+
+*   `parse_expr_only`（`oo eval`）讀人寫的。`((x @int, y) -> x + y)` 拒在 `1:2`。`((x, y) -> x + y) (1, 2)` 讀 `3`。`(x @int -> y @int -> x + y) 1 2` 讀 `3`。
+*   `parse_program`。`oo evolve`、`oo run` 說 `Parse Error in "f.n":`，`1:5`，rc 1。`oo test` 說 `FAIL: "f.n" (Parse error: …)`，0 通過、1 失敗。`oo fmt` 說 `Parse Error:`，`1:5`。只有名字的檔印回 `k: (x, y) -> x + y`。`oo repl` 吃 `k: ((x @int, y) -> x + y)` 印 `Parse Error:`，`1:5`，行程 rc 0。`discovery.n` 寫 `affiliation_roots: []` 再接那支箭頭，`oo node trust list` 說 `parse error`，`2:5`，rc 1。空的 `affiliation_roots: []` rc 0。
+*   `oo lint` 先 `parse_program`。見 Q4。剖析失敗就 `PARSE-SKIP`，到不了靜態分析。
+*   倉的解碼（`store_codec.rs` `parse_body` → `parse_stored_expr`）讀引擎寫下的文字，不拒。fixture 的 `_.f`、`_.g`、`_.n` 兩版相同。`_.n` 讀 `5`。`(_.g 1) (1, (2, 3))` 讀 `_`。
+*   `unify.rs` 四處重剖析也走 `parse_stored_expr`。fixture 上再寫 `c: { d: c.b + 1 }`，兩版都 `e0/c0`，根尾 `0ff1f9937ef9fbd7`，`_.c.d` 讀 `3`。沒有 `#conflict at c`。
+*   `universe.rs` 展開列重新落地（約 3039 行）對每一列做 `parse_program(&format!("...{row}"))`，剖析失敗就 `continue`。列上存的是展開名字的路徑，不是記錄本體。fixture 展開 `...c`，兩版都 `e0/c0`，根尾 `8e9d71e2458a55bd`，`b` 讀 `2`、`f` 讀 `_`；再寫 `z: 1`，根尾 `4551930532a28176`，`z` 讀 `1`、`n` 讀 `5`。極點先寫下 `s: { b: 2, f: ((x @int, y) -> x + y) }`，這份再展開 `...s`，`e0/c0`，根尾 `6fdf8d7f7df58645`，`b` 讀 `2`、`f` 讀 `_`；再寫 `z: 1`，根尾 `05a88030f6e37888`。人寫的字面 `...{ b: 2, f: ((x @int, y) -> x + y) }` 拒在 `1:16`。極點先把這個字面提交（根尾 `77b57c7860b682a8`），這份再寫 `z: 1`，根尾 `2cbc1bcf4b9f989d`，`b` 讀 `2`、`z` 讀 `1`、`f` 讀 `_`。
+*   `oodp.rs` 的 `parse_request`：以 `{` 開頭的一行走 `parse_expr_only`。混合參數的剖析錯誤若不是巢狀、宿主或內部錯誤，就被吞掉，落到 `unrecognized OODP request: { %op: #fetch, %hash: ((x @int, y) -> x + y) }`。這句錯誤裡沒有 D140 那句。同一段文字直接 `parse_expr_only`，D140 那句在，行列 `1:2`。`{ %op: #fetch, %hash: "abc" }` 仍剖析成 `Fetch`。`verified_operator_of_ad_source`（約 638 行）是 `parse_expr_only(ad_src).ok()?`，廣告源剖析失敗就變成 `None`，具名那句留不下來。沒有一條命令把任意一行送進 `parse_request`。JSON 請求不剖析 n/ 的箭頭。
+
+Q2。第二處摺疊走不到。`n.pest` 裡 `morphism_op` 只出現在 `morphism_expr`（`->` 只寫在那一層）。共用的那一臂是 `pipe_expr`、`join_expr`、`cmp_expr`、`meet_expr`、`add_expr`、`mul_expr`、`infix_expr`、`type_ann_expr`，運算子不是 `->`。拿掉那裡的檢查不改變讀數。變異 mI 存活，這次沒有重跑。檢查留著，三個檔的 blob 才與 `3a8c9ff` 相同，剖析器是 `abb349d83965770816d31185dc1e1637f14ad54f`。
+
+Q3。`oo eval '_.g'` 印出的 `%code` 是 `(x, (y, z)) -> x + z`。把印出的整段貼成 `k: <那段文字>`，`oo evolve` 與 `oo fmt` 都在 `7:14` 拒，引用 `` `(x, (y, z))` ``。倉裡的呼叫仍讀 `_`，極點與這份相同。沒有修。
+
+Q4。`oo fmt` 對混合參數說 `Parse Error:`，`1:5`，句子與 `oo eval` 相同，`Error` 的大小寫是 fmt 自己的。`oo lint` 對「混合參數再加上 `m: missing`」只報一行 `PARSE-SKIP: parse error: …`，診斷 1 個 error、0 個 warn，沒有 R4。同一個檔只有 `m: missing` 時報 `WARN R4` use-without-def。整檔 `PARSE-SKIP` 之後，檔裡的另一個問題不報。
+
+Q5。被拒的寫入沒有新根。停住的根尾是 `653102f987f6c3cd` 與 `da243c14d2c2e759`。另一半的檔根尾：名字組成的 tuple `032cf9ac063584a5`，並列 `e636016fc4567c45`，每個名字一支箭頭 `3e69878e0d9e15e0`，一個名字配 tuple 模式 `a595c5c0f1698760`，表的一列 `19d1e6cc9fad4af1`，`x @{ 4.. }` 與 `x @(1 | 2)` `1a6d4c005cda670c`，沒有名字的模式 tuple `4c9126f4d08ba5e7`，配方 `ddb49d74b4dce3f2`，記錄裡的有型別箭頭再寫讀者 `2f31cddd68367558`。r4 三顆根尾 `90f6fae4498299af`、`81f97d083c4885cf`、`0ff1f9937ef9fbd7`。
+
+新鮮倉先由極點提交 `g: (a -> ((x, (y, z)) -> x + z))`，呼叫 `(_.g 1) (1, (2, 3))` 讀 `_`，兩版相同。再寫 `z: 1`，不論哪一版提交，根尾都是 `640ac2b5b66363de`，呼叫改讀 `_|_ #no_matching_branch`，兩版相同。這是 v0.177.0 在多一次提交之後自己的讀數。
+
+三支成本探針在同一棵全樹裡：重做其餘 `a_coordinate_that_redoes_the_rest_probe_test` 19.85 秒（4 通過）、標籤深一層 `a_label_that_went_one_reader_deep_probe_test` 13.79 秒（5 通過）、名字在寫出之前 `a_name_read_before_it_was_written_probe_test` 13.61 秒（4 通過）。
+
+`cand177` 兩個建置同時跑，各 987 行，兩邊 rc 0。視窗 00:43:20–00:56:40。工作目錄前後都是 0。`mcmp` 0 行。`tcmp` 0 行。沒有一格記憶體大過 25％，也沒有一格慢過 25％。
+
+原始相差 223 行。去掉時間、記憶體、版本字、十六進位摘要與五位以上的數字之後剩 10 行。其中 7 行是提交位址的拼法（列 814、815、816、817、818、821、822）。`_.k` 的讀數兩邊相同：`7`、`7`、`_|_ ;; %cause: #conflict`、`"x"`、`6`、`_`、一層層的記錄（91 個字）。另外 3 行是 I-384（列 984、985、986）：`((x @int, y) -> x + y) (1, 2)`、`((x @int, y @int) -> x + y) (1, 2)`、`((x @{ 0.. }, y) -> x + y) (1, 2)`。極點讀 `_`，這份用具名拒絕，行列 `1:2`。`((x, y) -> x + y) (1, 2)` 兩邊都讀 `3`。
 
 ### 8.5 探針
 
+沒有新探針。`a_parameter_that_mixes_names_is_refused_by_name_probe_test.rs` 沒有改，blob `e9c1b3a172de35e98d3e2f57a9ebd4a8c733cec1`。沒有 `#[ignore]`。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB，2026-12-14。磁碟開始 750G 空著，結束 749G 空著。
+
+訂單 `a729583ec965cacfdc95312c6324598961f4e376`，父提交 `2e4fb64f1f652dcc3e8a3af727ee834be5a67a27`。參考 `3a8c9ff62e093e9ac4694c498293256650f63888`，父提交也是 `2e4fb64`。抄之前乾淨訂單的 `git describe` 是 `v0.177.0-1690-ga729583`。`cargo build -p oo` 在還是乾淨訂單時印 `oo v0.177.0-1690-ga729583`，沒有 `+`。量測用的快照是這支，`/home/gali/tmp/q178/oo`，inode 36849781，nlink 1，12355192 位元組，mtime 2026-12-14 00:25:58.130746183 +0800，sha256 `d7d7f834eba5be5dcffe0f0f4036e29d545f97953124f6069f4c5d02cea0618b`。提交前再看一次，仍印這一行，沒有 `+`。極點 `/home/gali/nlang-baselines/v0.177.0-verify/target/release/oo` inode 34899232，nlink 2，12356184 位元組，sha256 `6c3a24a308e4fbecd85332310e7ab11094f7af2ee3651d035e97ff9b4fa2acbb`，mtime 2026-12-13 20:29:13.541880372 +0800，印 `oo v0.177.0`。cand 結束後再對過，仍是這組。`q157-acc` 仍是 `3a8c9ff`，工作樹是空的。沒有在那兩個目錄裡建置。
+
+Linux `cargo check` 警告 21／21，Windows 22／22，錯誤 0，multiset 相同，順序相同。Linux 摘要 interpreter 18（`cargo fix` 13）加 oo 1。Windows interpreter 19（`cargo fix` 14）加 oo 1。正規化後 linux 41／41，windows 43／43。工單的「21」是 Linux 的 `warning:` 條數。檢查在 00:24:53 與 00:38:26–00:38:35。
+
+基線探針 rc 101，1.65 秒，00:25:18 起。紀錄裡有 `Compiling nlang-parser` 與 `Compiling nlang-interpreter`。錯的是 r1、r3：45／45、7／16。r2、r4 過。抄上之後 rc 0，4 通過，1.67 秒，00:25:58 起。同一棵樹裡這支探針 1.68 秒。
+
+全樹 rc 0，00:26:00–00:38:26，340965 位元組，8070 行，370 個 `test result:`，367 個 Running，3 個 Doc-tests，3190 通過，0 失敗。比上一張的 3186／369 多的是這支探針（4 項、1 個結果行）。`tuple_destructure_probe_test` 15 通過。Q-174 的探針 4 通過，1.45 秒。Q-175 的探針 3 通過，1.47 秒。Q-177 的探針 6 通過，23.30 秒。沒有第二輪。沒有計時比的失敗。
+
+conformance 在新的空目錄。plain、`OO_Q170_SHADOW=1`、`=2` 都是 rc 0，前後 0 個檔，213／213，沒有 `Q-170 shadow`。視窗 00:38:35–00:38:51。
+
+身分紅線除了第一行的版本字，其餘逐行相同。根那行都是 `x: 0 => b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，layout=9。IO 先這份、再極點，都沒有設 `Q125_A`，stdin 來自 `/dev/null`，都是 `N=2000 rc=0 root=577a47a8feb1021a`。鏈上另一次兩版同時設了 `Q125_A=alpha`，兩邊都是 `040999fd7495cf26`。程式讀的是這個環境變數，所以根會跟著變，兩版仍相同。
+
+`cand177` 同時跑，工作目錄 `/home/gali/tmp/q178/cand-pole` 與 `cand-this`，前後都是 0。00:43:20 到 00:56:40。兩邊 rc 0，987 行。`mcmp` 與 `tcmp` 在 8.4。
+
+oo 仍是 0.177.0，interpreter 與 parser 仍是 0.2.2。沒有改規格，沒有改文法，沒有改印表機。父目錄 `/home/gali/nlang` 沒有提交。
+
 ### 8.7 你認為需要改規格之處
+
+不改。`SYNTAX_11` §2 與 D140 已經寫了這件事：tuple 參數與並列的多參數只留裸名字，混了別的東西就在剖析時具名拒絕。存下的文字仍照 v0.177.0 讀。沒有新的 D 號。
 
 ## 9. 驗收（驗收方填）

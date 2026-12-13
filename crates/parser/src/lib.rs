@@ -303,6 +303,10 @@ fn parse_expr(pair: pest::iterators::Pair<Rule>) -> Result<Expr, Box<dyn Error>>
             let mut res = parse_expr(inner[i].clone())?;
             while i > 0 {
                 let left = parse_expr(inner[i - 2].clone())?;
+                if refuse_mixed_parameter(&left) {
+                    let (line, col) = inner[i - 2].as_span().start_pos().line_col();
+                    return Err(mixed_parameter_message(line, col, inner[i - 2].as_str()).into());
+                }
                 // G2-M: multi-param sugar `x y -> body` ≡ nested curry
                 res = fold_multiparam(left, res, span);
                 i -= 2;
@@ -329,6 +333,10 @@ fn parse_expr(pair: pest::iterators::Pair<Rule>) -> Result<Expr, Box<dyn Error>>
                 let right = parse_expr(inner[i + 1].clone())?;
                 // G2-M: multi-param sugar folds to nested morphisms (outer span).
                 if op_pair.as_rule() == Rule::morphism_op {
+                    if refuse_mixed_parameter(&left) {
+                        let (line, col) = inner[0].as_span().start_pos().line_col();
+                        return Err(mixed_parameter_message(line, col, inner[0].as_str()).into());
+                    }
                     left = fold_multiparam(left, right, span);
                     i += 2;
                     continue;
@@ -790,6 +798,80 @@ fn parse_range_bound(pair: pest::iterators::Pair<Rule>) -> Result<Expr, Box<dyn 
         }
         _ => Err(format!("Unexpected range_bound rule: {:?}", pair.as_rule()).into()),
     }
+}
+
+/// Q-178 / D140: a bare single-segment name with no sigil binds a parameter.
+fn param_binder(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Path(p) if p.anchor == PathAnchor::Bare && p.segments.len() == 1 && {
+        let n = p.segments[0].trim();
+        !n.is_empty() && !n.starts_with(['@', '/', '%', '~', '#'])
+    })
+}
+
+/// Q-178 / D140: a parameter part that would bind a name somewhere in it.
+fn names_something(e: &Expr) -> bool {
+    if param_binder(e) {
+        return true;
+    }
+    match &e.kind {
+        ExprKind::Tuple(xs) => xs.iter().any(names_something),
+        ExprKind::Apply(f, a) => names_something(f) || names_something(a),
+        ExprKind::TypeAnnotation(l, _) => names_something(l),
+        _ => false,
+    }
+}
+
+fn apply_leaves<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    match &e.kind {
+        ExprKind::Apply(f, a) => {
+            apply_leaves(f, out);
+            apply_leaves(a, out);
+        }
+        _ => out.push(e),
+    }
+}
+
+/// Q-178 / D140 (SYNTAX_11 §2): a tuple parameter `((x, y) -> …)` and the
+/// juxtaposed parameters `(x y -> …)` are bare names only. One that names
+/// something and also holds anything else — `(x @int y @int -> …)`,
+/// `((x @int, y) -> …)`, `((x, _) -> …)`, `((x, 1) -> …)`, `((x, (y, z)) -> …)`,
+/// `((x, y) @{ … } -> …)` — bound no name and read `_`. One name with its
+/// pattern (`x @int`, `x @{ P }`, Q-174) and a pattern with no name are not
+/// this.
+fn mixed_parameter(param: &Expr) -> bool {
+    let top = |e: &Expr| matches!(e.kind, ExprKind::Atom(AtomKind::Top));
+    match &param.kind {
+        ExprKind::Tuple(items) => names_something(param) && !items.iter().all(param_binder),
+        ExprKind::Apply(f, a) => {
+            if matches!(a.kind, ExprKind::AnonSet(_)) && (param_binder(f) || top(f)) {
+                return false;
+            }
+            let mut leaves = Vec::new();
+            apply_leaves(param, &mut leaves);
+            names_something(param) && !leaves.iter().all(|l| param_binder(l))
+        }
+        ExprKind::TypeAnnotation(l, _) => !param_binder(l) && !top(l) && names_something(l),
+        _ => false,
+    }
+}
+
+thread_local! {
+    /// Q-178 / D140: set while the parser reads text an earlier engine stored
+    /// (`parse_stored_expr`); such text reads as it did, and is not refused.
+    static STORED_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn refuse_mixed_parameter(param: &Expr) -> bool {
+    mixed_parameter(param) && !STORED_TEXT.with(|s| s.get())
+}
+
+fn mixed_parameter_message(line: usize, col: usize, text: &str) -> String {
+    let text: String = text.trim().chars().take(60).collect();
+    format!(
+        "parameter mixes names with patterns at {line}:{col}: `{text}` — a tuple or juxtaposed parameter is \
+         bare names only (SYNTAX_11 §2, D140); give each name its own arrow (`x @int -> y @int -> …`), or \
+         one name and its pattern (`p @{{ (@int, _) }} -> …`)"
+    )
 }
 
 /// G2-M (SYNTAX_11 auto-curry): `x y -> body` ≡ `x -> (y -> body)`.
@@ -1296,8 +1378,22 @@ fn with_parser_stack_using<T: Send>(
 }
 
 pub fn parse_expr_only(input: &str) -> Result<Expr, Box<dyn Error>> {
+    parse_expr_with(input, false)
+}
+
+/// Q-178 / D140: text an earlier engine stored (a store document's `%code`,
+/// a recipe) is read as it was written then. A parameter that mixes names
+/// with patterns is not refused here: refusing it would make every
+/// coordinate of that universe unreadable.
+pub fn parse_stored_expr(input: &str) -> Result<Expr, Box<dyn Error>> {
+    parse_expr_with(input, true)
+}
+
+fn parse_expr_with(input: &str, stored: bool) -> Result<Expr, Box<dyn Error>> {
     parser_nesting_gate(input)?;
     let expr = with_parser_stack(|| {
+        STORED_TEXT.with(|s| s.set(stored));
+        let r = (|| {
         // expr_toplevel = SOI ~ expr ~ EOI — rejects trailing junk that the bare
         // `expr` rule would silently leave unparsed (e.g. `a <=> b <=> c`,
         // `x: leftover`). Silent partial parse is the same bug class as
@@ -1311,6 +1407,9 @@ pub fn parse_expr_only(input: &str) -> Result<Expr, Box<dyn Error>> {
             .next()
             .ok_or_else(|| "expr_toplevel missing expr".to_string())?;
         parse_expr(inner).map_err(|e| e.to_string())
+        })();
+        STORED_TEXT.with(|s| s.set(false));
+        r
     })
     .map_err(|error| -> Box<dyn Error> { error.into_boxed() })?
     .map_err(|e: String| -> Box<dyn Error> { e.into() })?;
