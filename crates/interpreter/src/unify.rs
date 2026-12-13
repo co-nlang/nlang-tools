@@ -136,6 +136,90 @@ fn has_top(v: &Value) -> bool {
 /// R-3: a function in this value was made inside a call: its closure has
 /// frames (a function made at the root has none). Its printed form does not
 /// carry the call's frame.
+/// Q-177: a closure frame that captured nothing (the arrow's body reads none
+/// of that frame's names; the frame is kept for its position) binds nothing.
+fn binds_nothing(f: &Value) -> bool {
+    matches!(f, Value::Combo(c) if c.data.is_empty() && c.types.is_empty() && c.rules.is_empty() && c.meta.is_empty() && c.local.is_empty())
+}
+
+/// Q-177: the parameter of one rule of an arrow, as written.
+fn parameter_as_written(key: &str, rule: &ComboVal) -> Option<String> {
+    if let Some(Value::Combo(_)) = rule.get_field("%params") {
+        return (key.starts_with('(') && key.ends_with(')')).then(|| key.to_string());
+    }
+    let name = match rule.get_field("%param") {
+        Some(Value::Atom(AtomKind::Str(n), _, _)) => n.clone(),
+        Some(_) => return None,
+        None => key.to_string(),
+    };
+    if name.is_empty() || name == "_" || !name.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+        return None;
+    }
+    match rule.get_field("%pattern") {
+        None => Some(name),
+        Some(Value::Combo(t)) if matches!(t.get_field("%kind"), Some(Value::Atom(AtomKind::Tag(k), _, _)) if k == "type") => {
+            match t.get_field("%name") {
+                Some(Value::Atom(AtomKind::Str(n), _, _)) => Some(format!("{name} @{n}")),
+                _ => None,
+            }
+        }
+        Some(pat) => Some(format!("{name} @{{ {} }}", pat.to_nlang(0))),
+    }
+}
+
+/// Q-177: an arrow value that binds nothing — one rule, every closure frame
+/// empty — as the arrow it was written as.
+fn arrow_as_written(v: &Value) -> Option<Value> {
+    let Value::Combo(c) = v else { return None };
+    if !c.data.is_empty() || !c.types.is_empty() || !c.rules.is_empty() || !c.local.is_empty()
+        || !c.meta.keys().all(|m| ["kind", "morphism", "rules", "effect"].contains(&m.as_str())) || !["kind", "morphism", "rules"].iter().all(|m| c.meta.get(*m).is_some())
+    {
+        return None;
+    }
+    let Some(Value::Combo(rs)) = c.get_field("%rules") else { return None };
+    let mut entries = rs.data.iter().chain(rs.rules.iter());
+    let (k, rule) = entries.next()?;
+    if entries.next().is_some() || !rs.types.is_empty() || !rs.meta.keys().all(|m| m == "effect") {
+        return None;
+    }
+    let Value::Combo(rc) = rule else { return None };
+    if !rc.data.is_empty() || !rc.meta.keys().all(|m| ["closure", "code", "param", "params", "pattern", "effect"].contains(&m.as_str())) {
+        return None;
+    }
+    let Some(Value::Code(code)) = rc.get_field("%code") else { return None };
+    let Some(Value::Combo(frames)) = rc.get_field("%closure") else { return None };
+    if !frames.data.values().all(binds_nothing) {
+        return None;
+    }
+    let param = parameter_as_written(k, rc)?;
+    let e = nlang_parser::parse_expr_only(&format!("({param} -> {})", code.to_nlang(0))).ok()?;
+    Some(Value::Thunk { expr: std::sync::Arc::new(e), closure: Vec::new(), context: None, effect: v.effect() })
+}
+
+/// Q-177: a value with each arrow that binds nothing in its data and rules
+/// axes written as the arrow; None when there is none.
+fn arrows_as_written(v: &Value) -> Option<Value> {
+    if let Some(a) = arrow_as_written(v) {
+        return Some(a);
+    }
+    let Value::Combo(c) = v else { return None };
+    let mut out = c.clone();
+    let mut any = false;
+    for (k, x) in c.data.iter() {
+        if let Some(w) = arrows_as_written(x) {
+            out.data.insert(k.clone(), w);
+            any = true;
+        }
+    }
+    for (k, x) in c.rules.iter() {
+        if let Some(w) = arrows_as_written(x) {
+            out.rules.insert(k.clone(), w);
+            any = true;
+        }
+    }
+    any.then(|| Value::Combo(out))
+}
+
 pub(crate) fn holds_call_names(v: &Value) -> bool {
     match v {
         Value::Combo(c) => {
@@ -434,6 +518,15 @@ impl Ouroboros {
             {
                 return None;
             }
+            let back = crate::bookkeeping(|| self.force_each_cell(read, &mut c));
+            (back.content_hash() == held).then_some(e)
+        })
+        .or_else(|| {
+            // Q-177: an arrow that binds nothing prints back as written.
+            let w = arrows_as_written(&full)?;
+            let e = nlang_parser::parse_expr_only(&w.to_nlang(0)).ok()?;
+            let mut c = self.eval_context();
+            let read = crate::bookkeeping(|| self.eval(&e, &mut c));
             let back = crate::bookkeeping(|| self.force_each_cell(read, &mut c));
             (back.content_hash() == held).then_some(e)
         })

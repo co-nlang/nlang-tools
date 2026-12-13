@@ -86,12 +86,15 @@ const ONE: &[(&str, &[&str], &str, &str)] = &[
 // refused at the coordinate (SPEC_10 §2.3.1 Q-092: what does not print back is refused, not read
 // wrong). (the write, the coordinate named)
 const FIXTURE: &str = "v093_dotted_functions_repo";
+// Q-177 (2026-12-13): `api: { h: k }` and `s: { y: k }` left this list. `api`
+// and `s` hold only arrows from a literal, whose closure frames captured
+// nothing; they print back as written, and a later reader of them is taken
+// (a_function_in_a_record_takes_a_later_reader_probe_test, r2). `r` holds a
+// call's function, its frame binding `x`.
 const REFUSED: &[(&str, &str)] = &[
     ("r: { y: k }", "r"),
     ("r: { y: c }", "r"),
     ("r.y: k", "r"),
-    ("api: { h: k }", "api"),
-    ("s: { y: k }", "s"),
 ];
 
 // g1: (label, steps, the reading); the first step written after GA
