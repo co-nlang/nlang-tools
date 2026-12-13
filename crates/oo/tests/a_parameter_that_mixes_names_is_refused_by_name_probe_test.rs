@@ -29,6 +29,12 @@
 //      printer never writes a mixed parameter); a record holding typed arrows,
 //      committed, then a later reader (Q-177).
 // r3 — roots of the r1 and r2 files.
+// r4 — a store v0.177.0 wrote (`tests/fixtures/v177_mixed_parameters_repo`),
+//      whose stored text holds mixed parameters (inside arrow bodies, in a
+//      recipe, in a record): it reads, takes another write and a later reader,
+//      with the readings and roots v0.177.0 gives. Stored text is the earlier
+//      engine's, read as it was written then; refusing it there made every
+//      coordinate of that universe `#object_undecodable`.
 //
 // Not here: reading a mixed parameter some other way (ruling D140 said no);
 // `((x, ^y) -> …)` is a grammar error before and after.
@@ -371,4 +377,51 @@ fn r3_the_files_keep_the_roots_they_store() {
         check(&mut bad, label, got, root);
     }
     report(bad, n);
+}
+
+fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
+    fs::create_dir_all(dst).unwrap();
+    for e in fs::read_dir(src).unwrap() {
+        let e = e.unwrap();
+        let to = dst.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to);
+        } else {
+            fs::copy(e.path(), &to).unwrap();
+        }
+    }
+}
+
+/// A workspace holding the store v0.177.0 wrote.
+fn v177(tag: &str) -> Ws {
+    let w = Ws::new(tag);
+    copy_dir(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v177_mixed_parameters_repo/oo_dir"), &w.ws.join(".oo"));
+    w
+}
+
+#[test]
+fn r4_a_store_v0_177_0_wrote_reads_as_it_did() {
+    let mut bad = Vec::new();
+    // (what is written next, if anything; reads; what evolve and the commit said and the readings; root tail)
+    let cells: &[(Option<&str>, &[&str], &str, &str)] = &[
+        (None, &["_.n", "(_.g 1) (1, (2, 3))", "(_.h 7) 1 2", "_.f (1, 2)", "_.c.b"], "5 ; _ ; _|_ #conflict ; _ ; 2", "90f6fae4498299af"),
+        (Some("z: 1"), &["_.n", "_.c.b", "_.z"], "e0/c0[evolved; committed] | 5 ; 2 ; 1", "81f97d083c4885cf"),
+        (Some("c: { d: c.b + 1 }"), &["_.c.d", "_.c.b"], "e0/c0[evolved; committed] | 3 ; 2", "0ff1f9937ef9fbd7"),
+    ];
+    for (i, (src, qs, want, root)) in cells.iter().enumerate() {
+        let w = v177(&format!("r4-{i}"));
+        let said = src.map(|s| w.write(s));
+        let reads = qs.iter().map(|q| w.read(q)).collect::<Vec<_>>().join(" ; ");
+        let got = match said {
+            Some(s) => format!("{s} | {reads}"),
+            None => reads,
+        };
+        let label = format!("{src:?}");
+        if print() {
+            println!("r4\t{label}\t{got}\t{}", w.root_tail());
+        }
+        check(&mut bad, &label, got, want);
+        check(&mut bad, &format!("{label} root"), w.root_tail(), root);
+    }
+    report(bad, cells.len() * 2);
 }
