@@ -36,14 +36,17 @@
 //      one key meet to bottom as they did; the same arrow again commits
 //      nothing (rc 1, `already in HEAD`); in the v0.93.0 store, `r` holds a
 //      call's function (its frame
-//      binds `x`) and a later reader of it is still refused.
+//      binds `x`) and a later reader of it is still refused; an arrow that
+//      does an effect, written later, is refused or reads and roots as
+//      written at once — never a third answer.
 // g3 — roots of single writes do not move.
 // g4 — cost: the later reader, against the same writes evolved twice and
 //      committed once, within a factor.
 //
-// Not here: an arrow that does an effect (`f: (y -> ~%Env.get "HOME")`) is
-// still refused — read back from the store it carries `%effect` fields at each
-// layer that a fresh arrow does not (Inbox I-383).
+// Not here: that an arrow that does an effect (`f: (y -> ~%Env.get "HOME")`)
+// be taken — the reference still refuses it: read back from the store it
+// carries `%effect` fields at each layer that a fresh arrow does not (Inbox
+// I-383). g2 asks only that it never be taken with another reading or root.
 //
 // The delivery may NOT edit this file. `rustfmt` must not touch it.
 
@@ -338,7 +341,7 @@ fn g2_collisions_as_they_were() {
     let mut bad = Vec::new();
     let rec = format!("c: {{ b: 2, f: {F} }}");
     let cells: Vec<(&str, Vec<String>, Vec<&str>, &str, &str)> = vec![
-        ("a value written twice", vec![rec.clone(), "c: { b: 3 }".into()], vec!["_.c.b"], "e1c1 [#conflict at c.b] | _", "e0c0e1c0 [#conflict at c.b] | 2"),
+        ("a value written twice", vec![rec.clone(), "c: { b: 3 }".into()], vec!["_.c.b"], "e1c1 [#conflict at c.b] | _", "e0c0e1c1 [#conflict at c.b] | 2"),
         ("two arrows at one key", vec![rec.clone(), "c: { f: (y -> y + 2) }".into()], vec!["_.c.f 1"], "e0c0 | _|_ #conflict", "e0c0e0c0 | _|_ #conflict"),
         ("the same arrow again", vec![rec.clone(), format!("c: {{ f: {F} }}")], vec!["_.c.f 1"], "e0c0 | 2", "e0c0e0c1 | 2"),
     ];
@@ -355,7 +358,20 @@ fn g2_collisions_as_they_were() {
         let named = o.contains("#conflict at r");
         check(&mut bad, &format!("v0.93.0 store, `r` holds a call's function: {src}"), format!("e{er} names r: {named} | {}", w.read("_.r.z 2")), "e1 names r: true | 3");
     }
-    report(bad, cells.len() * 2 + 3);
+    // An arrow that does an effect (I-383): refused, or as written at once.
+    let eff: &[&str] = &["c: { b: 2, f: (y -> ~%Env.get \"HOME\") }", "c: { d: c.b + 1 }"];
+    let (s1, r1, t1) = grouped("eff", "one", eff, &["_.c.d"]);
+    let (s3, r3, t3) = grouped("eff", "com", eff, &["_.c.d"]);
+    let refused = s3.starts_with("e0c0e1");
+    let same = s3 == "e0c0e0c0" && r3 == r1 && t3 == t1;
+    let got = format!("one {s1} | {r1} {t1} ; com {s3} | {r3} {t3}");
+    if print() {
+        println!("an arrow that does an effect\t{got}");
+    }
+    if !(s1 == "e0c0" && (refused || same)) {
+        bad.push(format!("an arrow that does an effect: want one e0c0, and com refused or as one\n      got:  {got}"));
+    }
+    report(bad, cells.len() * 2 + 3 + 1);
 }
 
 #[test]
