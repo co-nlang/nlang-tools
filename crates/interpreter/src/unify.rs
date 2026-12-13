@@ -192,7 +192,7 @@ fn arrow_as_written(v: &Value) -> Option<Value> {
         return None;
     }
     let param = parameter_as_written(k, rc)?;
-    let e = nlang_parser::parse_expr_only(&format!("({param} -> {})", code.to_nlang(0))).ok()?;
+    let e = nlang_parser::parse_stored_expr(&format!("({param} -> {})", code.to_nlang(0))).ok()?;
     Some(Value::Thunk { expr: std::sync::Arc::new(e), closure: Vec::new(), context: None, effect: v.effect() })
 }
 
@@ -429,7 +429,7 @@ impl Ouroboros {
             }
         }
         let src = v.to_nlang(0);
-        let e = nlang_parser::parse_expr_only(&src).ok()?;
+        let e = nlang_parser::parse_stored_expr(&src).ok()?;
         let mut ctx = self.eval_context();
         let read = crate::bookkeeping(|| self.eval(&e, &mut ctx));
         // A recipe read where the universe is not visible reads `_` on both
@@ -508,7 +508,7 @@ impl Ouroboros {
         let full = crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(v.clone(), &mut ctx)));
         let held = full.content_hash();
         [v.to_nlang(0), full.to_nlang(0)].into_iter().find_map(|src| {
-            let e = nlang_parser::parse_expr_only(&src).ok()?;
+            let e = nlang_parser::parse_stored_expr(&src).ok()?;
             let mut c = self.eval_context();
             let read = crate::bookkeeping(|| self.eval(&e, &mut c));
             // As in syntax_of: `x + n` bound to `x: 1` and printed alone both
@@ -524,7 +524,7 @@ impl Ouroboros {
         .or_else(|| {
             // Q-177: an arrow that binds nothing prints back as written.
             let w = arrows_as_written(&full)?;
-            let e = nlang_parser::parse_expr_only(&w.to_nlang(0)).ok()?;
+            let e = nlang_parser::parse_stored_expr(&w.to_nlang(0)).ok()?;
             let mut c = self.eval_context();
             let read = crate::bookkeeping(|| self.eval(&e, &mut c));
             let back = crate::bookkeeping(|| self.force_each_cell(read, &mut c));

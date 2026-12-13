@@ -558,7 +558,8 @@ pub fn refs_of_document_ex(bytes: &str, follow_abandoned: bool) -> Vec<String> {
 }
 
 fn parse_body(body: &str) -> Result<Expr> {
-    let e = nlang_parser::parse_expr_only(body).map_err(|e| anyhow!("store n/ parse: {e}"))?;
+    // Q-178 / D140: stored text reads as it was written then.
+    let e = nlang_parser::parse_stored_expr(body).map_err(|e| anyhow!("store n/ parse: {e}"))?;
     if body.contains(FRAME_DEF) {
         let mut bodies = std::collections::HashMap::new();
         collect_frame_defs(&e, &mut bodies);
