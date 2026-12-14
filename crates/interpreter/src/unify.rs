@@ -188,7 +188,10 @@ fn arrow_as_written(v: &Value) -> Option<Value> {
     }
     let Some(Value::Code(code)) = rc.get_field("%code") else { return None };
     let Some(Value::Combo(frames)) = rc.get_field("%closure") else { return None };
-    if !frames.data.values().all(binds_nothing) {
+    // Q-181: a frame that binds names (a sibling the arrow reads in its
+    // record) is written too: the record read back builds the frame again,
+    // and the reading back decides.
+    if !frames.data.values().all(|f| matches!(f, Value::Combo(fc) if fc.types.is_empty() && fc.rules.is_empty() && fc.meta.is_empty() && fc.local.is_empty())) {
         return None;
     }
     let param = parameter_as_written(k, rc)?;
@@ -244,6 +247,42 @@ fn without_restated_effects(v: &Value) -> Value {
     }
 }
 
+/// Q-181: the value with each function bound in a closure frame compared
+/// without its own frames that bind nothing — the store writes a frame's
+/// fields with no frame of their own, where the same sibling built in its
+/// record has one that binds nothing (Q-177). A function's own frames stay.
+fn without_empty_frames(v: &Value) -> Value {
+    frames_as_stored(v, false)
+}
+
+fn frames_as_stored(v: &Value, bound: bool) -> Value {
+    match v {
+        Value::Combo(c) => {
+            let mut out = c.clone();
+            for x in out.data.values_mut().chain(out.rules.values_mut()) {
+                *x = frames_as_stored(x, bound);
+            }
+            for (k, x) in out.meta.iter_mut() {
+                if k != "closure" {
+                    *x = frames_as_stored(x, bound);
+                }
+            }
+            if let Some(Value::Combo(fr)) = out.meta.get("closure") {
+                let mut fr = fr.clone();
+                if bound {
+                    fr.data.retain(|_, f| !binds_nothing(f));
+                }
+                for f in fr.data.values_mut() {
+                    *f = frames_as_stored(f, true);
+                }
+                out.meta.insert("closure".to_string(), Value::Combo(fr));
+            }
+            Value::Combo(out)
+        }
+        _ => v.clone(),
+    }
+}
+
 fn one_durable_value(a: &Value, b: &Value) -> bool {
     a.content_hash() == b.content_hash() || a.for_cas_storage().content_hash() == b.for_cas_storage().content_hash()
 }
@@ -263,6 +302,47 @@ pub(crate) fn holds_call_names(v: &Value) -> bool {
                 .chain(c.meta.values())
                 .chain(c.local.values())
                 .any(holds_call_names)
+        }
+        _ => false,
+    }
+}
+
+/// Q-181: a function in this value was made in a call — as `holds_call_names`,
+/// except a function one of whose frames binds fields of the record that
+/// holds it there (frame i, the i-th record holding it), every other frame
+/// binding nothing: it was made in that record.
+fn holds_call_names_in(v: &Value, held_in: &[&ComboVal]) -> bool {
+    match v {
+        Value::Combo(c) => {
+            if let Some(Value::Combo(frames)) = c.get_field("%closure") {
+                if !frames.data.is_empty() && frames.data.values().all(binds_nothing) {
+                    return true;
+                }
+                for (i, f) in frames.data.values().enumerate() {
+                    if binds_nothing(f) {
+                        continue;
+                    }
+                    let Value::Combo(fc) = f else { return true };
+                    let Some(r) = held_in.get(i) else { return true };
+                    if !fc.types.is_empty() || !fc.rules.is_empty() || !fc.meta.is_empty() || !fc.local.is_empty()
+                        || !fc.data.keys().all(|k| r.data.contains_key(k))
+                    {
+                        return true;
+                    }
+                }
+            }
+            let is_record = c.get_field("%rules").is_none() && c.get_field("%closure").is_none();
+            let mut inner: Vec<&ComboVal> = held_in.to_vec();
+            if is_record {
+                inner.push(c);
+            }
+            c.data
+                .values()
+                .chain(c.types.values())
+                .chain(c.rules.values())
+                .chain(c.meta.values())
+                .chain(c.local.values())
+                .any(|x| holds_call_names_in(x, &inner))
         }
         _ => false,
     }
@@ -556,7 +636,10 @@ impl Ouroboros {
             let mut c = self.eval_context();
             let read = crate::bookkeeping(|| self.eval(&e, &mut c));
             let back = crate::bookkeeping(|| self.force_each_cell(read, &mut c));
-            (back.content_hash() == held || one_durable_value(&back, &full)).then_some(e)
+            (back.content_hash() == held
+                || one_durable_value(&back, &full)
+                || one_durable_value(&without_empty_frames(&back), &without_empty_frames(&full)))
+            .then_some(e)
         })
     }
 
@@ -823,7 +906,12 @@ impl Ouroboros {
             if !met.is_top() {
                 match self.answer_syntax(&met) {
                     Some(e) => kept.push(e),
-                    None if matches!(met, Value::Combo(_)) && !self.made_in_a_call(&met) => held = Some(met),
+                    None if matches!(met, Value::Combo(_))
+                        && (!self.made_in_a_call(&met)
+                            || !holds_call_names_in(&crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(met.clone(), &mut self.eval_context()))), &[])) =>
+                    {
+                        held = Some(met)
+                    }
                     None => return cannot_keep(&met),
                 }
             }

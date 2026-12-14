@@ -1670,6 +1670,23 @@ impl Ouroboros {
                         _ => break,
                     }
                 }
+                // Q-181: a sibling still held as the arrow literal it was
+                // written as is labelled as the arrow it builds: what its
+                // body does.
+                if path.segments.len() == 1 {
+                    if let Value::Thunk { expr: te, effect, .. } = cur {
+                        if let ExprKind::Morphism { body, .. } = &te.kind {
+                            let key = std::sync::Arc::as_ptr(te) as usize;
+                            let fresh = SIBLING_ARROWS.with(|s| s.borrow_mut().insert(key));
+                            if !fresh {
+                                return *effect;
+                            }
+                            let e = Self::in_a_call(|| self.predict_effect(body, ctx));
+                            SIBLING_ARROWS.with(|s| s.borrow_mut().remove(&key));
+                            return effect.union(e);
+                        }
+                    }
+                }
                 cur.effect()
             }
             ExprKind::Apply(f, arg) => {
@@ -3824,6 +3841,8 @@ thread_local! {
 thread_local! {
     /// D131: `own_effect` is predicting (names read outside a call are pure).
     static OWN_EFFECT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Q-181: the sibling arrow literals whose body a label is reading now.
+    static SIBLING_ARROWS: std::cell::RefCell<std::collections::HashSet<usize>> = std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
 /// Q-153: a spread of a name brings in that name's fields as readings of
