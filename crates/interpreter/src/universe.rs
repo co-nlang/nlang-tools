@@ -1430,7 +1430,7 @@ impl Universe {
     ) -> Option<ComboVal> {
         // 1. ordinary part = staged minus the pinned leaves
         let ordinary = remove_leaves(engine, staged, leaves);
-        let met = match engine.unify_universe(Value::Combo(root.clone()), Value::Combo(ordinary)) {
+        let met = match engine.unify_universe_in_write(root.clone(), ordinary) {
             Value::Combo(m) => m,
             _ => return None,
         };
@@ -2010,7 +2010,9 @@ impl Universe {
                     // commit. What this engine staged prints back.
                     let kept = if from_root {
                         let outer = crate::DEFER_RECIPES.with(|c| c.replace(2));
-                        let kept = engine.unify(existing.clone(), val.clone());
+                        // Q-180: commit makes this meet in the write's universe.
+                        let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
+                        let kept = crate::in_write(seat, || engine.unify(existing.clone(), val.clone()));
                         crate::DEFER_RECIPES.with(|c| c.set(outer));
                         kept
                     } else {
@@ -2923,7 +2925,7 @@ impl Universe {
         // A pinned coordinate overwrites the root as the commit will
         // (`pin_commit_merge`); every other coordinate meets it.
         let mut view = if self.pin_leaves.is_empty() {
-            match engine.unify_universe(Value::Combo((*self.root).clone()), Value::Combo(staged)) {
+            match engine.unify_universe_in_write((*self.root).clone(), staged) {
                 Value::Combo(m) => m,
                 _ => return Default::default(),
             }

@@ -1636,6 +1636,20 @@ impl Ouroboros {
                         }
                     }
                 }
+                // Q-180: in a meet of the universe the context may not hold
+                // the universe; the label is what the names say in the
+                // write's universe (its working set, then its root).
+                let seat_v: Option<Value>;
+                if found.is_none() {
+                    seat_v = crate::WRITE_SEAT.with(|w| {
+                        w.borrow().as_ref().and_then(|seat| {
+                            let ln = format!("/{}", first);
+                            let at = |c: &crate::value::ComboVal| c.get_field(first).or_else(|| c.get_field(&ln)).cloned();
+                            seat.staged.as_ref().and_then(|s| at(s)).or_else(|| at(&seat.root))
+                        })
+                    });
+                    found = seat_v.as_ref();
+                }
                 let Some(mut cur) = found else {
                     return EffectTag::Pure;
                 };
