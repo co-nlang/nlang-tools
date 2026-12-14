@@ -851,6 +851,17 @@ fn sig_of(v: &Value) -> Vec<EffectTag> {
 /// Q-129 R-1: what a record's fields carry, as its literal folds them
 /// (`eval.rs`). Q-132: data, types, rules, meta and local (a record literal
 /// with an IO type field is `#io`), not only data and local.
+/// Q-179: the `%effect` written on a record (the store writes a propagated
+/// effect as that field too, O61).
+fn written_effect(c: &ComboVal) -> EffectTag {
+    c.meta.get("effect").map(crate::store_codec::value_as_effect).unwrap_or(EffectTag::Pure)
+}
+
+/// Q-179: a record's own effect: its slot and the `%effect` written on it.
+fn own_effect(c: &ComboVal) -> EffectTag {
+    c.effect.union(written_effect(c))
+}
+
 fn fields_effect(c: &ComboVal) -> EffectTag {
     let mut e = EffectTag::Pure;
     for v in c
@@ -3681,6 +3692,8 @@ impl Universe {
         // the override in staging as session state after the commit.
         let retained_config = self.staged.get_field("~%Config").cloned();
         let mut staged_for_commit = (*self.staged).clone();
+        // Q-179: a `%effect` this write puts on the root, before it is met.
+        let written_here = written_effect(&staged_for_commit);
         if retained_config.is_some() {
             staged_for_commit.remove_field("~%Config");
         }
@@ -3769,6 +3782,33 @@ impl Universe {
         // path restores the previous HEAD.
         if !self.injection_sources.is_empty() || !self.held_sources.is_empty() {
             crate::injections::ensure_directory_writable(&crate::injections::dir(base_dir))?;
+        }
+        // Q-179 / I-017: the root's effect is what its coordinates carry, and
+        // what was written on it — here, or on the parent where the parent's
+        // coordinates do not explain it (the store writes both as one field,
+        // O61). A tag left only by a coordinate that no longer carries it (an
+        // answer now a recipe; a value pinned to a pure one) is not the root's:
+        // the same writes in one file never had it. Only drops, never adds.
+        let mut new_root = new_root;
+        if !new_root.closed {
+            let (parent, before) = (own_effect(&self.root), fields_effect(&self.root));
+            let after = fields_effect(&new_root);
+            let own = own_effect(&new_root);
+            let mut e = EffectTag::Pure;
+            for t in [EffectTag::IO, EffectTag::NonDet, EffectTag::State, EffectTag::Cached] {
+                let written = written_here.contains(t) || (parent.contains(t) && !before.contains(t));
+                if own.contains(t) && (after.contains(t) || written) {
+                    e = e.union(t);
+                }
+            }
+            if e != own {
+                new_root.effect = e;
+                if e.is_pure() {
+                    new_root.meta.shift_remove("effect");
+                } else {
+                    new_root.meta.insert("effect".to_string(), crate::value::effect_tag_value(e));
+                }
+            }
         }
         let root_hash = engine.store.put_root(&new_root, &standard)?;
         // SPEC_08 §6.2 `#privileged_effect`: mark only when a discharge fact

@@ -1808,7 +1808,7 @@ fn hash_as_value(h: &ContentHash) -> Value {
     Value::Combo(c)
 }
 
-fn value_as_effect(v: &Value) -> EffectTag {
+pub(crate) fn value_as_effect(v: &Value) -> EffectTag {
     match v {
         Value::Atom(AtomKind::Tag(t), _, _) => effect_from_name(t),
         Value::Union(xs) => xs
