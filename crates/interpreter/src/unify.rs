@@ -220,6 +220,34 @@ fn arrows_as_written(v: &Value) -> Option<Value> {
     any.then(|| Value::Combo(out))
 }
 
+
+/// Q-179: two values are one durable value when they hash alike, or when they
+/// hash alike as the store keeps them — a propagated effect is the hashed
+/// `%effect` field there (O61), and a value read back from the store carries
+/// that field where the same value worked out now carries only the slot.
+/// Q-179: the value with each `%effect` field that only restates the effect
+/// slot removed — the field the store writes for a propagated effect (O61),
+/// which the source never wrote.
+fn without_restated_effects(v: &Value) -> Value {
+    match v {
+        Value::Combo(c) => {
+            let mut out = c.clone();
+            for x in out.data.values_mut().chain(out.rules.values_mut()) {
+                *x = without_restated_effects(x);
+            }
+            if !out.effect.is_pure() && out.meta.get("effect").map(|e| e.content_hash()) == Some(crate::value::effect_tag_value(out.effect).content_hash()) {
+                out.meta.shift_remove("effect");
+            }
+            Value::Combo(out)
+        }
+        _ => v.clone(),
+    }
+}
+
+fn one_durable_value(a: &Value, b: &Value) -> bool {
+    a.content_hash() == b.content_hash() || a.for_cas_storage().content_hash() == b.for_cas_storage().content_hash()
+}
+
 pub(crate) fn holds_call_names(v: &Value) -> bool {
     match v {
         Value::Combo(c) => {
@@ -523,12 +551,12 @@ impl Ouroboros {
         })
         .or_else(|| {
             // Q-177: an arrow that binds nothing prints back as written.
-            let w = arrows_as_written(&full)?;
+            let w = arrows_as_written(&without_restated_effects(&full))?;
             let e = nlang_parser::parse_stored_expr(&w.to_nlang(0)).ok()?;
             let mut c = self.eval_context();
             let read = crate::bookkeeping(|| self.eval(&e, &mut c));
             let back = crate::bookkeeping(|| self.force_each_cell(read, &mut c));
-            (back.content_hash() == held).then_some(e)
+            (back.content_hash() == held || one_durable_value(&back, &full)).then_some(e)
         })
     }
 
@@ -846,7 +874,10 @@ impl Ouroboros {
             expr: std::sync::Arc::new(expr),
             closure: Vec::new(),
             context: None,
-            effect: a.effect().union(b.effect()),
+            // Q-179: an answer kept as its syntax works its effect out again
+            // when the recipe is forced; only a side still held as written
+            // brings its slot, as the same writes in one file do.
+            effect: [&a, &b].iter().filter(|v| matches!(v, Value::Thunk { .. })).fold(EffectTag::Pure, |e, v| e.union(v.effect())),
         }
     }
 
