@@ -38,7 +38,9 @@
 //      stored).
 // g1 — collisions as they were (a value written twice is refused at its
 //      key); a function a call made, written again once in HEAD, is taken
-//      (its call frame stays: it is not one of these); and neighbours not
+//      (its call frame stays: it is not one of these); a function a call
+//      made beside an effect answer, then a reader, is refused as before (it
+//      does not print back: SPEC_10 §2.3.1, the Q-092 clause); and neighbours not
 //      this card (Inbox), each refused or as written at once, never a third
 //      answer: the sibling pinned pure after the arrow, then a reader; `g` at
 //      the root pinned pure, then a reader.
@@ -438,6 +440,12 @@ fn g1_collisions_and_neighbours_as_they_were() {
     let first = stepped(&w, &[("c", src)]);
     let (_, er, _) = w.evolve(src);
     check(&mut bad, "a function a call made, written again", format!("{first} e{er} {}", w.read("_.r.z 1")), "e0c0 e0 6");
+    // A function a call made (its frame binds the call's parameter) beside an
+    // answer an effect gave, then a later reader: refused, as before — such a
+    // function does not print back (SPEC_10 §2.3.1, the Q-092 clause); only a
+    // record that fails to print back for its `%effect` notes is held (Q-146).
+    let (steps, _, _) = grouped("g1-call-effect", "com", &["r: { a: ~%Env.get \"HOME\", b: 2, z: ((x -> (y -> y + x)) 1) }", "r: { d: r.b + 1 }"], &[]);
+    check(&mut bad, "a function a call made beside an effect answer, a later reader", steps.contains("#conflict at r").to_string(), "true");
     // Not this card (Inbox), each refused or as written at once — never a
     // third answer. The sibling pinned to a pure function after the arrow,
     // then the reader; `g` at the root pinned the same way.
@@ -453,7 +461,7 @@ fn g1_collisions_and_neighbours_as_they_were() {
         let as_once = rcs == "e0c0 p0 P0 e0c0" && w.read("_.c.d") == "3" && w.root_tail() == d.root_tail();
         check(&mut bad, label, (refused || as_once).to_string(), "true");
     }
-    report(bad, 5);
+    report(bad, 6);
 }
 
 #[test]
