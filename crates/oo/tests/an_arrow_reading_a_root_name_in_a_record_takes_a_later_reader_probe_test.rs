@@ -25,20 +25,24 @@
 // r2 — the other meets: the reader with a status before its commit, evolved
 //      twice in one session, evolved again once in HEAD, another reader
 //      after it, a pin before it, a pin in its session, and the landing meet
-//      under the Q-170 shadow: every step rc 0 (or nothing to commit), the
-//      reading wanted, the root of the same writes in one file.
+//      under the Q-170 shadow: every step rc 0, the reading and the root of
+//      the same writes in one file. And the same record written again once
+//      it is in HEAD commits nothing and keeps the root (v0.179.0 makes a new
+//      commit and another root: the arrow met with itself is built where `g`
+//      is not seen, a pure body beside the labelled one).
 // r3 — the other half, three ways, already one root on v0.179.0: a pure root
 //      function, a function in another record, handed to a builtin, a
 //      function of two arguments, a reader that calls the arrow, a constant,
 //      a reader elsewhere, an unrelated write. Readings alike in every way
 //      (the `;; %effect` marks some carry are I-327's), the root v0.179.0's.
-// g1 — collisions as they were (a value written twice is refused at its key;
-//      the same record again commits nothing); and three neighbours not this
-//      card, each refused or as written at once, never a third answer: an
-//      arrow whose frame holds a sibling function (Q-177's spelling writes
-//      only arrows that bind nothing), the arrow committed before `g` is
-//      written (its label is the prediction made then), `g` pinned pure
-//      after the arrow (same).
+// g1 — collisions as they were (a value written twice is refused at its
+//      key); and three neighbours not this card (Inbox). Refused or as
+//      written at once, never a third answer: an arrow whose frame holds a
+//      sibling function (Q-177's spelling writes only arrows that bind
+//      nothing); `g` pinned pure after the arrow, then a reader (the stored
+//      label is the prediction made from the old `g`). Taken and read alike
+//      every way (roots not pinned): the arrow committed before `g` is
+//      written (its label is the prediction made then).
 // g2 — roots of single writes do not move.
 // g3 — cost: the later reader, against the same writes evolved twice and
 //      committed once, within a factor.
@@ -352,7 +356,18 @@ fn r2_the_other_meets_of_the_root_and_a_write() {
         check(&mut bad, label, format!("{} | {reads}", if ok { "every step rc 0".to_string() } else { rcs.clone() }), &format!("every step rc 0 | {want}"));
         check(&mut bad, &format!("{label} [root as written in one file]"), w.root_tail(), &d.root_tail());
     }
-    report(bad, cells.len() * 2);
+    // The same record written again once it is in HEAD: nothing to commit,
+    // the root stays (v0.179.0: a new commit and another root — the arrow
+    // met with itself is built where `g` is not seen).
+    let w = Ws::new("r2-again");
+    w.evolve(&rec);
+    w.commit();
+    let before = w.root_tail();
+    let (_, er, _) = w.evolve(&rec);
+    let (o, cr, _) = w.commit();
+    let said = o.contains("already in HEAD") || o.contains("Nothing to commit");
+    check(&mut bad, "the same record written again", format!("e{er} c{cr} {said} {}", w.root_tail()), &format!("e0 c1 true {before}"));
+    report(bad, cells.len() * 2 + 1);
 }
 
 #[test]
@@ -386,13 +401,6 @@ fn g1_collisions_and_neighbours_as_they_were() {
         let (steps, _, _) = grouped("g1-clash", way, &[&rec, "c: { b: 3 }"], &[]);
         check(&mut bad, &format!("c.b written twice [{way}]"), steps.contains("#conflict at c").to_string(), "true");
     }
-    // The same record again commits nothing.
-    let w = Ws::new("g1-again");
-    w.evolve(&rec);
-    w.commit();
-    let (_, er, _) = w.evolve(&rec);
-    let (o, cr, _) = w.commit();
-    check(&mut bad, "the same record again", format!("e{er} c{cr} {}", o.contains("already in HEAD") || o.contains("Nothing to commit")), "e0 c1 true");
     // Not this card (Inbox), each refused or as written at once — never a
     // third answer. An arrow whose frame holds a sibling function:
     let ws = ["c: { b: 2, g: (s -> ~%Env.get s), f: (y -> g y) }", R];
@@ -418,7 +426,7 @@ fn g1_collisions_and_neighbours_as_they_were() {
         format!("{} {reads}", steps.chars().filter(|c| c.is_ascii_digit()).all(|c| c == '0'))
     }).collect();
     check(&mut bad, "the arrow before g is written [readings one ev com]", reads.join(" | "), &[reads[0].clone(), reads[0].clone(), reads[0].clone()].join(" | "));
-    report(bad, 6);
+    report(bad, 5);
 }
 
 #[test]
