@@ -347,7 +347,7 @@ fn g2_roots_without_this_form_do_not_move() {
         ("f: (x -> x + 1)", "258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f"),
         ("h: { f: (x -> x + 1) }", "587570c12af93617cc54d00105f31ed7191d0ea70b8058dfdf61746a158617d2"),
         ("h: { k: @int, f: (x -> x + 1) }", "43904019ffc243d837b95996d89a36f20e1d09b6c3f03e1f9a784087fe6bf862"),
-        ("n: @int\nh: { f: (x -> n) }", "7c2a0fa36d329813b7b9816e271baf942ead95955a575373002a5819748df4c5"),
+        ("n: @int\nh: { f: (x -> n) }", "79035fd931ba365ba5103e738d59e5b2df422eadbe9b846cede320838caac079"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 5819748df4c5
         ("h: { k: @int, r: k }", "609a2afbc64d274b0ca840576660f7b0afff568443cbed4ffb30e78419073c04"),
         ("h: { s: { k: @int, f: (x -> k) } }", "e8fa2a8ac203515190e3e881a06c2ecde204465c7bf9bd590f472f8cd666de55"),
         ("k: @int\nf: (x -> k)", "b4f912b83349d7beb7cab5225f49057640b04d613592ef8982bdd32965952716"),
