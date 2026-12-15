@@ -5965,11 +5965,14 @@ impl Ouroboros {
                         // D120: an arrow that reads its node's names is stored
                         // as the node's other such fields are, as its syntax in
                         // the node's frame; forced, it would keep a snapshot.
+                        // Q-182 (D141): so is one that reads any other bare
+                        // name: the node may come to define it, and a later
+                        // write meets the node (SPEC_10 §2.3.1 Q-105).
                         let node = c.clone();
                         let reads_node = |v: &Value| {
                             matches!(v, Value::Thunk { expr, effect, .. }
                                 if effect.is_pure() && matches!(expr.kind, ExprKind::Morphism { .. }))
-                                && crate::unify::reads_its_node(v, &node)
+                                && (crate::unify::reads_its_node(v, &node) || crate::unify::reads_a_free_name(v))
                         };
                         let parent_c = match parent {
                             Some(Value::Combo(p)) => Some(p),

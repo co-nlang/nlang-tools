@@ -2184,6 +2184,17 @@ pub(crate) fn reads_any_name(v: &Value) -> bool {
     names.iter().any(|n| !n.starts_with("~__nlang_meet"))
 }
 
+/// Q-182: whether an unforced value reads a bare name of its own — not a
+/// system path (`~%Env`), not a builtin type (`x @int`): a name its node may
+/// come to define.
+pub(crate) fn reads_a_free_name(v: &Value) -> bool {
+    let mut names = std::collections::HashSet::new();
+    read_names(v, &mut names);
+    names.iter().any(|n| {
+        !n.starts_with("~%") && !crate::type_constraint::TypeConstraint::is_builtin_type_name(n)
+    })
+}
+
 /// D118: whether an unforced value reads a name `c` defines.
 pub(crate) fn reads_name_in(v: &Value, c: &ComboVal) -> bool {
     let mut free = std::collections::HashSet::new();
