@@ -287,18 +287,18 @@ fn r2_the_other_half_one_root_as_before() {
     let cells: Vec<(&str, Vec<String>, Vec<&str>, &str)> = vec![
         ("an arrow in a list", vec![format!("c: {{ b: 2, l: [{ENV}] }}"), R.into()], vec!["_.c.d"], "1a1476378c1a364a"),
         ("two deep", vec![format!("c: {{ b: 2, g: {{ h: {ENV} }} }}"), R.into()], vec!["_.c.d"], "e346160bb40762e9"),
-        ("a table row", vec!["c: { b: 2, t: { @{ @str }: ~%Env.get $ } }".into(), R.into()], vec!["_.c.d"], "63ee9ac93fdc0be4"),
+        ("a table row", vec!["c: { b: 2, t: { @{ @str }: ~%Env.get $ } }".into(), R.into()], vec!["_.c.d"], "525e064c6162c3f2"), // Q-183: a record of several literals stores the whole record as the frame; was 9ac93fdc0be4
         ("the record one level down", vec![format!("s: {{ c: {{ b: 2, f: {ENV} }} }}"), "s: { c: { d: s.c.b + 1 } }".into()], vec!["_.s.c.d"], "d54b8e3a4d3ea933"),
         ("a constant into the record", vec![rec.clone(), "c: { d: 5 }".into()], vec!["_.c.d"], "1f2f5e0d39c34a5b"),
         ("a reader elsewhere", vec![rec.clone(), "e: c.b + 1".into()], vec!["_.e"], "d6ccf3aeb02818a1"),
         ("an unrelated write", vec![rec.clone(), "z: 1".into()], vec!["_.z", "_.c.b"], "aa3ed0b531ac6336"),
         ("the arrow written after the reader", vec!["c: { b: 2, d: c.b + 1 }".into(), format!("c: {{ f: {ENV} }}")], vec!["_.c.d"], "cb6ce618085326f2"),
-        ("an answer read from the environment, a later reader of a sibling", vec!["c: { b: 2, h: ~%Env.get \"HOME\" }".into(), R.into()], vec!["_.c.d"], "a39af486aba59e8e"),
+        ("an answer read from the environment, a later reader of a sibling", vec!["c: { b: 2, h: ~%Env.get \"HOME\" }".into(), R.into()], vec!["_.c.d"], "a797e12b7e7301fd"), // Q-183: a record of several literals stores the whole record as the frame; was f486aba59e8e
         ("an answer read from the environment at the root, then z", vec!["h: ~%Env.get \"HOME\"".into(), "z: 1".into()], vec!["_.%effect", "_.z"], "2aabb6aac9771b71"),
         ("a root function that writes, then x", vec![GA.into(), "x: 1".into()], vec!["_.x"], "70d3d974b7527cb8"),
         ("a %effect written at the root, then z", vec!["%effect: #io\nx: 1".into(), "z: 1".into()], vec!["_.%effect", "_.x"], "4e1e8cfc9c19cb2f"),
         ("x, then a %effect written at the root", vec!["x: 1".into(), "%effect: #io".into()], vec!["_.%effect"], "a544952b530ce9ff"),
-        ("a %effect written at the root and an answer read from the environment, then a reader", vec!["%effect: #io\nc: { b: 2, h: ~%Env.get \"HOME\" }".into(), R.into()], vec!["_.%effect", "_.c.d"], "a39af486aba59e8e"),
+        ("a %effect written at the root and an answer read from the environment, then a reader", vec!["%effect: #io\nc: { b: 2, h: ~%Env.get \"HOME\" }".into(), R.into()], vec!["_.%effect", "_.c.d"], "a797e12b7e7301fd"), // Q-183: a record of several literals stores the whole record as the frame; was f486aba59e8e
     ];
     for (label, writes, qs, root) in &cells {
         let ws: Vec<&str> = writes.iter().map(|s| s.as_str()).collect();

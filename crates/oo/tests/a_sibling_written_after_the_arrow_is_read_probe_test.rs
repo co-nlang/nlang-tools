@@ -376,7 +376,7 @@ fn r4_an_arrow_reading_a_root_name_is_kept_as_written() {
     let r = "c: { d: c.b + 1 }";
     let cells: Vec<(&str, Vec<String>, Vec<&str>, &str)> = vec![
         // Moved by the ruling.
-        ("a constant into the record", vec![format!("{GE}\n{F}"), "c: { d: 5 }".into()], vec!["_.c.d"], "f56d2c06e0fc84b2"),
+        ("a constant into the record", vec![format!("{GE}\n{F}"), "c: { d: 5 }".into()], vec!["_.c.d"], "d1fe50bc64254723"), // Q-183: a record of several literals stores the whole record as the frame; was 2c06e0fc84b2
         ("a reader elsewhere", vec![format!("{GE}\n{F}"), "e: c.b + 1".into()], vec!["_.e"], "57fef73df21f2959"),
         ("an unrelated write", vec![format!("g: (s -> s + 1)\n{F}"), "z: 1".into()], vec!["_.z", "_.c.f 1"], "e5917fb66fb392d6"),
         // Not moved: a reader of the record's own field beside it.

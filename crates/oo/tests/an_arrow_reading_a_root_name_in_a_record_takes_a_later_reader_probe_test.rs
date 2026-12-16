@@ -380,7 +380,7 @@ fn r3_the_other_half_one_root_as_before() {
         ("handing the root function to a builtin", vec![format!("{GE}\nc: {{ b: 2, f: (y -> ~%List./map ([y], g)) }}"), R.into()], vec!["_.c.d"], "8cd3814f02f5714d"),
         ("a root function of two arguments", vec!["g: (s -> t -> ~%Env.get s)\nc: { b: 2, f: (y -> g y 1) }".into(), R.into()], vec!["_.c.d"], "06c6b67f8fe5269b"),
         ("a reader that calls the arrow", vec![rec.clone(), "c: { d: c.f \"HOME\" }".into()], vec!["_.c.b"], "5ed895603befdc53"),
-        ("a constant into the record", vec![rec.clone(), "c: { d: 5 }".into()], vec!["_.c.d"], "f56d2c06e0fc84b2"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 3685e0e87c07
+        ("a constant into the record", vec![rec.clone(), "c: { d: 5 }".into()], vec!["_.c.d"], "d1fe50bc64254723"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 3685e0e87c07 / Q-183: a record of several literals stores the whole record as the frame; was 2c06e0fc84b2
         ("a reader elsewhere", vec![rec.clone(), "e: c.b + 1".into()], vec!["_.e"], "57fef73df21f2959"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 773359ecd7af
         ("an unrelated write", vec![rec.clone(), "z: 1".into()], vec!["_.z", "_.c.b"], "7541261024255e67"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was f8d412575fc6
         ("the arrow written after the reader", vec![format!("{GE}\nc: {{ b: 2, d: c.b + 1 }}"), "c: { f: (y -> g y) }".into()], vec!["_.c.d"], "47e17f2412596902"),
