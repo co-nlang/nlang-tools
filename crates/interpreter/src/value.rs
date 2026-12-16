@@ -1823,11 +1823,16 @@ pub fn own_its_frames(c: &mut ComboVal) {
 /// reads the node, so where the node stores the answer of a field that did
 /// an effect, the frame holds that answer too — not the recipe, which every
 /// application would redo. Only the frame that reads as `node` (the record
-/// before its fields were projected) is touched.
+/// before its fields were projected) is touched. Q-183: a frame that is one
+/// literal of the record is first made the whole record
+/// (`frames_take_the_record`).
 pub fn frames_take_answers(c: &mut ComboVal, node: &ComboVal) {
     fn is_arrow(v: &Value) -> bool {
         matches!(v, Value::Thunk { expr, .. } if matches!(expr.kind, nlang_parser::ast::ExprKind::Morphism { .. }))
     }
+    // Q-183: first, any field kept as its syntax whose frame is one literal
+    // of the record holds the whole record as its frame.
+    frames_take_the_record(c, node);
     if ![&c.data, &c.local, &c.rules, &c.types, &c.meta, &c.system].iter().any(|a| a.values().any(is_arrow)) {
         return;
     }
@@ -1878,6 +1883,86 @@ pub fn frames_take_answers(c: &mut ComboVal, node: &ComboVal) {
             }
         }
     }
+}
+
+/// Q-183 (SPEC_10 §2.3.1 Q-105): a record written as several literals is one
+/// node. A field kept as its syntax holds, as its frame, the literal it was
+/// written in; where that literal is one part of the record, the frame stored
+/// is the whole record — the literal and the record's other fields as written,
+/// their closures empty as a sealed frame holds them — so the record read back
+/// owns it and a later write meets it. Only the commit projection's form
+/// changes; nothing evaluated does.
+fn frames_take_the_record(c: &mut ComboVal, node: &ComboVal) {
+    if ![&c.data, &c.local, &c.rules, &c.types, &c.meta, &c.system].iter().any(|a| a.values().any(|v| matches!(v, Value::Thunk { .. }))) {
+        return;
+    }
+    fn as_sealed(v: &Value) -> Value {
+        match v {
+            Value::Thunk { expr, context, effect, .. } => Value::Thunk {
+                expr: expr.clone(),
+                closure: Vec::new(),
+                context: context.clone(),
+                effect: *effect,
+            },
+            other => other.clone(),
+        }
+    }
+    let stored = c.clone();
+    let mut done: std::collections::HashMap<*const ComboVal, Option<Arc<ComboVal>>> = std::collections::HashMap::new();
+    for axis in [&mut c.data, &mut c.local, &mut c.rules, &mut c.types, &mut c.meta, &mut c.system] {
+        for (_, v) in axis.iter_mut() {
+            let Value::Thunk { closure, .. } = v else { continue };
+            for f in closure.iter_mut() {
+                if is_meet_frame(f) {
+                    continue;
+                }
+                let g = done
+                    .entry(Arc::as_ptr(f))
+                    .or_insert_with(|| {
+                        if reads_as(node, f) || !part_of(node, f) {
+                            return None;
+                        }
+                        let mut g = (**f).clone();
+                        for (ga, na) in [
+                            (&mut g.data, &stored.data),
+                            (&mut g.local, &stored.local),
+                            (&mut g.rules, &stored.rules),
+                            (&mut g.types, &stored.types),
+                            (&mut g.meta, &stored.meta),
+                            (&mut g.system, &stored.system),
+                        ] {
+                            for (k, nv) in na.iter() {
+                                if ga.get(k).is_none() {
+                                    ga.insert(k.clone(), as_sealed(nv));
+                                }
+                            }
+                        }
+                        g.effect = stored.effect;
+                        Some(Arc::new(g))
+                    })
+                    .clone();
+                if let Some(g) = g {
+                    *f = g;
+                }
+            }
+        }
+    }
+}
+
+/// Q-183: `f` is one literal of `c`: it has keys, and every key it has on
+/// every axis is `c`'s, written alike. (A frame that reads as `c` is asked
+/// first.) An empty frame is no literal of anything.
+fn part_of(c: &ComboVal, f: &ComboVal) -> bool {
+    let pairs = [
+        (&c.data, &f.data),
+        (&c.local, &f.local),
+        (&c.rules, &f.rules),
+        (&c.types, &f.types),
+        (&c.meta, &f.meta),
+        (&c.system, &f.system),
+    ];
+    pairs.iter().any(|(_, b)| !b.is_empty())
+        && pairs.iter().all(|(a, b)| b.iter().all(|(kb, vb)| a.get(kb).is_some_and(|va| same_written(va, vb))))
 }
 
 /// Whether frame `f` reads as record `c` (its fields before sealing).
