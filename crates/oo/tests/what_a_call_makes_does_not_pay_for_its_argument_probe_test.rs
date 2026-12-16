@@ -293,7 +293,7 @@ fn cells() -> Vec<Cell> {
         ("a draw in a call's record, two calls", vec![vec!["g: (p -> { d: DRAW })\no1: g { x: 1 }\no2: g { x: 1 }"]], "e0/c0[]", vec![("_.o1.d = _.o2.d", "#false ;; %effect: #nondet")], ""),
         // Pipes and tables.
         ("a pipe into a function reading $", vec![vec!["o: { x: 3 } |> (p -> { a: $.x + p.x })"]], "e0/c0[]", vec![("_.o.a", "6")], "1119bae3b1723772"),
-        ("a pipe into a record reading $", vec![vec!["o: { x: 3 } |> { a: $.x }"]], "e0/c0[]", vec![("_.o", "{ a: 3 x: 3 }")], "37a8ccf244b438bf"),
+        ("a pipe into a record reading $", vec![vec!["o: { x: 3 } |> { a: $.x }"]], "e0/c0[]", vec![("_.o", "{ a: 3 x: 3 }")], "c250889735886dee"), // Q-183: a record of several literals stores the whole record as the frame; was ccf244b438bf
         ("a table branch reading $", vec![vec!["t: { @{ 1.. }: { a: $ + 1 } }\nk: t 5"]], "e0/c0[]", vec![("_.k", "{ a: 6 }")], "c09048da19f59d0e"),
         ("a table branch that is a function", vec![vec!["t: { @{ 4.. }: (x -> { a: x + 1 }) }\nk: t 5"]], "e0/c0[]", vec![("_.k", "{ a: 6 }")], "3d7356dfb700c1a0"),
         // What the argument holds.

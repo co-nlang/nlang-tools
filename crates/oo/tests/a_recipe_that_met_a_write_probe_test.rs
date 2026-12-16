@@ -683,7 +683,7 @@ fn g5_a_definition_a_call_built_reads_as_it_did() {
         ("r: (x -> { z: x }) 9\n", "277100876cb863ed802d59edea97ef45c85944bc4524b16f5cca6055cd23c962"),
         ("r: (x -> [x]) 9\n", "e674dc4f8d8c7e407f7de727f3ffc27931d80a455a35fd7de306fcbf75ef6e8b"),
         ("r: ((x -> { z: x }) 9).z\n", "0f41f4d65770849ef268c37a3af3e3619a28c346656d3e4a7306749e0bdd0a5a"),
-        ("r: { a: 1, ...((x -> { z: x }) 9) }\n", "dd7d700365267106fd76403fa3956246073f9b177741d689a97c41f4e5b7f37a"),
+        ("r: { a: 1, ...((x -> { z: x }) 9) }\n", "1a2b9d4ddeb183851b43d70a198aea306fba6ceadd9783af6024a42060579aa4"), // Q-183: a record of several literals stores the whole record as the frame; was 41f4e5b7f37a
         ("n: 5\nr: (x -> { z: x }) 9\n", "63f3b80c11c8b3af1b2f68394c7bfbeaad2970b7d6f2c497704e9e9c7500859d"),
     ];
     for (i, (src, want)) in cases.iter().enumerate() {
