@@ -259,7 +259,7 @@ fn r4_roots_stay_and_a_chain_under_the_horizon_costs_what_it_did() {
     let roots: &[(&[&str], &str)] = &[
         (&["b: 7\nk: <<_.b>> & 7"], "60bd65c569eb0f69"),
         (&["a: <<_.b>>\nb: 5\nk: _.a + 1"], "fa71d04af5b5dc60"),
-        (&["b: 7\nr: { k: <<_.b>> & 7 }"], "e0fda3d619ca272c"),
+        (&["b: 7\nr: { k: <<_.b>> & 7 }"], "fae0b1c6b33b4d3c"), // AMENDED 2026-12-18 for Q-185 (the store form): was e0fda3d619ca272c
         (&["k: 7 & 5"], "aaa3a466bd9b909a"),
     ];
     for (i, (writes, want)) in roots.iter().enumerate() {

@@ -258,7 +258,7 @@ fn r4_a_reference_sees_a_later_commit_to_its_node() {
     check(&mut bad, "two commits: _.h", w.eval("_.h"), "{ k: 5 r: 5 }");
     roots.push(w.root());
     for r in &roots {
-        check(&mut bad, "root", r.clone(), "006795a829d98b4c4d5fcfd0cf7a66b2f8c823289276d62652248049c68ba09a");
+        check(&mut bad, "root", r.clone(), "80e9833040d178d6062332d911345db077e8f456a987352d8d681a4af9d0f411"); // AMENDED 2026-12-18 for Q-185 (the store form): was 006795a829d98b4c4d5fcfd0cf7a66b2f8c823289276d62652248049c68ba09a
     }
     let w = Ws::new("r4-open");
     check(&mut bad, "open: first", w.writes(&["h: { r: <<k>> }"]), "e0 c0");
@@ -307,11 +307,11 @@ fn g2_roots_of_references_do_not_move() {
     let mut bad = Vec::new();
     let cases = [
         ("x: 0", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
-        ("t: { a: 1 }\nc: { r: <<t>> }", "2671f815611734ab7c1b88e47ee00f6a24d21e7115cf27d4bb2a73a6056b219d"),
-        ("h: { k: 5, r: <<k>> }", "af41b12a8fd79abf5d5d7eb498c3ddefa8721b0b393ae3fbadaaf2a08942c953"),
-        ("k: 1\nh: { k: 5, r: <<k>> }", "32663fb7bb2e8021b257ed7add40a8ad461f2b43e9d5b4061fa1942270a3e8f2"),
-        ("h: { k: 5, s: { r: <<^.k>> } }", "e183ac273c76ed8ea2c6e8ad3f3f4ee55fadb0c2fc5f53568f9a5bae90be369e"),
-        ("h: { k: 5, r: <<k>> }\ng: h", "959cc7d689049cb0bcd27eb3c0344256830388ddfef28d118c2543d067cf95f7"),
+        ("t: { a: 1 }\nc: { r: <<t>> }", "4507520f9784b586d411a623f887a0fa6561019714e69efce5645cd316861714"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2671f815611734ab7c1b88e47ee00f6a24d21e7115cf27d4bb2a73a6056b219d
+        ("h: { k: 5, r: <<k>> }", "80e9833040d178d6062332d911345db077e8f456a987352d8d681a4af9d0f411"), // AMENDED 2026-12-18 for Q-185 (the store form): was af41b12a8fd79abf5d5d7eb498c3ddefa8721b0b393ae3fbadaaf2a08942c953
+        ("k: 1\nh: { k: 5, r: <<k>> }", "f70a1860d8ea42b3949d767f345459cb16468e743c760708a5ee17e85bb5f32e"), // AMENDED 2026-12-18 for Q-185 (the store form): was 32663fb7bb2e8021b257ed7add40a8ad461f2b43e9d5b4061fa1942270a3e8f2
+        ("h: { k: 5, s: { r: <<^.k>> } }", "cc27e26412eb1b4453aae72e3707df0c9d17d6a30e70b8a8843d4fcb3ed30676"), // AMENDED 2026-12-18 for Q-185 (the store form): was e183ac273c76ed8ea2c6e8ad3f3f4ee55fadb0c2fc5f53568f9a5bae90be369e
+        ("h: { k: 5, r: <<k>> }\ng: h", "7694cf672ad96468b27fb38633e43bdcc40b15e4a0e812cc7e493938a4f6bde9"), // AMENDED 2026-12-18 for Q-185 (the store form): was 959cc7d689049cb0bcd27eb3c0344256830388ddfef28d118c2543d067cf95f7
         ("v: <<_.>> |> <<_.>>", "5ce55aa56a6260f0a38232802ce05cd798e7ec8b250c873b7d15c2b22022d168"),
     ];
     for (src, root) in cases {

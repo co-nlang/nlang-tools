@@ -329,11 +329,11 @@ fn r6_encoding_seven() {
     let mut bad = Vec::new();
     let w = Ws::new("r6-new");
     check(&mut bad, "new store", w.commit("x: 0\n"), "");
-    check(&mut bad, "new store declares", w.encoding(), "encoding=11"); // AMENDED 2026-10-21 for Q-097 (D114); AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    check(&mut bad, "new store declares", w.encoding(), "encoding=12"); // AMENDED 2026-10-21 for Q-097 (D114); AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
     let w = Ws::new("r6-old");
     check(&mut bad, "seed", w.commit("c: { b: 2 }\n"), "");
     fs::write(w.ws.join(".oo/objects.format"), "encoding=6\n").unwrap();
-    check(&mut bad, "ordinary write on encoding=6", w.commit("x: 1\n"), "");
+    check(&mut bad, "ordinary write on encoding=6: refused, naming the migrate", w.commit("x: 1\n").contains("oo migrate --grant migrate").to_string(), "true"); // AMENDED 2026-12-18 for Q-185 (ruling 8): a write below encoding 12 is refused by name
     let before = w.members().len();
     let (rc, o) = w.evolve("...c\n");
     check(&mut bad, "...c on encoding=6: rc", rc.to_string(), "1");
@@ -342,8 +342,8 @@ fn r6_encoding_seven() {
     check(&mut bad, "...c on encoding=6: no member", (w.members().len() - before).to_string(), "0");
     let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     check(&mut bad, "migrate rc", rc.to_string(), "0");
-    check(&mut bad, "migrate names whom it locks out", o.contains("oo v0.85.0 through v0.118.0").to_string(), "true"); // AMENDED 2026-10-21 for Q-097 (D114); AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
-    check(&mut bad, "after migrate declares", w.encoding(), "encoding=11"); // AMENDED 2026-10-21 for Q-097 (D114); AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    check(&mut bad, "migrate names whom it locks out", o.contains("oo v0.85.0 through v0.183.0").to_string(), "true"); // AMENDED 2026-10-21 for Q-097 (D114); AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): the lockout runs to v0.183.0 (encoding 12)
+    check(&mut bad, "after migrate declares", w.encoding(), "encoding=12"); // AMENDED 2026-10-21 for Q-097 (D114); AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
     check(&mut bad, "...c after migrate", w.commit("...c\n"), "");
     check(&mut bad, "...c after migrate: _.b", w.eval("_.b"), "2");
     verdict(bad, 13);
@@ -363,8 +363,8 @@ fn g1_roots_without_a_row_do_not_move() {
         ("x: 0\n", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
         ("...~%Math\n", "42eadc23e9f62a7d379800d33ed7b716f0b2471ef86df8f923679d91e020fe14"),
         ("...{ j: 5 }\n", "2ab0bdf24ff774cc7b769ba9981bb9bc53a2f46912b7c5466aa481b2b7582615"),
-        ("c: { b: 2 }\nr: { a: 1, ...c }\n", "f6be66e9989ce17b864992b6223061d8503f196a74b26c6311f2921d7e30ab13"),
-        ("c: { b: 2 }\nr: { x: { a: 1, ...c } }\n", "2450d097f3e93f816e99a96c75ad3c7e6c78e6816f50f19886356f2deaf0f0b3"),
+        ("c: { b: 2 }\nr: { a: 1, ...c }\n", "f2446107b13386511f674a193a558ee8223ec86b4f15ca6a6bc27f3144e47e40"), // AMENDED 2026-12-18 for Q-185 (the store form): was f6be66e9989ce17b864992b6223061d8503f196a74b26c6311f2921d7e30ab13
+        ("c: { b: 2 }\nr: { x: { a: 1, ...c } }\n", "46248fa54ae2f988272572b20f600e5636f9cda8d83b555ce7cf8b015dbaadb3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2450d097f3e93f816e99a96c75ad3c7e6c78e6816f50f19886356f2deaf0f0b3
         ("c: { b: 2 }\nb: c.b\n", "eff89b3a87264fdba1ac9b0ed6a16ef0423645210c93a36b2148adff9146ea85"),
         ("s: { j: 1 }\nj: s.j\n", "3c5c33274660ede1e845280deed19f644195a8da8ebc65b8ac6d744bf23fadf2"),
         ("~p: { b: 2 }\nq: ~p\n", "aabf08268f5a9fddba1aa6308e5c146c188759a7e44a363586a4804bebc00d9b"),
@@ -384,8 +384,11 @@ fn g2_a_spread_that_reads_nothing_needs_no_row() {
         let w = Ws::new(&format!("g2-{i}"));
         check(&mut bad, "seed", w.commit("x: 0\n"), "");
         fs::write(w.ws.join(".oo/objects.format"), "encoding=6\n").unwrap();
-        check(&mut bad, &format!("{src:?} on encoding=6"), w.commit(src), "");
-        check(&mut bad, &format!("{src:?} on encoding=6: {e}"), w.eval(e), want);
+        // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by
+        // name, needed row or not (was: taken, reading `want`).
+        let _ = want;
+        check(&mut bad, &format!("{src:?} on encoding=6: refused, naming the migrate"), w.commit(src).contains("oo migrate --grant migrate").to_string(), "true");
+        check(&mut bad, &format!("{src:?} on encoding=6: {e}"), w.eval(e), "_");
     }
     verdict(bad, 6);
 }

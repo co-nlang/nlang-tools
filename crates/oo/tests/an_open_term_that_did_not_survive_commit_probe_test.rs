@@ -228,9 +228,9 @@ fn g1_values_without_open_terms_keep_their_roots() {
     for (src, root) in [
         ("c: c + 1\n", "3f0a62e4ac00a7517e258bee6afbc348f33167cb1cd42e9bcefa419645c2da34"),
         ("k: { a: 1 / 0 }\n", "889b4174eb7a87bb8452197bc0a7247e6cd0d86d2b84a63e5ede00f87f1a15f2"),
-        ("k: { a: 1 + 1 }\n", "057ceb27b9897b1bcd6163893fba217ff6646f8b7949fefe112d733af5ded9b3"),
+        ("k: { a: 1 + 1 }\n", "30035798dee18c083527346a4cb7a4551e71da240d2c663d58bedecec9e722d4"), // AMENDED 2026-12-18 for Q-185 (the store form): was 057ceb27b9897b1bcd6163893fba217ff6646f8b7949fefe112d733af5ded9b3
         ("k: { @{ @int }: $ + 1 }\n", "48593da80c2cfd6d8796c6732072b772387eb567cb76cc9a0bc6e61aea5bc78b"),
-        ("u: { b: 1 } |> { a: $.b + 1 }\n", "232ba5d0f844d0cec514b78650bc67153b8b230c7ed95ee869e1c192ea3de969"), // Q-183: a record of several literals stores the whole record as the frame; was 382f72e51bfc
+        ("u: { b: 1 } |> { a: $.b + 1 }\n", "f77d9973187722d24feb9a4139aeec8eea882996e6e8c61a39cd847c99cab89b"), // Q-183: a record of several literals stores the whole record as the frame; was 382f72e51bfc; AMENDED 2026-12-18 for Q-185 (the store form): was 232ba5d0f844d0cec514b78650bc67153b8b230c7ed95ee869e1c192ea3de969
     ] {
         let w = Ws::new("g1");
         w.commit(&[src]);

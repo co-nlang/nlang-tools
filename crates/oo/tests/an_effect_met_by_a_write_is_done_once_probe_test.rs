@@ -49,20 +49,20 @@ type Case = (&'static str, &'static [&'static str], &'static str, &'static str, 
 
 // r1: counts.
 const COUNT: &[Case] = &[
-    ("one file: an effect record and a field that reads nothing", &["q: { a: g \"x\", b: 1 }\nq: { m: 5 }"], "_.q.m", "e0:0/c0:1", "5 ;; %effect: #io"),
-    ("one file, the other order", &["q: { m: 5 }\nq: { a: g \"x\", b: 1 }"], "_.q.m", "e0:0/c0:1", "5 ;; %effect: #io"),
+    ("one file: an effect record and a field that reads nothing", &["q: { a: g \"x\", b: 1 }\nq: { m: 5 }"], "_.q.m", "e0:0/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("one file, the other order", &["q: { m: 5 }\nq: { a: g \"x\", b: 1 }"], "_.q.m", "e0:0/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("one file: a reader of the effect field", &["q: { a: g \"x\", b: 1 }\nq: { m: a }"], "_.q.m", "e0:0/c0:1", "#true ;; %effect: #io"),
     ("a new effect field written later", &["q: { a: g \"x\", b: 1 }", "q: { c: g \"y\" }"], "_.q.c", "e0:0/c0:1 e0:1/c0:2", "#true ;; %effect: #io"),
     ("a new effect field written later into a pure record", &["q: { b: 1 }", "q: { c: g \"y\" }"], "_.q.c", "e0:0/c0:0 e0:0/c0:1", "#true ;; %effect: #io"),
     ("one file: a pure record, then an effect field", &["q: { b: 1 }\nq: { c: g \"y\" }"], "_.q.c", "e0:0/c0:1", "#true ;; %effect: #io"),
-    ("one file: the effect field a spread brings", &["q: { ...{ a: g \"x\" }, b: 1 }\nq: { m: 5 }"], "_.q.m", "e0:0/c0:1", "5 ;; %effect: #io"),
-    ("one file: the record two deep", &["p: { q: { a: g \"x\" } }\np: { q: { m: 5 } }"], "_.p.q.m", "e0:0/c0:1", "5 ;; %effect: #io"),
-    ("one file: the record in a list", &["l: [{ a: g \"x\" }]\nl: [{ m: 5 }]"], "_.l.0.m", "e0:0/c0:1", "5 ;; %effect: #io"),
+    ("one file: the effect field a spread brings", &["q: { ...{ a: g \"x\" }, b: 1 }\nq: { m: 5 }"], "_.q.m", "e0:0/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("one file: the record two deep", &["p: { q: { a: g \"x\" } }\np: { q: { m: 5 } }"], "_.p.q.m", "e0:0/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("one file: the record in a list", &["l: [{ a: g \"x\" }]\nl: [{ m: 5 }]"], "_.l.0.m", "e0:0/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("one file: a name at the root, written twice, one write of the effect (as v0.146.0; a meet that eats the recipe loses it)", &["k: g \"x\"\nk: #true"], "_.k", "e0:1/c0:1", "#true ;; %effect: #io"),
     ("one file: a list at the root, written twice (one write of the effect; v0.146.0 drops its mark)", &["k: [g \"x\"]\nk: [#true]"], "_.k", "e0:1/c0:1", "[#true ;; %effect: #io]"),
     ("one file: a list at the root that reads a name, written twice", &["z: \"x\"\nk: [g z]\nk: [#true]"], "_.k", "e0:1/c0:1", "[#true ;; %effect: #io]"),
-    ("written at once (as v0.146.0)", &["q: { a: g \"x\", b: 1, m: 5 }"], "_.q.m", "e0:0/c0:1", "5 ;; %effect: #io"),
-    ("a field that reads nothing written later (as v0.146.0)", &["q: { a: g \"x\", b: 1 }", "q: { m: 5 }"], "_.q.m", "e0:0/c0:1 e0:1/c0:1", "5 ;; %effect: #io"),
+    ("written at once (as v0.146.0)", &["q: { a: g \"x\", b: 1, m: 5 }"], "_.q.m", "e0:0/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("a field that reads nothing written later (as v0.146.0)", &["q: { a: g \"x\", b: 1 }", "q: { m: 5 }"], "_.q.m", "e0:0/c0:1 e0:1/c0:1", "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("a name at the root (as v0.146.0)", &["k: g \"x\""], "_.k", "e0:1/c0:1", "#true ;; %effect: #io"),
     ("a name at the root written twice alike, two writes (as v0.146.0)", &["k: g \"x\"\nk: g \"x\""], "_.k", "e0:2/c0:2", "#true ;; %effect: #io"),
     ("two alike in a list (as v0.146.0)", &["l: [g \"x\", g \"x\"]"], "_.l", "e0:2/c0:2", "[#true ;; %effect: #io, #true ;; %effect: #io]"),

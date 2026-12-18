@@ -302,17 +302,17 @@ fn g1_what_is_stored_and_read_does_not_change() {
     let blur = "#blur { %cause: #max_depth_exceeded, %caid: \"hash:sha256:v1:6a974c80646fcfce482fd9a5721a94ba4de5e99bdcefeae96e8493ee6d5809e9\" }";
     let conflict = "_|_ ;; %cause: #conflict ;; Incompatible types: 1 vs 2";
     let shapes: Vec<(&str, String, &[&str], String)> = vec![
-        ("one way back", "a: { x: b, v: 1 }\nb: { y: a, f: 2 }".into(), &["_.a.x.f", "_.a.x.y.v"], "e0 c0 49a0bd0c6b191bff | 2 | 1".into()),
+        ("one way back", "a: { x: b, v: 1 }\nb: { y: a, f: 2 }".into(), &["_.a.x.f", "_.a.x.y.v"], "e0 c0 57d99ff69b7c5615 | 2 | 1".into()), // AMENDED 2026-12-18 for Q-185 (the store form): was 49a0bd0c6b191bff
         ("a: b, b: [a]", "a: b\nb: [a]".into(), &["_.a", "_.b"], "e0 c0 c37f8fd2632bd278 | [_|_ ;; %cause: #divergent] | [_|_ ;; %cause: #divergent]".into()),
-        ("a record read twice", "b: { v: 1 }\na: { p: b, q: b, r: [b, b] }".into(), &["_.a.q.v", "_.a.r"], "e0 c0 147da3e91eb315c1 | 1 | [{ v: 1 }, { v: 1 }]".into()),
+        ("a record read twice", "b: { v: 1 }\na: { p: b, q: b, r: [b, b] }".into(), &["_.a.q.v", "_.a.r"], "e0 c0 fc02d07ca71f4104 | 1 | [{ v: 1 }, { v: 1 }]".into()), // AMENDED 2026-12-18 for Q-185 (the store form): was 147da3e91eb315c1
         ("records a call makes", "f: (n -> { v: n, w: g n })\ng: (m -> m + 1)\nr: f 1\ns: f 2".into(), &["_.r.w", "_.s.w"], "e0 c0 8b3cf377373efc8e | 2 | 3".into()),
         ("recursion, a record per level", "f: (n -> (n <= 0) ? 0 : { v: n, w: f (n - 1) })\nr: f 3".into(), &["_.r.w.v", "_.r.w.w.w"], "e0 c0 608853bfefaec673 | 2 | 0".into()),
         ("recursion, the same argument", "f: (n -> { v: n, w: f n })\nr: f 1".into(), &["_.r.v", "_.r.w.w.v"], "e0 c0 f261b342870d23a6 | 1 | 1".into()),
         ("a bottom three calls down", "f: (n -> (n <= 0) ? 1 & 2 : { w: f (n - 1) })\nr: f 3".into(), &["_.r.w.w", "_.r.w.w.w"], format!("e0 c0 131e78f8603922d0 | {{ w: {conflict} }} | {conflict}")),
-        ("a bottom three records down", "r: { w: { w: { w: 1 & 2 } } }".into(), &["_.r.w.w.w"], format!("e0 c0 1687c1b38e4790a1 | {conflict}")),
+        ("a bottom three records down", "r: { w: { w: { w: 1 & 2 } } }".into(), &["_.r.w.w.w"], format!("e0 c0 2f1cdd4ed3af758f | {conflict}")), // AMENDED 2026-12-18 for Q-185 (the store form): was 1687c1b38e4790a1
         ("one record, two frames", "mk: (n -> { v: n, k: (m -> v) })\nr: [mk 1, mk 2]\ns: [(r 0).k 0, (r 1).k 0]".into(), &["_.s"], "e0 c0 4fea0ef378106dd8 | [1, 2]".into()),
         ("the depth horizon", hz, &["_.k0"], format!("e0 c0 ffaac0c92aef280c | {blur}")),
-        ("one way back, read whole", "a: { x: b, v: 1 }\nb: { y: a }".into(), &["#_.a"], "e0 c0 7eb4ca6eea22fe49 | 2559 317bce1e1f01a103".into()),
+        ("one way back, read whole", "a: { x: b, v: 1 }\nb: { y: a }".into(), &["#_.a"], "e0 c0 cba2d19c4ce79ba6 | 2559 8450845ecc3be4a1".into()), // AMENDED 2026-12-18 for Q-185 (the store form): was 7eb4ca6eea22fe49, 317bce1e1f01a103
         ("recursion, the same argument, read whole", "f: (n -> { v: n, w: f n })\nr: f 1".into(), &["#_.r"], "e0 c0 f261b342870d23a6 | 3187 22d4e31692f39c73".into()),
     ];
     let mut bad = Vec::new();

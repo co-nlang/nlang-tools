@@ -199,15 +199,15 @@ fn three_ways(w1: &str, w2: &str, q: &str) -> (Vec<String>, Vec<String>) {
 fn r1_a_later_write_meets_the_node_read_back() {
     let mut bad = Vec::new();
     let cases = [
-        ("h: { k: @int, r: k }", "h: { k: 5 }", "_.h.r", "5", "9442c1a8a42308044508886839df77d0e2824a504b38444b386c90548a861096"),
-        ("h: { k: @int, r: k }", "h.k: 5", "_.h.r", "5", "9442c1a8a42308044508886839df77d0e2824a504b38444b386c90548a861096"),
-        ("h: { k: @int, r: [k] }", "h: { k: 5 }", "_.h.r", "[5]", "de95e2da2cad53be7d04e49b2247a50261f3f5b2a71a75c651ea94ad3da8c203"),
-        ("h: { k: @int, t: { u: k } }", "h: { k: 5 }", "_.h.t.u", "5", "fd54cbddc4ddd0855b9cd03f6f3f082d907c232b5e57963b63069430d190fbfb"),
-        ("h: { k: @int, s: { r: ^.k } }", "h: { k: 5 }", "_.h.s.r", "5", "931bc182ab7ffd241bddce6aa99af66d8eccb64dbd350bd8387e732173fd249b"),
-        ("h: { ~k: @int, r: k }", "h: { ~k: 5 }", "_.h.r", "5", "8ce3d21b8d0c833bb98d4dca5bfc9806e73a4d8309eae8a8b2c69d4f03f10dfd"),
-        ("h: { k: @int, r: k | \"s\" }", "h: { k: 5 }", "_.h.r", "5 | \"s\"", "39d26b0e1c8babb2e910dfd1b1bb2b0aaea1f89908440c5777bf68be06598ea8"),
-        ("h: { k: @int, r: k, z: r }", "h: { k: 5 }", "_.h.z", "5", "9105eb305c6e673018c210a9915edc3a69c01c92d8fe15ff0e584b020fc05431"),
-        ("h: { a: { k: @int }, r: a.k }", "h: { a: { k: 5 } }", "_.h.r", "5", "3566681144d4df52740990e82daa652d391c568ae8f860dd5f9d7addeef7a34b"),
+        ("h: { k: @int, r: k }", "h: { k: 5 }", "_.h.r", "5", "214394961b9acdd0fab2f56ec5b34173357dda4dcc27242659cfb2236ba12d85"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9442c1a8a42308044508886839df77d0e2824a504b38444b386c90548a861096
+        ("h: { k: @int, r: k }", "h.k: 5", "_.h.r", "5", "214394961b9acdd0fab2f56ec5b34173357dda4dcc27242659cfb2236ba12d85"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9442c1a8a42308044508886839df77d0e2824a504b38444b386c90548a861096
+        ("h: { k: @int, r: [k] }", "h: { k: 5 }", "_.h.r", "[5]", "bed580d6d0e5fe1a025839618d4307268890272e7097eeeb9bfb0b77fb79dee1"), // AMENDED 2026-12-18 for Q-185 (the store form): was de95e2da2cad53be7d04e49b2247a50261f3f5b2a71a75c651ea94ad3da8c203
+        ("h: { k: @int, t: { u: k } }", "h: { k: 5 }", "_.h.t.u", "5", "886fa71a74dc0fc3b63826da2e52157c006c20fe14731cf6b9d10a85edfea126"), // AMENDED 2026-12-18 for Q-185 (the store form): was fd54cbddc4ddd0855b9cd03f6f3f082d907c232b5e57963b63069430d190fbfb
+        ("h: { k: @int, s: { r: ^.k } }", "h: { k: 5 }", "_.h.s.r", "5", "ee8a29a6469c88b416222410c65731f826bc0d2d86dbbb032452f6eca0ce7f85"), // AMENDED 2026-12-18 for Q-185 (the store form): was 931bc182ab7ffd241bddce6aa99af66d8eccb64dbd350bd8387e732173fd249b
+        ("h: { ~k: @int, r: k }", "h: { ~k: 5 }", "_.h.r", "5", "1f01969db0d1f6053808fda801e87c22ad346abb3ee03de6c11ad52cae4ed33b"), // AMENDED 2026-12-18 for Q-185 (the store form): was 8ce3d21b8d0c833bb98d4dca5bfc9806e73a4d8309eae8a8b2c69d4f03f10dfd
+        ("h: { k: @int, r: k | \"s\" }", "h: { k: 5 }", "_.h.r", "5 | \"s\"", "0247c896fa299bd1cd963c0f124768c4606bec32782220d559bbf4058cc0327a"), // AMENDED 2026-12-18 for Q-185 (the store form): was 39d26b0e1c8babb2e910dfd1b1bb2b0aaea1f89908440c5777bf68be06598ea8
+        ("h: { k: @int, r: k, z: r }", "h: { k: 5 }", "_.h.z", "5", "96bbbb5addbc3e80c5239c5993a94fd01cce9d23cdae272a51f8971d7404311c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9105eb305c6e673018c210a9915edc3a69c01c92d8fe15ff0e584b020fc05431
+        ("h: { a: { k: @int }, r: a.k }", "h: { a: { k: 5 } }", "_.h.r", "5", "ffa11f4954ae788c058f0938c0ffdf5f799c7f3a889ec34d00f23e31af469557"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3566681144d4df52740990e82daa652d391c568ae8f860dd5f9d7addeef7a34b
     ];
     let mut n = 0;
     for (w1, w2, q, want, root) in cases {
@@ -318,12 +318,12 @@ fn r4_a_large_record_met_reads_the_met_node_in_time() {
 fn r5_a_meet_left_for_the_node_read_back() {
     let mut bad = Vec::new();
     let cases = [
-        ("h: { k: @int, r: k } & { r: @int }", "h: { k: 5 }", "_.h.r", "5", "292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489"),
-        ("h: { k: @int, r: k } & { r: @int }", "h.k: 5", "_.h.r", "5", "292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489"),
+        ("h: { k: @int, r: k } & { r: @int }", "h: { k: 5 }", "_.h.r", "5", "0efb8e28164a87940b49c97831aa04511bf0b86fafa405874ac42dda4dbfb6f9"), // AMENDED 2026-12-18 for Q-185 (the store form): was 292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489
+        ("h: { k: @int, r: k } & { r: @int }", "h.k: 5", "_.h.r", "5", "0efb8e28164a87940b49c97831aa04511bf0b86fafa405874ac42dda4dbfb6f9"), // AMENDED 2026-12-18 for Q-185 (the store form): was 292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489
         ("h: { k: @int, r: k, r: @int }", "h: { k: 5 }", "_.h.r", "5", "5e8603ae2b279773f0fa7b8097d996be484a0bc656edb24ff9d676bef0d69bff"),
         ("h: { k: @int, r: [k] } & { r: [@int] }", "h: { k: 5 }", "_.h.r", "[5]", "183561f88c53df175f87b8719693f62741afe11c730e3eb3fd920db44e2dd3c7"),
-        ("h: { k: @int, r: k } & { k: @int, r: @int }", "h: { k: 5 }", "_.h.r", "5", "7e3f147f5860a5fb69852f7c2be0a07f3023f4c781c3672c25da1f01a315d636"),
-        ("h: { k: @int, s: { r: k } & { r: @int } }", "h: { k: 5 }", "_.h.s.r", "5", "e3d8a66b1c0321c86ced84823e4e8538d8c4e41c3eff3dc9c8038a011efe6561"),
+        ("h: { k: @int, r: k } & { k: @int, r: @int }", "h: { k: 5 }", "_.h.r", "5", "7277b1bc1445b2b2e5035852856a927d0942b352063c5b9eb5cd262bfe32e7a3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7e3f147f5860a5fb69852f7c2be0a07f3023f4c781c3672c25da1f01a315d636
+        ("h: { k: @int, s: { r: k } & { r: @int } }", "h: { k: 5 }", "_.h.s.r", "5", "0d5d8ccf8bab84c75337f8d5fe11034630374118d5ca0ab97d0246d2f8f14d2a"), // AMENDED 2026-12-18 for Q-185 (the store form): was e3d8a66b1c0321c86ced84823e4e8538d8c4e41c3eff3dc9c8038a011efe6561
     ];
     let mut n = 0;
     for (w1, w2, q, want, root) in cases {
@@ -400,11 +400,11 @@ fn r7_a_later_write_to_a_field_meets_in_the_met_node() {
         }
     }
     for (w1, w2, q, want, root) in [
-        ("h: { k: @int, r: k }", "h: { r: 6 }", "_.h.r", "6", "d41431b042f3c81745a286f917d3a333ba7687cdb773e35a9d4322222a70887c"),
+        ("h: { k: @int, r: k }", "h: { r: 6 }", "_.h.r", "6", "d6683024dd8ecb2f9bcd86cea0622c44b8a0730672f21037da41addde444aa2c"), // AMENDED 2026-12-18 for Q-185 (the store form): was d41431b042f3c81745a286f917d3a333ba7687cdb773e35a9d4322222a70887c
         ("h: { k: @int, s: { j: @int, r: k + 0, q: j } }", "h: { k: 5, s: { j: 6 } }", "[_.h.s.r, _.h.s.q]", "[5, 6]", "0ded09c75eb0db22038cf36fb2d379ff34bb9421ab5b97220c4bb0fe711034da"),
         // R-3: one meet `k & 1..`, not `(k & @int) & 1..` (r8).
-        ("h: { k: @int, r: k } & { r: @int }\nh: { r: 1.. }", "h: { k: 5 }", "_.h.r", "5", "72f54c06bfde2f63e1e811e06e4014eb86dbf6370653183566ad4c03dfbe48fa"),
-        ("r: { p: @int, s: p }", "r: { p: 5, s: @int }", "_.r", "{ p: 5 s: 5 }", "d5d5344cc8972420a20bb9c886a45e97858b17f7c0e3dde8d47df23d8d194919"),
+        ("h: { k: @int, r: k } & { r: @int }\nh: { r: 1.. }", "h: { k: 5 }", "_.h.r", "5", "4a94eee5f91f09a460f4ab2d0cd4fd55bcf100bb5fb959b3c11ccb54cdb1fdbd"), // AMENDED 2026-12-18 for Q-185 (the store form): was 72f54c06bfde2f63e1e811e06e4014eb86dbf6370653183566ad4c03dfbe48fa
+        ("r: { p: @int, s: p }", "r: { p: 5, s: @int }", "_.r", "{ p: 5 s: 5 }", "c6f1f1e90ab50d3756fb63765fd386d31742cb8068193f9334cabcc1d6b54757"), // AMENDED 2026-12-18 for Q-185 (the store form): was d5d5344cc8972420a20bb9c886a45e97858b17f7c0e3dde8d47df23d8d194919
     ] {
         let (got, roots) = three_ways(w1, w2, q);
         for (way, g) in ["one file", "two evolves", "two commits"].iter().zip(got) {
@@ -519,13 +519,13 @@ fn g2_roots_of_a_single_write_do_not_move() {
     let mut bad = Vec::new();
     let cases = [
         ("x: 0", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
-        ("h: { k: @int, r: k }", "609a2afbc64d274b0ca840576660f7b0afff568443cbed4ffb30e78419073c04"),
-        ("h: { k: 5, r: k }", "b62e3eaf828ec0353bdb2c06fb1520657cf89e88babb9776ce006120c7224525"),
-        ("h: { k: @int, t: { u: k } }", "d25d084ff29cb91d2f32eefca2e3f8fddcb1ba3b816cf8dd3e16a84bd3cee3e8"),
-        ("h: { k: @int, s: { r: ^.k } }", "4712b16242bf09a3fca5dc5a9bda6204dc0f43b308c0a9a95ed2466bb15376db"),
-        ("h: { ~k: @int, r: k }", "98b26cc680ac6bf80283e1f391992646adbd0ad5b4658b5267100e52e544cb49"),
+        ("h: { k: @int, r: k }", "bb87b7650a930ab0961438b78dc128d21800cfd41b8c2c5bbe8e590df67c05d5"), // AMENDED 2026-12-18 for Q-185 (the store form): was 609a2afbc64d274b0ca840576660f7b0afff568443cbed4ffb30e78419073c04
+        ("h: { k: 5, r: k }", "214394961b9acdd0fab2f56ec5b34173357dda4dcc27242659cfb2236ba12d85"), // AMENDED 2026-12-18 for Q-185 (the store form): was b62e3eaf828ec0353bdb2c06fb1520657cf89e88babb9776ce006120c7224525
+        ("h: { k: @int, t: { u: k } }", "1fb7fa4f44d524e606a9acf4bf1c7d2ad11401df64f709165110a01c5c333c88"), // AMENDED 2026-12-18 for Q-185 (the store form): was d25d084ff29cb91d2f32eefca2e3f8fddcb1ba3b816cf8dd3e16a84bd3cee3e8
+        ("h: { k: @int, s: { r: ^.k } }", "47160c7c1d98e5af4985bc85ff2850ea4206eed2a3e706b42611f911127f3ada"), // AMENDED 2026-12-18 for Q-185 (the store form): was 4712b16242bf09a3fca5dc5a9bda6204dc0f43b308c0a9a95ed2466bb15376db
+        ("h: { ~k: @int, r: k }", "e7b45d737d5d9433f4f5ad875337e079157c7692bae3394074ed4590cc69bc2c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 98b26cc680ac6bf80283e1f391992646adbd0ad5b4658b5267100e52e544cb49
         ("h: { k: 2, ...{ k: 1, q: k } }", "1846ad11a548c8a1fb906d1aa5b591c14e87457325d2214858361f7fec1cd6b9"),
-        ("r: { z: y }", "e7e469db391289d967964295bde01c816bbb6f879d66eb9cb446bb354f4d65d3"),
+        ("r: { z: y }", "012a9d4169cb5adf892cbd242e1a9008a1eacf5165db3f0f5c5f95cef05bf8c6"), // AMENDED 2026-12-18 for Q-185 (the store form): was e7e469db391289d967964295bde01c816bbb6f879d66eb9cb446bb354f4d65d3
     ];
     for (src, root) in cases {
         check(&mut bad, src, root_of(src), root);

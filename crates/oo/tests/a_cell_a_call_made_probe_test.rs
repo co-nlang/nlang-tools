@@ -58,9 +58,9 @@ const WANT_LIST_RING: &str = "c0 n1.z";
 const WANT_G1: &[(&str, &str)] = &[
     ("call chain 5", "e0 | c0 99150fd2a5c7970f | _.k0=[[[[[7]]]]] | _.k4=[7] | bytes 0"),
     ("records a call made", "e0 | c0 75489ced0f06cde8 | _.k0.v.w.v={ v: { v: 7 w: 7 } w: { v: 7 w: 7 } } | _.k3={ v: { v: 7 w: 7 } w: { v: 7 w: 7 } } | bytes 0"),
-    ("call ring 3", "e0 | c0 bf5baba597cab9e2 | _.n0.c0.v=1 | _.n2.c1.c0.v=1 | bytes 0"),
-    ("call ring 3 in halves", "e0 e0 | c0 bf5baba597cab9e2 | _.n0.c0.v=1 | _.n2.c1.c0.v=1 | bytes 0"),
-    ("an argument's effect field", "e0 | c0 5ee553e400460fd4 | _.m=2 ;; %effect: #io | _.r.a=\"alpha\" ;; %effect: #io | bytes 0"),
+    ("call ring 3", "e0 | c0 b5b54a8167138d4a | _.n0.c0.v=1 | _.n2.c1.c0.v=1 | bytes 0"), // AMENDED 2026-12-18 for Q-185 (the store form): was bf5baba597cab9e2
+    ("call ring 3 in halves", "e0 e0 | c0 b5b54a8167138d4a | _.n0.c0.v=1 | _.n2.c1.c0.v=1 | bytes 0"), // AMENDED 2026-12-18 for Q-185 (the store form): was bf5baba597cab9e2
+    ("an argument's effect field", "e0 | c0 5ee553e400460fd4 | _.m=2 | _.r.a=\"alpha\" ;; %effect: #io | bytes 0"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("a bottom a call made, read", "e0 | c0 dff8e8f9cd3c2827 | _.k0.v=7 | _.k0.z=_|_ ;; %cause: #conflict ;; Incompatible types: 1 vs 2 | bytes 0"),
     ("an inline record's effect, unread", "e0 | c0 0ba665fb71778403 | _.m=1 | bytes 1"),
 ];

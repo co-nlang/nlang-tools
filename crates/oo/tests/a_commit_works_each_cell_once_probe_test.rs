@@ -41,15 +41,15 @@ use std::time::{Duration, Instant};
 
 // g1: what v0.137.0 answers (measured on its tag build).
 const WANT_G1: &[(&str, &str)] = &[
-    ("a ring that reads an effect, two ways", r#"e0 | c0 630feb389e9345d2 | _.n0.w1.v=1 ;; %effect: #io | _.n0.w0.w1.g="alpha" ;; %effect: #io | bytes 0"#),
-    ("a ring through a call that reads an effect", r#"e0 | c0 a961a971641a4ebb | _.n0.c1.v=1 ;; %effect: #io | _.n0.c0.c1.g="alpha" ;; %effect: #io | bytes 0"#),
-    ("a ring through a list that reads an effect", r#"e0 | c0 db1456d7385ebb30 | _.n0.l1.0.v=1 ;; %effect: #io | _.n2.l0.0.g="alpha" ;; %effect: #io | bytes 0"#),
-    ("a node met where its effect is on the path, then by a call", r#"e0 | c0 0b01d419d4161d61 | _.z.0.y.g="alpha" ;; %effect: #io | _.n0.x.y.g="alpha" ;; %effect: #io | bytes 0"#),
-    ("an effect done once, read through a ring and a call", r#"e0 | c0 7e2ea419b3f81261 | _.z.0.w0.g=#true ;; %effect: #io | _.n1.w0.g=#true ;; %effect: #io | bytes 1"#),
-    ("a pure ring, two ways", r#"e0 | c0 2b6db40b0b6bb876 | _.n0.w1.w0.v=2 | bytes 0"#),
+    ("a ring that reads an effect, two ways", r#"e0 | c0 3deb3f59562f3cee | _.n0.w1.v=1 | _.n0.w0.w1.g="alpha" ;; %effect: #io | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("a ring through a call that reads an effect", r#"e0 | c0 a961a971641a4ebb | _.n0.c1.v=1 | _.n0.c0.c1.g="alpha" ;; %effect: #io | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("a ring through a list that reads an effect", r#"e0 | c0 58f7222a4d4587df | _.n0.l1.0.v=1 | _.n2.l0.0.g="alpha" ;; %effect: #io | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("a node met where its effect is on the path, then by a call", r#"e0 | c0 9e30c466423faa0b | _.z.0.y.g="alpha" ;; %effect: #io | _.n0.x.y.g="alpha" ;; %effect: #io | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 0b01d419d4161d61
+    ("an effect done once, read through a ring and a call", r#"e0 | c0 4f16f0e8961f848c | _.z.0.w0.g=#true ;; %effect: #io | _.n1.w0.g=#true ;; %effect: #io | bytes 1"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 7e2ea419b3f81261
+    ("a pure ring, two ways", r#"e0 | c0 83193122c1b8ba9f | _.n0.w1.w0.v=2 | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2b6db40b0b6bb876
     ("a chain of records a call makes", r#"e0 | c0 b66df7737aebc428 | _.k0.v.v.v={ v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: 7 } } } } } } } } } } } } } } } } } | _.k18={ v: { v: 7 } } | bytes 0"#),
-    ("a ring through a call that makes a record twice, committed half by half", r#"e0 | c0 4bf6045902ff147e | e0 | c0 b557e70a2f9f173d | _.n0.c0.p.v=1 ;; %effect: #io | _.n1.c0.p.c0.q.v=1 ;; %effect: #io | bytes 0"#),
-    ("a ring that reads an effect, two ways, committed half by half", r#"e0 | c0 b9bce2584bfb91eb | e0 | c0 dbd2b07847f49fa4 | _.n0.w0.v=1 ;; %effect: #io | _.n4.w0.w0.v=1 ;; %effect: #io | bytes 0"#),
+    ("a ring through a call that makes a record twice, committed half by half", r#"e0 | c0 4d116e51648ce026 | e0 | c0 31b8b445254bc1ef | _.n0.c0.p.v=1 | _.n1.c0.p.c0.q.v=1 | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+    ("a ring that reads an effect, two ways, committed half by half", r#"e0 | c0 3cbf5034182b0837 | e0 | c0 4b7dcdf19fa40ba2 | _.n0.w0.v=1 | _.n4.w0.w0.v=1 | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
 ];
 
 struct Ws {

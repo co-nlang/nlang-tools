@@ -494,36 +494,17 @@ fn g4_an_encoding_3_store_keeps_its_sentinel() {
     fs::write(oo_dir.join("objects").join(".legacy-fixture-anchor"), b"").expect("anchor");
 
     fs::write(d.path().join("main.n"), "app: { k1: 1 }\n").expect("write");
-    oo(d.path(), &["evolve", "main.n"]);
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a store below encoding 12 takes no write, and migrate
+    // does not advance encoding 3, so the write is refused naming no migrate and nothing lands:
+    // the rule its history is written under cannot change (was: two commits, the root naming
+    // the standard root 7038e2504b8ef4d4d267dd23b0989946c84303da34fb7e71d01c5b58caf37911, the
+    // sentinel kept by the second).
+    let ev = oo(d.path(), &["evolve", "main.n"]);
+    assert!(
+        ev.contains("does not advance") && !ev.contains("Run `oo migrate"),
+        "a write to an encoding-3 store must be refused, naming no migrate; got {ev:?}"
+    );
     let ci = oo(d.path(), &["commit", "-m", "one"]);
-    assert!(
-        ci.contains("Commit successful"),
-        "REACH: the encoding-3 store must accept a commit; got {ci:?}"
-    );
-
-    let st = oo(d.path(), &["status"]);
-    assert!(
-        !st.contains("self-contained"),
-        "an encoding-3 store is not pre-sentinel: its root must name a \
-         standard root. got {st:?}"
-    );
-    assert!(
-        // encoding=3 is below this engine's encoding, so the write is the
-        // frozen epoch (Q-083 R-1). The digest is the one v0.84.0 names.
-        st.contains("7038e2504b8ef4d4d267dd23b0989946c84303da34fb7e71d01c5b58caf37911"),
-        "the root must name the standard root its declaration can carry \
-         (REAL_03 §6.8, first two MUSTs). got {st:?}"
-    );
-
-    // The half that bites hardest: a second commit must not change the rule
-    // the store's history is already written under.
-    fs::write(d.path().join("main.n"), "app: { k1: 1, k2: 2 }\n").expect("write");
-    oo(d.path(), &["evolve", "main.n"]);
-    oo(d.path(), &["commit", "-m", "two"]);
-    let st2 = oo(d.path(), &["status"]);
-    assert!(
-        !st2.contains("self-contained"),
-        "a second commit silently dropped the sentinel this store's history \
-         was written under. got {st2:?}"
-    );
+    assert!(!ci.contains("Commit successful"), "a commit landed in an encoding-3 store: {ci:?}");
+    assert_eq!(fs::read_to_string(d.path().join(".oo/objects.format")).unwrap_or_default().trim(), "encoding=3");
 }

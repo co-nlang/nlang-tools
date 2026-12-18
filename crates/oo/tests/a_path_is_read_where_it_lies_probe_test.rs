@@ -294,59 +294,59 @@ fn cells() -> Vec<Cell> {
         ("a wrapper", vec![vec!["r: { %val: 5 }\nk: r.%val\nm: _.r.%val + 1"]], "e0/c0[]", vec![("_.k", "_"), ("_.m", "_"), ("_.r", "5")], "e948d9a644cfc932"),
         ("a #pure declaration", vec![vec!["r: { %effect: #pure, a: 1 }\nk: r.a\nm: _.r.a"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "1")], "e353e464d0199d5f"),
         ("a #pure declaration that lies", vec![vec!["r: { %effect: #pure, a: DRAW }\nk: r.a\nm: _.r.a"]], "e1/c1[no commit]", vec![("_.k", "_"), ("_.m", "_")], "-"),
-        ("a met record", vec![vec!["p: { a: 1, b: a + 1 }\nq: p & { c: b + 1 }\nk: q.c\nm: _.q.b\nn: q.b"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "2"), ("_.n", "2")], "8e7ccee6417d34ab"),
-        ("a met record, deep", vec![vec!["p: { s: { a: 1, b: a + 1 } }\nq: p & { s: { c: b + 1 } }\nk: q.s.c\nm: _.q.s.b"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "2")], "616f940dedeae789"),
+        ("a met record", vec![vec!["p: { a: 1, b: a + 1 }\nq: p & { c: b + 1 }\nk: q.c\nm: _.q.b\nn: q.b"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "2"), ("_.n", "2")], "6ca07d4e8c4087e1"), // AMENDED 2026-12-18 for Q-185 (the store form): was 8e7ccee6417d34ab
+        ("a met record, deep", vec![vec!["p: { s: { a: 1, b: a + 1 } }\nq: p & { s: { c: b + 1 } }\nk: q.s.c\nm: _.q.s.b"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "2")], "104516baa979f996"), // AMENDED 2026-12-18 for Q-185 (the store form): was 616f940dedeae789
         ("a record a call made", vec![vec!["mk: (s -> { a: s, b: { c: s } })\nx: mk 2\nk: x.b.c\nm: _.x.b.c + 1"]], "e0/c0[]", vec![("_.k", "2"), ("_.m", "3")], "ff3a90145cb9d80a"),
         ("a record a name reads as", vec![vec!["p: { a: 3 }\nx: p\nk: x.a\nm: _.x.a"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "3")], "d0d42f3d69dcb595"),
         ("a default", vec![vec!["t: { a: 1, _: 9 }\nk: t.b\nm: _.t.a\nn: _.t.b"]], "e0/c0[]", vec![("_.k", "_"), ("_.m", "1"), ("_.n", "_")], "59d01deb143faac2"),
-        ("a spread", vec![vec!["base: { a: 1 }\nr: { ...base, b: 2 }\nk: r.a\nm: _.r.b\nn: _.r.a"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "2"), ("_.n", "1")], "bd0d7e21d331319c"),
-        ("a spread of a later record", vec![vec!["r: { ...base, b: 2 }\nk: r.a"], vec!["base: { a: 1 }"]], "e0/c0[] e0/c0[]", vec![("_.k", "1"), ("_.r.a", "1")], "a7be56569fbc177e"),
+        ("a spread", vec![vec!["base: { a: 1 }\nr: { ...base, b: 2 }\nk: r.a\nm: _.r.b\nn: _.r.a"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "2"), ("_.n", "1")], "acc97643e33ce457"), // AMENDED 2026-12-18 for Q-185 (the store form): was bd0d7e21d331319c
+        ("a spread of a later record", vec![vec!["r: { ...base, b: 2 }\nk: r.a"], vec!["base: { a: 1 }"]], "e0/c0[] e0/c0[]", vec![("_.k", "1"), ("_.r.a", "1")], "e5a1edf55e625c09"), // AMENDED 2026-12-18 for Q-185 (the store form): was a7be56569fbc177e
         ("a missing field", vec![vec!["r: { a: 1 }\nk: r.q\nm: _.r.q\nn: _.r.a.q"]], "e0/c0[]", vec![("_.k", "_"), ("_.m", "_"), ("_.n", "_")], "690c14d829c8318d"),
         ("a union", vec![vec!["u: { a: 1 } | { a: 2 }\nk: u.a\nm: _.u.a"]], "e0/c0[]", vec![("_.k", "1 | 2"), ("_.m", "1 | 2")], "83a2be38f726869b"),
-        ("a private field", vec![vec!["r: { ~p: 1, a: ~p + 1 }\nk: r.a\nm: _.r.a"]], "e0/c0[]", vec![("_.k", "2"), ("_.m", "2"), ("_.r.~p", "_|_ ;; %cause: #private_access_violation")], "a0558315f4ccf728"),
-        ("two carets", vec![vec!["s: { z: 7, a: { b: { x: ^^.z } } }"]], "e0/c0[]", vec![("_.s.a.b.x", "7")], "c1b052000c67424a"),
-        ("a caret into a record", vec![vec!["s: { z: { w: 2 }, a: { x: ^.z.w } }"]], "e0/c0[]", vec![("_.s.a.x", "2")], "648e01362a0426f5"),
-        ("a caret to a missing name", vec![vec!["s: { a: { x: ^.q } }"]], "e0/c0[]", vec![("_.s.a.x", "_")], "08e886960050d1e0"),
+        ("a private field", vec![vec!["r: { ~p: 1, a: ~p + 1 }\nk: r.a\nm: _.r.a"]], "e0/c0[]", vec![("_.k", "2"), ("_.m", "2"), ("_.r.~p", "_|_ ;; %cause: #private_access_violation")], "86ad3a05d8a6f89e"), // AMENDED 2026-12-18 for Q-185 (the store form): was a0558315f4ccf728
+        ("two carets", vec![vec!["s: { z: 7, a: { b: { x: ^^.z } } }"]], "e0/c0[]", vec![("_.s.a.b.x", "7")], "84f447d069337315"), // AMENDED 2026-12-18 for Q-185 (the store form): was c1b052000c67424a
+        ("a caret into a record", vec![vec!["s: { z: { w: 2 }, a: { x: ^.z.w } }"]], "e0/c0[]", vec![("_.s.a.x", "2")], "635c1b08241938dc"), // AMENDED 2026-12-18 for Q-185 (the store form): was 648e01362a0426f5
+        ("a caret to a missing name", vec![vec!["s: { a: { x: ^.q } }"]], "e0/c0[]", vec![("_.s.a.x", "_")], "6f6a9242bfebd6e3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 08e886960050d1e0
         ("a caret past the root", vec![vec!["s: { a: ^^.z }"]], "e0/c0[#out_of_horizon at s.a]", vec![("_.s.a", "_|_ ;; %cause: #out_of_horizon")], "16b56f79d523f59c"),
-        ("a reference into a record", vec![vec!["r: { x: { y: 3 } }\nk: <<_.r.x>>\nm: k.y\nn: _.k.y"]], "e0/c0[]", vec![("_.m", "3"), ("_.n", "3")], "3fea9fd4b6dbad09"),
+        ("a reference into a record", vec![vec!["r: { x: { y: 3 } }\nk: <<_.r.x>>\nm: k.y\nn: _.k.y"]], "e0/c0[]", vec![("_.m", "3"), ("_.n", "3")], "2e05b0cca9819766"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3fea9fd4b6dbad09
         ("an effect in a record", vec![vec!["r: { d: DRAW }\nk: r.d\nm: _.r.d"]], "e0/c0[]", vec![("_.k = _.m", "#true ;; %effect: #nondet"), ("_.r.d = _.k", "#true ;; %effect: #nondet")], ""),
         ("an effect deep in a record", vec![vec!["r: { s: { d: DRAW } }\nk: r.s.d\nm: _.r.s.d"]], "e0/c0[]", vec![("_.k = _.m", "#true ;; %effect: #nondet")], ""),
         ("an effect written later", vec![vec!["k: r.d\nm: _.r.d + 0"], vec!["r: { d: DRAW }"]], "e0/c0[] e0/c0[]", vec![("_.k = _.r.d", "#true ;; %effect: #nondet"), ("_.m = _.k", "#true ;; %effect: #nondet")], ""),
         ("lengths", vec![vec!["l: [1, 2, 3]\nk: l.%len\nm: _.l.%len\nr: { a: 1, b: 2 }\nn: _.r.%len"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "3"), ("_.n", "_")], "9d273fcdb1207856"),
         ("kinds", vec![vec!["r: { a: 1 }\nk: _.r.%kind\nm: r.a.%kind"]], "e0/c0[]", vec![("_.k", "#combo"), ("_.m", "#data")], "f909a9296eb767d6"),
-        ("effect tags", vec![vec!["r: { a: 1, d: DRAW }\nk: _.r.a.%effect\nm: _.r.%effect"]], "e0/c0[]", vec![("_.k", "#pure ;; %effect: #nondet"), ("_.m", "#nondet ;; %effect: #nondet")], ""),
-        ("deep", vec![vec!["r: { a: { b: { c: 1 } } }\nk: r.a.b.c\nm: _.r.a.b"]], "e0/c0[]", vec![("_.k", "1"), ("_.m.c", "1"), ("_.m", "{ c: 1 }")], "6107ceb370757f66"),
+        ("effect tags", vec![vec!["r: { a: 1, d: DRAW }\nk: _.r.a.%effect\nm: _.r.%effect"]], "e0/c0[]", vec![("_.k", "#pure"), ("_.m", "#nondet")], ""), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+        ("deep", vec![vec!["r: { a: { b: { c: 1 } } }\nk: r.a.b.c\nm: _.r.a.b"]], "e0/c0[]", vec![("_.k", "1"), ("_.m.c", "1"), ("_.m", "{ c: 1 }")], "0c582e3ebe989273"), // AMENDED 2026-12-18 for Q-185 (the store form): was 6107ceb370757f66
         ("a record written later", vec![vec!["k: _.r.a + 1\nm: r.a + 2"], vec!["r: { a: 6 }"]], "e0/c0[] e0/c0[]", vec![("_.k", "7"), ("_.m", "8")], "538d69fde03ebc08"),
         ("a field written later", vec![vec!["r: { a: 6 }\nk: _.r.b"], vec!["r: { b: 7 }"]], "e0/c0[] e0/c0[]", vec![("_.k", "7"), ("_.r", "{ a: 6 b: 7 }")], "fb0c5cf9742f7454"),
-        ("a bottom in a record", vec![vec!["r: { a: 1 & 2 }\nk: r.a\nm: _.r.a"]], "e0/c0[#conflict at k #conflict at m #conflict at r.a]", vec![("_.k", "_|_ ;; %cause: #conflict"), ("_.m", "_|_ ;; %cause: #conflict")], "7ffdf8ff6a26a1cf"),
+        ("a bottom in a record", vec![vec!["r: { a: 1 & 2 }\nk: r.a\nm: _.r.a"]], "e0/c0[#conflict at k #conflict at m #conflict at r.a]", vec![("_.k", "_|_ ;; %cause: #conflict"), ("_.m", "_|_ ;; %cause: #conflict")], "a98460a397be0bf2"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7ffdf8ff6a26a1cf
         ("a late bottom through a path is refused", vec![vec!["k: _.r.a & 5"], vec!["r: { a: 6 }"]], "e0/c0[] e1/c1[no commit]", vec![("_.k", "5"), ("_.r.a", "_")], "b287dda4df05ea7c"),
         ("a function in a record", vec![vec!["r: { /f: (x -> x + 1) }\nk: r.f 2\nm: _.r.f 3"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "4")], "bf09aed8a8f51174"),
         ("functions reading a record", vec![vec!["r: { a: 4 }\nf: (x -> r.a + x)\ng: (x -> _.r.a + x)"]], "e0/c0[]", vec![("_.f 1", "5"), ("_.g 2", "6")], "47c01c2ac16c7059"),
         ("a dollar field", vec![vec!["f: (x -> { v: $, w: { u: $ } })\nk: (f 3).w.u"]], "e0/c0[]", vec![("_.k", "3"), ("(_.f 4).w.u", "4")], "958552ddaab3f27f"),
         ("the root as a record", vec![vec!["z: 1\nk: <<_.>>"]], "e0/c0[]", vec![("_.k.z", "1"), ("_.k.k.z", "1")], "62330c1854206903"),
-        ("a ring through records", vec![vec!["r: { a: _.s.b }\ns: { b: _.r.a }"]], "e0/c0[]", vec![("_.r.a", "_ ;; %cause: #static_cycle")], "6ead213de3533eaa"),
-        ("a record reading itself", vec![vec!["r: { a: 1, b: r.a + 1, c: _.r.b + 1 }"]], "e0/c0[]", vec![("_.r.c", "3")], "a5f5528a95ba3fee"),
-        ("a type", vec![vec!["k: @int.%name\nr: { t: @int }\nm: _.r.t.%name"]], "e0/c0[]", vec![("_.k", "\"int\""), ("_.m", "\"int\"")], "f9da30a35ef8e228"),
+        ("a ring through records", vec![vec!["r: { a: _.s.b }\ns: { b: _.r.a }"]], "e0/c0[]", vec![("_.r.a", "_ ;; %cause: #static_cycle")], "d1604832c5dae771"), // AMENDED 2026-12-18 for Q-185 (the store form): was 6ead213de3533eaa
+        ("a record reading itself", vec![vec!["r: { a: 1, b: r.a + 1, c: _.r.b + 1 }"]], "e0/c0[]", vec![("_.r.c", "3")], "ca96f576ff2a4e13"), // AMENDED 2026-12-18 for Q-185 (the store form): was a5f5528a95ba3fee
+        ("a type", vec![vec!["k: @int.%name\nr: { t: @int }\nm: _.r.t.%name"]], "e0/c0[]", vec![("_.k", "\"int\""), ("_.m", "\"int\"")], "16a48766f9241004"), // AMENDED 2026-12-18 for Q-185 (the store form): was f9da30a35ef8e228
         ("a prefixed name", vec![vec!["/p: { a: 2 }\nk: p.a\nm: _./p.a\nn: _.p.a"]], "e0/c0[]", vec![("_.k", "2"), ("_.m", "2"), ("_.n", "2")], "71352419e0bb6e27"),
         ("a config", vec![vec!["k: ~%Config.max_depth"]], "e0/c0[#missing_key at k]", vec![("_.k", "_|_ ;; %cause: #missing_key")], "aaa3a466bd9b909a"),
         ("a table", vec![vec!["t: { (n: @int) -> n + 1 }\nk: t.a"]], "e1/c1[no commit]", vec![("_.k", "_")], "-"),
         // A record written twice is one node met: a field that reads a name of
         // the node reads it on the node met (`rebind_to_met`).
-        ("a record written twice", vec![vec!["a: { k: @int, r: k }\na: { k: 5, r: 5 | 6 }\nm: _.a.r\nn: a.r"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "5"), ("_.a.r", "5")], "3b3cd202098fc481"),
+        ("a record written twice", vec![vec!["a: { k: @int, r: k }\na: { k: 5, r: 5 | 6 }\nm: _.a.r\nn: a.r"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "5"), ("_.a.r", "5")], "f7f0a04ac4b70a5e"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3b3cd202098fc481
         ("a record written twice, deep", vec![vec!["c: { k: @int, s: { j: @int, r: k + 0, q: j } }\nc: { k: 5, s: { j: 6 } }\nm: _.c.s.r\nn: c.s.q"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "6"), ("_.c.s.q", "6"), ("_.c.s.r", "5")], "a8b62ef1a6aa6deb"),
-        ("a record written twice, two files", vec![vec!["a: { k: @int, r: k }", "a: { k: 5 }\nm: _.a.r\nn: a.r"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "5"), ("_.a.r", "5")], "29d9bfa0eb079497"),
-        ("a record written twice, two commits", vec![vec!["a: { k: @int, r: k + 1 }"], vec!["a: { k: 5 }\nm: _.a.r\nn: a.r"]], "e0/c0[] e0/c0[]", vec![("_.m", "6"), ("_.n", "6"), ("_.a.r", "6")], "0991396da1cdf51f"),
-        ("an inner record of a met record reads the node", vec![vec!["s: { k: @int, t: { r: k } }\ns: { k: 5 }\nm: _.s.t.r\nn: s.t.r"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "5"), ("_.s.t.r", "5")], "7ed10bfacf94761a"),
-        ("an inner record of a met record, two commits", vec![vec!["s: { k: @int, t: { r: k + 1 } }"], vec!["s: { k: 5 }\nm: _.s.t.r\nn: s.t.r"]], "e0/c0[] e0/c0[]", vec![("_.m", "6"), ("_.n", "6"), ("_.s.t.r", "6")], "243eccfba4fbd726"),
+        ("a record written twice, two files", vec![vec!["a: { k: @int, r: k }", "a: { k: 5 }\nm: _.a.r\nn: a.r"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "5"), ("_.a.r", "5")], "b4ca964551992789"), // AMENDED 2026-12-18 for Q-185 (the store form): was 29d9bfa0eb079497
+        ("a record written twice, two commits", vec![vec!["a: { k: @int, r: k + 1 }"], vec!["a: { k: 5 }\nm: _.a.r\nn: a.r"]], "e0/c0[] e0/c0[]", vec![("_.m", "6"), ("_.n", "6"), ("_.a.r", "6")], "8aabb8660bd26fc1"), // AMENDED 2026-12-18 for Q-185 (the store form): was 0991396da1cdf51f
+        ("an inner record of a met record reads the node", vec![vec!["s: { k: @int, t: { r: k } }\ns: { k: 5 }\nm: _.s.t.r\nn: s.t.r"]], "e0/c0[]", vec![("_.m", "5"), ("_.n", "5"), ("_.s.t.r", "5")], "268c7273b26d2852"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7ed10bfacf94761a
+        ("an inner record of a met record, two commits", vec![vec!["s: { k: @int, t: { r: k + 1 } }"], vec!["s: { k: 5 }\nm: _.s.t.r\nn: s.t.r"]], "e0/c0[] e0/c0[]", vec![("_.m", "6"), ("_.n", "6"), ("_.s.t.r", "6")], "fac1b5a016883610"), // AMENDED 2026-12-18 for Q-185 (the store form): was 243eccfba4fbd726
         ("a spread of a met record's inner record", vec![vec!["s: { t: { j: 1 } }\n...s.t"], vec!["s.t.k: 2"]], "e0/c0[] e0/c0[]", vec![("_.k", "2"), ("_.j", "1"), ("_.s.t", "{ j: 1 k: 2 }")], "f24b67a27d6ee8ff"),
         // A path through a record carries the record's effect.
-        ("a pure field of a record with a draw", vec![vec!["r: { a: 1, d: DRAW }\nk: _.r.a\nm: r.a"]], "e0/c0[]", vec![("_.k", "1 ;; %effect: #nondet"), ("_.m", "1 ;; %effect: #nondet"), ("_.r.a", "1 ;; %effect: #nondet")], ""),
-        ("a pure field of a record a draw made", vec![vec!["mk: (s -> { a: s, d: DRAW })\nx: mk 1\nk: _.x.a\nm: x.a"]], "e0/c0[]", vec![("_.k", "1 ;; %effect: #nondet"), ("_.m", "1 ;; %effect: #nondet"), ("_.x.a", "1 ;; %effect: #nondet")], ""),
+        ("a pure field of a record with a draw", vec![vec!["r: { a: 1, d: DRAW }\nk: _.r.a\nm: r.a"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "1"), ("_.r.a", "1")], ""), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+        ("a pure field of a record a draw made", vec![vec!["mk: (s -> { a: s, d: DRAW })\nx: mk 1\nk: _.x.a\nm: x.a"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "1"), ("_.x.a", "1")], ""), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
         // A `%len` stored is not the length (Q-161); a record's waits (I-361).
         ("a %len written into a record", vec![vec!["r: { a: 1, %kind: 7, %len: 9 }\nk: _.r.%len\nm: r.%len\nn: _.r.%kind"]], "e0/c0[]", vec![("_.k", "_"), ("_.m", "_"), ("_.n", "7"), ("_.r.%len", "_")], "19a40361dfd28300"),
         ("a list a builtin made", vec![vec!["l: ~%List./range (0, 4)\nk: _.l.%len\nm: l.%len\nn: _.l.2"]], "e0/c0[]", vec![("_.k", "4"), ("_.m", "4"), ("_.n", "2"), ("_.l.%len", "4")], "397b36b8b7776177"),
-        ("a spread of a record written after it", vec![vec!["r: { ...base, b: 2 }\nk: _.r.a\nm: r.a\nbase: { a: 1 }"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "1"), ("_.r.a", "1")], "41b41e9e4a3c40f2"),
-        ("a record a name reads as, read later", vec![vec!["p: { a: 3, b: { c: 4 } }\nx: p"], vec!["k: _.x.b.c\nm: x.b.c"]], "e0/c0[] e0/c0[]", vec![("_.k", "4"), ("_.m", "4"), ("_.x.b.c", "4")], "46d022bb89763d41"),
+        ("a spread of a record written after it", vec![vec!["r: { ...base, b: 2 }\nk: _.r.a\nm: r.a\nbase: { a: 1 }"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "1"), ("_.r.a", "1")], "8ca3ea303106a8f3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 41b41e9e4a3c40f2
+        ("a record a name reads as, read later", vec![vec!["p: { a: 3, b: { c: 4 } }\nx: p"], vec!["k: _.x.b.c\nm: x.b.c"]], "e0/c0[] e0/c0[]", vec![("_.k", "4"), ("_.m", "4"), ("_.x.b.c", "4")], "8ecfdc9d7a93635b"), // AMENDED 2026-12-18 for Q-185 (the store form): was 46d022bb89763d41
     ]
 }
 
@@ -354,7 +354,7 @@ fn long_cells() -> Vec<(&'static str, String, &'static str, &'static str, &'stat
     let past = std::iter::once("k0: { a: 1 }".to_string()).chain((1..300).map(|i| format!("k{i}: {{ a: _.k{}.a }}", i - 1))).collect::<Vec<_>>().join("\n");
     let chain = std::iter::once("k0: 1".to_string()).chain((1..120).map(|i| format!("k{i}: _.k{}", i - 1))).collect::<Vec<_>>().join("\n");
     vec![
-        ("a path past the depth limit", past, "_.k299.a", "1", "131d6469c8d257e6"),
+        ("a path past the depth limit", past, "_.k299.a", "1", "6a616c7ff89cb0ca"), // AMENDED 2026-12-18 for Q-185 (the store form): was 131d6469c8d257e6
         ("a chain of paths", chain, "_.k119", "1", "ea1bdfb9e3792379"),
     ]
 }
@@ -423,14 +423,14 @@ fn r2_what_a_path_reads_is_what_it_read() {
 fn r3_files_of_readers_keep_their_roots() {
     let mut bad = Vec::new();
     let roots: &[(&str, &str)] = &[
-        ("records over the root", "cd928327a81a9e91"),
-        ("records over a reference", "4d64b2e6b8c9412f"),
+        ("records over the root", "ac1b99074514c283"), // AMENDED 2026-12-18 for Q-185 (the store form): was cd928327a81a9e91
+        ("records over a reference", "0d65c6c759375066"), // AMENDED 2026-12-18 for Q-185 (the store form): was 4d64b2e6b8c9412f
         ("recipes over the root", "2d9e2d72ff0f1121"),
         ("lists over the root", "70b283d4b4144ff5"),
         ("fields of one record by name", "96c73ed94806a879"),
         ("fields of one record through the root", "19a66398a77f9542"),
         ("one field of one record", "f6c938a377e445eb"),
-        ("siblings through the parent", "94a7d8c556dafe20"),
+        ("siblings through the parent", "903f38f661130167"), // AMENDED 2026-12-18 for Q-185 (the store form): was 94a7d8c556dafe20
     ];
     for (kind, want) in roots.iter() {
         let w = Ws::new(&format!("r3-{}", kind.replace(' ', "-")), "2");

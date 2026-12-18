@@ -519,7 +519,7 @@ fn g2_the_roots_of_small_writes_do_not_move() {
     let mut bad = Vec::new();
     for (src, want) in [
         ("x: 0", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
-        ("h: { a: 1, b: a + 1 }", "2284caf43b29be83c7b90aee891418b43fcd91b8495819d95f70ff43f54a0e5e"),
+        ("h: { a: 1, b: a + 1 }", "979efb363d1e3db68443a473501e8f74625fe31de43997b895b8bfff4c75b616"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2284caf43b29be83c7b90aee891418b43fcd91b8495819d95f70ff43f54a0e5e
         ("h: { a: 1, b: 2 }", "3525d353584d8f2523cedad36edec0385aa208f09003f8c6db60ea5d327e0006"),
         ("t: { @{ @int }: 1, _: 0 }", "b6130220f9d82a6d1a5686b41c622853a844aa649ac056e81c4871b525c3e582"),
         ("f: (x -> x + 1)", "258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f"),

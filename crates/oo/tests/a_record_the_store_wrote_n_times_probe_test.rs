@@ -199,7 +199,7 @@ fn r2_a_reading_record_keeps_its_address_in_fewer_bytes() {
     let w = Ws::new("r2");
     let fields: Vec<String> = (0..200).map(|i| format!("x{i}: d.b")).collect();
     check(&mut bad, "commit", w.commit(&format!("d: {{ b: 3 }}\nq: {{ {} }}\n", fields.join(", "))), "");
-    check(&mut bad, "root", w.root(), "e849c890d68f17f573cdd375aeefb0352efc05b368d1b1524d91432a9c9679f5");
+    check(&mut bad, "root", w.root(), "3bb70fa8c8850f03637c7c81082224a2236e614e2a4724b5ae78992ce04d6a51"); // AMENDED 2026-12-18 for Q-185 (the store form): was e849c890d68f17f573cdd375aeefb0352efc05b368d1b1524d91432a9c9679f5
     let b = root_file_bytes(&w);
     check(&mut bad, &format!("root file {b} bytes under 100000"), (b > 0 && b < 100_000).to_string(), "true");
     check(&mut bad, "_.q.x199", w.eval("_.q.x199"), "3");
@@ -216,7 +216,7 @@ fn r3_an_old_store_keeps_its_form_until_migrate() {
     let w = Ws::new("r3-new");
     check(&mut bad, "new store", w.commit("r: { y: 1, z: y }\n"), "");
     let decl = fs::read_to_string(w.ws.join(".oo").join("objects.format")).unwrap_or_default();
-    check(&mut bad, "new store declares", decl.trim().to_string(), "encoding=11"); // AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    check(&mut bad, "new store declares", decl.trim().to_string(), "encoding=12"); // AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
     let (_, shared) = bytes_under(&w, "", "__nlang_frame");
     check(&mut bad, "new store shares frames", shared.to_string(), "true");
 
@@ -225,19 +225,21 @@ fn r3_an_old_store_keeps_its_form_until_migrate() {
     fs::create_dir_all(&oo).unwrap();
     fs::write(oo.join("objects.format"), "encoding=7\n").unwrap();
     fs::write(oo.join("format"), "layout=9\n").unwrap();
-    check(&mut bad, "old store: commit", w.commit("r: { y: 1, z: y }\n"), "");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by name
+    // and writes nothing (was: written in the inline form, _.r.z 1).
+    check(&mut bad, "old store: commit refused, naming the migrate", w.commit("r: { y: 1, z: y }\n").contains("oo migrate --grant migrate").to_string(), "true");
     let (_, shared) = bytes_under(&w, "", "__nlang_frame");
     check(&mut bad, "old store writes inline", shared.to_string(), "false");
-    check(&mut bad, "old store: _.r.z", w.eval("_.r.z"), "1");
+    check(&mut bad, "old store: _.r.z", w.eval("_.r.z"), "_");
     let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     check(&mut bad, "migrate rc", rc.to_string(), "0");
-    check(&mut bad, "migrate names the lockout", o.contains("v0.95.0 through v0.118.0").to_string(), "true"); // AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    check(&mut bad, "migrate names the lockout", o.contains("v0.95.0 through v0.183.0").to_string(), "true"); // AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): the lockout runs to v0.183.0 (encoding 12)
     let decl = fs::read_to_string(oo.join("objects.format")).unwrap_or_default();
-    check(&mut bad, "migrated declares", decl.trim().to_string(), "encoding=11"); // AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    check(&mut bad, "migrated declares", decl.trim().to_string(), "encoding=12"); // AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
     check(&mut bad, "after migrate: commit", w.commit("u: { y: 2, w: y }\n"), "");
     let (_, shared) = bytes_under(&w, "", "__nlang_frame");
     check(&mut bad, "after migrate shares frames", shared.to_string(), "true");
-    check(&mut bad, "after migrate: _.r.z", w.eval("_.r.z"), "1");
+    check(&mut bad, "after migrate: _.r.z", w.eval("_.r.z"), "_"); // AMENDED 2026-12-18 for Q-185 (ruling 8): nothing was written before the migrate
     check(&mut bad, "after migrate: _.u.w", w.eval("_.u.w"), "2");
     verdict(bad, 13);
 }
@@ -260,10 +262,10 @@ fn g1_addresses_do_not_move() {
     };
     let cases = [
         ("lit 50", format!("r: {}\n", record(50, "f")), "b8d6b5ce6e077004e1076117d72e9f1f808af34f787d4f27fe39c9e0876856bd"),
-        ("readings 50", readings(50), "fa145747064beffb0b8c51306bfbe766f99eab90558affdbbd5055725c8ab0bb"),
-        ("chain 50", chain, "4e9f36efcb01cac63de25aefb5f9deb0d40126e62abb039939c776f30ff01475"),
-        ("mixed", "d: { b: 3 }\nc: { b: 3, k: 1 }\n...c\nr: { y: 1, z: y, w: d.b, f: (x -> x + y) }\nq: r.z + 1\n".to_string(), "ce0bfefee6d64baea5a6ff9a737eb8a51ea55a3629e6c7e91b4a5d85c7ea3a97"),
-        ("readings 200", readings(200), "cfe9e46ec7dab50417a5600206067423e53186358c8aed3beefea6000231bf2f"),
+        ("readings 50", readings(50), "d57fcb732569a14c56b6858506e59f6b7492828a57e34f88cd2263380f71d8fb"), // AMENDED 2026-12-18 for Q-185 (the store form): was fa145747064beffb0b8c51306bfbe766f99eab90558affdbbd5055725c8ab0bb
+        ("chain 50", chain, "34d9cf2969a0efd1cc2ca60f33a7107154c0c889e42d9661d0cd84b59bb1ed54"), // AMENDED 2026-12-18 for Q-185 (the store form): was 4e9f36efcb01cac63de25aefb5f9deb0d40126e62abb039939c776f30ff01475
+        ("mixed", "d: { b: 3 }\nc: { b: 3, k: 1 }\n...c\nr: { y: 1, z: y, w: d.b, f: (x -> x + y) }\nq: r.z + 1\n".to_string(), "3872087a9a34afa13956e1760326eaa93cac038de4011ce62925336617748c2c"), // AMENDED 2026-12-18 for Q-185 (the store form): was ce0bfefee6d64baea5a6ff9a737eb8a51ea55a3629e6c7e91b4a5d85c7ea3a97
+        ("readings 200", readings(200), "9f3ec537397fba9d7d3f4ab12e3c8ba893723037824c632cb06a69b33a2bd2e0"), // AMENDED 2026-12-18 for Q-185 (the store form): was cfe9e46ec7dab50417a5600206067423e53186358c8aed3beefea6000231bf2f
     ];
     for (name, src, root) in cases {
         let w = Ws::new(&format!("g1-{}", name.replace(' ', "-")));
@@ -319,7 +321,11 @@ fn g2_readings_are_as_before() {
 #[test]
 fn r4_a_peer_does_not_choose_the_form() {
     let mut bad = Vec::new();
-    for (own, peer, want) in [("7", "8", "false"), ("8", "7", "true")] {
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): own 7 refuses the write by name whatever the peer (12)
+    // opens; own 12 with a peer of 7 shares frames (was: own 7 + peer 8 wrote inline, own 8 +
+    // peer 7 shared).
+    for (own, peer, want) in [("7", "12", "false"), ("12", "7", "true")] {
+        let ok = own == "12";
         let w = Ws::new(&format!("r4-{own}-{peer}"));
         let p = w.root.join("peer");
         for (dir, enc) in [(w.ws.join(".oo"), own), (p.join(".oo"), peer)] {
@@ -328,13 +334,13 @@ fn r4_a_peer_does_not_choose_the_form() {
             fs::write(dir.join("format"), "layout=9\n").unwrap();
         }
         let src = format!("p: ~%Discovery./connect(\"pp\", \"{}\")\nr: {{ y: 1, z: y }}\n", p.display());
-        let (rc, _) = w.evolve(&src);
-        check(&mut bad, &format!("own {own}, peer {peer}: evolve"), rc.to_string(), "0");
+        let (rc, o) = w.evolve(&src);
+        check(&mut bad, &format!("own {own}, peer {peer}: evolve | names the migrate"), format!("{rc} | {}", o.contains("oo migrate --grant migrate")), if ok { "0 | false" } else { "1 | true" });
         let (_, shared) = bytes_under(&w, "", "__nlang_frame");
         check(&mut bad, &format!("own {own}, peer {peer}: universe shares frames"), shared.to_string(), want);
         let (o, rc) = w.oo(&["commit", "-m", "a"]);
-        check(&mut bad, &format!("own {own}, peer {peer}: commit {}", squash(&o).chars().take(60).collect::<String>()), rc.to_string(), "0");
-        check(&mut bad, &format!("own {own}, peer {peer}: _.r.z"), w.eval("_.r.z"), "1");
+        check(&mut bad, &format!("own {own}, peer {peer}: commit {}", squash(&o).chars().take(60).collect::<String>()), (rc == 0).to_string(), if ok { "true" } else { "false" });
+        check(&mut bad, &format!("own {own}, peer {peer}: _.r.z"), w.eval("_.r.z"), if ok { "1" } else { "_" });
     }
     verdict(bad, 8);
 }
@@ -347,21 +353,25 @@ fn r4_a_peer_does_not_choose_the_form() {
 #[test]
 fn r5_reading_a_root_by_address_does_not_choose_the_form() {
     let mut bad = Vec::new();
-    for (own, want) in [("7", "false"), ("8", "true")] {
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a store below encoding 12 is not written. Own 7 is
+    // seeded by this engine and then declares 7: the evolve that reads a root by address is
+    // refused by name; own 12 shares frames (was: own 7 wrote inline, own 8 shared).
+    for (own, want) in [("7", "false"), ("12", "true")] {
+        let ok = own == "12";
         let w = Ws::new(&format!("r5-{own}"));
         let oo = w.ws.join(".oo");
-        fs::create_dir_all(&oo).unwrap();
-        fs::write(oo.join("objects.format"), format!("encoding={own}\n")).unwrap();
-        fs::write(oo.join("format"), "layout=9\n").unwrap();
         check(&mut bad, &format!("own {own}: seed"), w.commit("x: 1\n"), "");
+        if !ok {
+            fs::write(oo.join("objects.format"), format!("encoding={own}\n")).unwrap();
+        }
         let root = w.root();
-        let (rc, _) = w.evolve(&format!("q: _{{sha256:{root}}}.x\nr: {{ y: 1, z: y }}\n"));
-        check(&mut bad, &format!("own {own}: evolve"), rc.to_string(), "0");
+        let (rc, o) = w.evolve(&format!("q: _{{sha256:{root}}}.x\nr: {{ y: 1, z: y }}\n"));
+        check(&mut bad, &format!("own {own}: evolve | names the migrate"), format!("{rc} | {}", o.contains("oo migrate --grant migrate")), if ok { "0 | false" } else { "1 | true" });
         let (_, shared) = bytes_under(&w, "", "__nlang_frame");
         check(&mut bad, &format!("own {own}: universe shares frames"), shared.to_string(), want);
         let (o, rc) = w.oo(&["commit", "-m", "b"]);
-        check(&mut bad, &format!("own {own}: commit {}", squash(&o).chars().take(60).collect::<String>()), rc.to_string(), "0");
-        check(&mut bad, &format!("own {own}: _.q"), w.eval("_.q"), "1");
+        check(&mut bad, &format!("own {own}: commit {}", squash(&o).chars().take(60).collect::<String>()), (rc == 0).to_string(), if ok { "true" } else { "false" });
+        check(&mut bad, &format!("own {own}: _.q"), w.eval("_.q"), if ok { "1" } else { "_" });
     }
     verdict(bad, 10);
 }

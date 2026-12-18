@@ -275,7 +275,7 @@ fn r4_patterns_that_differ_by_axis_are_two_branches() {
 fn r5_a_store_this_engine_creates_declares_encoding_6() {
     let fresh = Ws::new("r5");
     fresh.commit("x: 0\n");
-    assert_eq!(fresh.objects_format(), "encoding=11"); // AMENDED 2026-10-19 for Q-093 (D112); AMENDED 2026-10-21 for Q-097 (D114): encoding 8; AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    assert_eq!(fresh.objects_format(), "encoding=12"); // AMENDED 2026-10-19 for Q-093 (D112); AMENDED 2026-10-21 for Q-097 (D114): encoding 8; AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
 }
 
 /// The new identity red lines. Each is the root the reference encoding
@@ -331,6 +331,9 @@ fn g1_an_epoch_1_store_opens_and_answers() {
 #[test]
 fn g2_an_epoch_1_store_keeps_its_history_after_a_write() {
     let w = Ws::epoch1("g2");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written.
+    let (m, rc) = w.oo(&["migrate", "--grant", "migrate"]);
+    assert_eq!(rc, 0, "migrate: {m}");
     w.commit("y: 1\n");
     assert_ne!(w.head(), "", "HEAD");
     let (log, rc) = w.oo(&["log"]);
@@ -409,7 +412,10 @@ fn g5_the_fixture_is_the_real_one() {
 #[test]
 fn g6_an_ordinary_write_moves_no_declaration() {
     let w = Ws::epoch1("g6");
-    w.commit("y: 1\n");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): the ordinary write is refused by name; it moves no declaration.
+    fs::write(w.ws.join("a.n"), "y: 1\n").unwrap();
+    let (o, rc) = w.oo(&["evolve", "a.n"]);
+    assert!(rc != 0 && o.contains("oo migrate --grant migrate"), "a write to an epoch-1 store was not refused by name: {o}");
     assert_eq!(read_decl(&w, "format"), "layout=9");
     assert_eq!(read_decl(&w, "objects.format"), "encoding=5", "an ordinary commit advanced the encoding");
 }
@@ -422,7 +428,11 @@ fn r7_a_pin_an_epoch_1_store_cannot_hold_is_refused_by_name() {
     // AMENDED 2026-11-05 for Q-124 (D128): a pin writes the leaves of an open record and keeps the
     // siblings, so `t: { @int: 1 }` over `{ int: 1 }` keeps `int`. A cocoon is a leaf: pinned whole.
     let w = Ws::epoch1("r7");
-    w.commit("c: {{ int: 1 }}\n");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): every write to a store below encoding 12 is refused by
+    // name, the first one too; the record is written after the migrate.
+    fs::write(w.ws.join("a.n"), "c: {{ int: 1 }}\n").unwrap();
+    let (o, rc) = w.oo(&["evolve", "a.n"]);
+    assert!(rc != 0 && o.contains("oo migrate --grant migrate"), "a write to an epoch-1 store was not refused by name: {o}");
     let head = w.head();
     fs::write(w.ws.join("b.n"), "c: {{ @int: 1 }}\n").unwrap();
     let (e, erc) = w.oo(&["evolve", "--pin", "--grant", "pin", "b.n"]);
@@ -430,12 +440,13 @@ fn r7_a_pin_an_epoch_1_store_cannot_hold_is_refused_by_name() {
     assert_ne!(crc, 0, "the pin was accepted into an epoch-1 store: {c}");
     assert!(c.contains("migrate"), "the refusal must name the migrate: {c}");
     assert_eq!(w.head(), head, "HEAD moved");
-    assert_eq!(w.eval("_.c"), "{{ int: 1 }}");
+    assert_eq!(w.eval("_.c"), "_"); // AMENDED 2026-12-18 for Q-185 (ruling 8): nothing was written
     assert_eq!(read_decl(&w, "objects.format"), "encoding=5");
 
     let (m, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     assert_eq!(rc, 0, "migrate: {m}");
-    assert_eq!(read_decl(&w, "objects.format"), "encoding=11"); // AMENDED 2026-10-19 for Q-093 (D112); AMENDED 2026-10-21 for Q-097 (D114): encoding 8; AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    assert_eq!(read_decl(&w, "objects.format"), "encoding=12"); // AMENDED 2026-10-19 for Q-093 (D112); AMENDED 2026-10-21 for Q-097 (D114): encoding 8; AMENDED 2026-10-22 for Q-099 (D115): encoding 9; AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
+    w.commit("c: {{ int: 1 }}\n"); // AMENDED 2026-12-18 for Q-185 (ruling 8): written after the migrate
     if erc != 0 {
         let (o, rc) = w.oo(&["evolve", "--pin", "--grant", "pin", "b.n"]);
         assert_eq!(rc, 0, "pin evolve after migrate: {o}");
@@ -512,17 +523,21 @@ fn r11_the_way_out_a_refusal_names_exists() {
     let (m, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     assert_eq!(rc, 0, "layout migrate: {m}");
     assert_eq!(read_decl(&w, "objects.format"), "encoding=3", "precondition: migrate keeps encoding=3: {m}");
-    // AMENDED 2026-11-05 for Q-124 (D128): a pin writes the leaves of an open record and keeps the
-    // siblings, so `t: { @int: 1 }` over `{ int: 1 }` keeps `int`. A cocoon is a leaf: pinned whole.
-    w.commit("c: {{ int: 1 }}\n");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): every write to encoding=3 is refused, and migrate does
+    // not advance encoding=3 (O63), so the refusal names no migrate: the store is read, not
+    // written; a second migrate leaves it as it is and the write is refused again (was: the
+    // record written, then the pin refused as #identity_collision).
     let head = w.head();
-    fs::write(w.ws.join("b.n"), "c: {{ @int: 1 }}\n").unwrap();
-    let (e, erc) = w.oo(&["evolve", "--pin", "--grant", "pin", "b.n"]);
-    let (c, crc) = if erc == 0 { w.oo(&["commit", "--grant", "pin", "-m", "b"]) } else { (e.clone(), erc) };
-    assert_ne!(crc, 0, "the pin was accepted into an encoding=3 store: {c}");
-    assert!(c.contains("#identity_collision"), "the refusal must be named: {c}");
+    fs::write(w.ws.join("a.n"), "c: {{ int: 1 }}\n").unwrap();
+    let (c, crc) = w.oo(&["evolve", "a.n"]);
+    assert_ne!(crc, 0, "a write was accepted into an encoding=3 store: {c}");
+    assert!(!c.contains("Run `oo migrate") && c.contains("does not advance"), "the refusal names a migrate that does not advance encoding=3: {c}");
+    let (m, rc) = w.oo(&["migrate", "--grant", "migrate"]);
+    assert_eq!(rc, 0, "second migrate: {m}");
+    assert_eq!(read_decl(&w, "objects.format"), "encoding=3", "a second migrate moved encoding=3: {m}");
+    let (c2, crc2) = w.oo(&["evolve", "a.n"]);
+    assert!(crc2 != 0 && c2.contains("does not advance"), "after a second migrate: {c2}");
     assert_eq!(w.head(), head, "HEAD moved");
-    assert_eq!(w.eval("_.c"), "{{ int: 1 }}");
     if c.contains("run `oo migrate") {
         let (m, rc) = w.oo(&["migrate", "--grant", "migrate"]);
         assert_eq!(rc, 0, "migrate: {m}");

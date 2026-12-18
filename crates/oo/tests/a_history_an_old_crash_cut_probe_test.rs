@@ -333,9 +333,13 @@ fn g6_real_stores_continued_and_migrated_collect() {
     for f in FIXTURES {
         let w = Ws::from_fixture(&format!("g6-{f}"), f);
         let before = w.head();
-        w.committed("c.n", "c: 3\n");
+        // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by
+        // name; gc collects the store as it is (was: continued by a commit first).
+        fs::write(w.ws.join("c.n"), "c: 3\n").unwrap();
+        let (o, rc) = w.oo(&["evolve", "c.n"]);
+        assert!(rc != 0 && o.contains("oo migrate --grant migrate"), "{f}: a write to an old store was not refused by name: {o}");
         let (o, rc) = w.oo(&["gc", "--grant", "gc"]);
-        assert_eq!(rc, 0, "{f}: gc refused a continued real store: {o}");
+        assert_eq!(rc, 0, "{f}: gc refused a real store: {o}");
         assert!(w.object_present(&before), "{f}: the fixture's head was collected: {o}");
         w.ok(&["migrate", "--grant", "migrate"]);
         w.committed("d.n", "d: 4\n");

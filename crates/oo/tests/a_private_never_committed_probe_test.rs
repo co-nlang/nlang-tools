@@ -305,8 +305,8 @@ fn g2_other_roots_do_not_move() {
     for (i, (src, want)) in [
         ("k: 1\n", "da409cd2a1b3e91d120926d95d8828941612c383fefd78beaa581eba5987af04"), // Q-083／D106 紀元
         ("t: { ~h: 3, k: 1 }\n", "4301f567daafdd0fbe7e73013a4c11887065abbc0eef695b228a587165e1bf31"), // Q-083／D106 紀元
-        ("t: { ~h: 3, u: { k: h } }\n", "70adab4ea5f35b11833d72d258743e2864f9db153a9ca61c3614da0585b29069"), // Q-083／D106 紀元
-        ("c: { b: 2 }\nr: { q: c.b }\n", "72f5857c095f79c5e57edd3d6a3aedff59a6a0b2b48dee1f5ed8d656f4f3463f"), // Q-083／D106 紀元
+        ("t: { ~h: 3, u: { k: h } }\n", "c24526184349c63d2e2547648f54d8b0c5618718671738bd299c2b9f64c02a43"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the planned move): a record's field frame is stored as the path marker; was 70adab4ea5f35b11833d72d258743e2864f9db153a9ca61c3614da0585b29069
+        ("c: { b: 2 }\nr: { q: c.b }\n", "da13626280d9daa035408d427f66ea592090482e7e1d22965815294c6e030395"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the planned move): a record's field frame is stored as the path marker; was 72f5857c095f79c5e57edd3d6a3aedff59a6a0b2b48dee1f5ed8d656f4f3463f
     ]
     .iter()
     .enumerate()

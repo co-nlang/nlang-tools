@@ -288,14 +288,14 @@ fn g1_roots_without_a_pattern_key_stay() {
         ("x: 0\n", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"), // Q-083／D106 紀元
         ("f: (x -> x + 1)\n", "258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f"), // Q-083／D106 紀元
         ("k: { @{ @str }: 9, @{ @int }: 1 }\n", "8210e484a870e9312794392d57ccce1ff1bb212bc0d1aacb0b52d1676e2b5f3b"), // Q-083／D106 紀元
-        ("k: { t: { a: 1, b: \"s\" } }\n", "ec8bf7a89a571144423ea7deb32b0817475fa47a03f2c60c9ce49f2a37c5297e"), // Q-083／D106 紀元
-        ("k: { t: { \"a.b\": 1, _: 2 } }\n", "3844542efefc8b695e5af9d16a84bebc13d896d55c9fd4dd26918bb7c5901f47"), // Q-083／D106 紀元
-        ("k: { t: { #a: 1, #b: 2 } }\n", "ba380b72727a1dc89775cc2899b6f536c92a10afac3910c40482b699c73800a2"), // Q-083／D106 紀元
-        ("k: { t: { a: 4.., b: ..0 } }\n", "c73f31df79046d5cb33024ed5e42b9be8a6df50fc6ca4ea6644a93ce3f485c32"), // Q-083／D106 紀元
-        ("k: { t: { @int: 1 } }\n", "64b471352fd22b50ce341044fd3e0b2930408ba97342ea33c1a1f7c4726c477d"), // Q-083／D106 紀元
+        ("k: { t: { a: 1, b: \"s\" } }\n", "e8baa17cdfc339f2b6b6de183d7294f364d68efc2a5561e93c70738ba4c18d23"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the store form): was ec8bf7a89a571144423ea7deb32b0817475fa47a03f2c60c9ce49f2a37c5297e
+        ("k: { t: { \"a.b\": 1, _: 2 } }\n", "1e5e44ee7dfbd2f664bc38a68e3e6e309c8be79f0634ad543cf3ae02d126d81f"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the store form): was 3844542efefc8b695e5af9d16a84bebc13d896d55c9fd4dd26918bb7c5901f47
+        ("k: { t: { #a: 1, #b: 2 } }\n", "bd6b592b7f1fd495e36ff68eb4df05604ecb15a802c19ed091c8e50ab32ed818"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the store form): was ba380b72727a1dc89775cc2899b6f536c92a10afac3910c40482b699c73800a2
+        ("k: { t: { a: 4.., b: ..0 } }\n", "aa065bb7a40cdd7623e61b3d75b189ce1d3a137c78d2cfdb1964f5cd796a5651"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the store form): was c73f31df79046d5cb33024ed5e42b9be8a6df50fc6ca4ea6644a93ce3f485c32
+        ("k: { t: { @int: 1 } }\n", "6f974d878c138ae785812d5c8875a76d6ec128ac84c4f6e9d9f8e9a7ae6911ac"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the store form): was 64b471352fd22b50ce341044fd3e0b2930408ba97342ea33c1a1f7c4726c477d
         ("f: (x -> { a: x, \"q.r\": x })\n", "84a385e8ddf9140590b6516cebd7a92673119e174e31cfa53650ed97cdb797a6"), // Q-083／D106 紀元
         ("g: (x @str -> 9) & (y @int -> 1)\n", "0c5271d2f1dafa56b41036624acc72e8baf89896d30a3d9b930640c6f1e6edf4"), // Q-083／D106 紀元
-        ("k: { t: (x @str -> 9) & (y @int -> 1) }\n", "5e7a3034ac03cc4c91b818b143ca74dca0ccd1477a3122f49eeecd932901625d"), // Q-083／D106 紀元
+        ("k: { t: (x @str -> 9) & (y @int -> 1) }\n", "18ae4a7d36def3e2e8316b7fe176815f476bd1fe9c4e1b3cd6791f1ecb49a36a"), // Q-083／D106 紀元; AMENDED 2026-12-18 for Q-185 (the store form): was 5e7a3034ac03cc4c91b818b143ca74dca0ccd1477a3122f49eeecd932901625d
     ], "a value with no pattern key moved");
 }
 

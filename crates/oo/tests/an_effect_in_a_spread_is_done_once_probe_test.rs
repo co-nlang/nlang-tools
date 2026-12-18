@@ -87,8 +87,8 @@ const SHAPES: &[(&str, &str, &str)] = &[
 // g1: what the reference answers (measured).
 const WANT_G1: &[(&str, &str)] = &[
     ("a sibling reads it", r#"0 0 | 1 | 0eca3c3147ef594d | _.q={ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("the same written without the spread", r#"0 0 | 1 | 0eca3c3147ef594d | _.q={ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("a named source", r#"0 0 | 1 | dd20d81d34a208bf | _.q={ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io"#),
+    ("the same written without the spread", r#"0 0 | 1 | e4b261dd75647dbf | _.q={ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (ruling 7): a spread literal and the same fields written in place are two writings, two roots; was 0eca3c3147ef594d
+    ("a named source", r#"0 0 | 1 | 1c5d1a905d516787 | _.q={ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was dd20d81d34a208bf
     ("a source a call makes", r#"0 0 | 1 | dfffc501552e2862 | _.q={ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io"#),
     ("a spread in a function body, two inputs", r#"0 0 | 2 | c17a712310c9bfbd | _.l=[{ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io, { %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io]"#),
     ("two spreads", r#"0 0 | 2 | f54c9d858ffa6690 | _.q.m=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
@@ -282,9 +282,11 @@ fn g1_what_is_stored_and_read() {
             None => bad.push(format!("{label}: no expectation\n      got:  {g}")),
         }
     }
-    // A record with a spread and a reader has the root of the same record written without it.
+    // AMENDED 2026-12-18 for Q-185 (ruling 7): a spread literal has its own lexical scope, so a
+    // record with a spread and a reader and the same fields written in place are two writings and
+    // two roots (was: the same root). The readings above stay the same.
     let root = |l: &str| got.iter().find(|(x, _)| x == l).map(|(_, g)| g.split(" | ").nth(2).unwrap_or("").to_string());
-    check(&mut bad, "the root with the spread is the root without it", root("a sibling reads it").unwrap_or_default(),
-        &root("the same written without the spread").unwrap_or_default());
+    check(&mut bad, "the root with the spread is not the root without it", (root("a sibling reads it").unwrap_or_default()
+        != root("the same written without the spread").unwrap_or_default()).to_string(), "true");
     report(bad, got.len() + 1);
 }

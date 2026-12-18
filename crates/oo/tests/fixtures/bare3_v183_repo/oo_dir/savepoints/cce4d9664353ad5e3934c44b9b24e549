@@ -1,0 +1,3 @@
+#nlang/store savepoint
+parents:
+{ app: { k1: { ~%__nlang_thunk: #true ~%__nlang_expr: 1 + 2 ~%__nlang_closure: [{ k1: { ~%__nlang_thunk: #true ~%__nlang_expr: 1 + 2 ~%__nlang_closure: [] } v: { ~%__nlang_thunk: #true ~%__nlang_expr: 10 ~%__nlang_closure: [] } }] } v: { ~%__nlang_thunk: #true ~%__nlang_expr: 10 ~%__nlang_closure: [{ k1: { ~%__nlang_thunk: #true ~%__nlang_expr: 1 + 2 ~%__nlang_closure: [] } v: { ~%__nlang_thunk: #true ~%__nlang_expr: 10 ~%__nlang_closure: [] } }] } } }

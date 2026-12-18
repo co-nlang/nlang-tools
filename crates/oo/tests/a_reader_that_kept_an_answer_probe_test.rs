@@ -246,7 +246,7 @@ fn g1_a_cell_that_does_the_effect_keeps_its_answer() {
         (format!("{h}\na: h 1"), "a: #true ;; %effect: #cached", "1"),
         (format!("{h}\na: ~%List./map (h, [1])"), "a: [#true ;; %effect: #cached]", "1"),
         (format!("a: [(x -> {E}) 1, p]\n{P}"), "a: [#true ;; %effect: #cached, #true ;; %effect: #cached]", "2"),
-        (format!("g: {{ s: {E}, t: s }}"), "t: #true ;; %effect: #cached", "1"),
+        (format!("g: {{ s: {E}, t: s }}"), "t: s ;; %effect: #cached", "1"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader is code
     ];
     for (src, stored, bytes) in &cells {
         let w = Ws::new("own");

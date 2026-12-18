@@ -299,7 +299,7 @@ fn g1_a_closed_pure_body_is_a_value() {
     ]);
     for (src, root) in [
         ("k: { @{ 4 }: \"f\", _: \"z\" }\n", "43480b6b8fce1ec0c971f2d6d956b33f2b971371364d65006903ffd67ef41fe9"),
-        ("k: { t: { @{ @int }: 1, _: 0 } }\n", "33ba0b1e035336063fab7fa6c2f2ed92afd115175ca91dd12b199b05f8a9bff0"),
+        ("k: { t: { @{ @int }: 1, _: 0 } }\n", "e3ba8dc96b9436f1cf13aa1ca0c67ede6fb05b8fd7d976a2b04dffb81fcfb060"), // AMENDED 2026-12-18 for Q-185 (the store form): was 33ba0b1e035336063fab7fa6c2f2ed92afd115175ca91dd12b199b05f8a9bff0
     ] {
         let w = Ws::new("g1c");
         w.commit(&[src]);

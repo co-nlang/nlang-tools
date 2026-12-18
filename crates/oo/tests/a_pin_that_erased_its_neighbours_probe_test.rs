@@ -606,7 +606,7 @@ fn g2_the_roots_of_small_writes_do_not_move() {
         ("x: 0", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
         ("v: 1 + 1", "df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199"),
         ("f: (x -> x + 1)", "258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f"),
-        ("h: { a: 1, b: a + 1 }", "2284caf43b29be83c7b90aee891418b43fcd91b8495819d95f70ff43f54a0e5e"),
+        ("h: { a: 1, b: a + 1 }", "979efb363d1e3db68443a473501e8f74625fe31de43997b895b8bfff4c75b616"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2284caf43b29be83c7b90aee891418b43fcd91b8495819d95f70ff43f54a0e5e
     ] {
         let w = Ws::new("g2");
         check(&mut bad, &format!("{src}: write"), w.write(src), "e0 c0");
@@ -637,6 +637,9 @@ fn r6_a_sidecar_pin_writes_its_leaves() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pin_sidecar_v042_repo/oo_dir");
     copy_dir(&fixture, &w.ws.join(".oo"));
     check(&mut bad, "precondition: the sidecar", fs::read_to_string(w.ws.join(".oo").join("pin_pending")).unwrap_or_default(), "[\"h\"]");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written; the sidecar stays.
+    let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
+    assert_eq!(rc, 0, "migrate: {o}");
     let (o, rc) = w.commit_pin();
     check(&mut bad, "commit", format!("rc={rc} {}", said(&o)), "rc=0 landed");
     check(&mut bad, "_.h", short(&w.eval("_.h")), "{ k: 7 r: 6 }");

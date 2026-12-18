@@ -581,7 +581,7 @@ fn g1_the_rest_is_as_before() {
 // v0.125.0, written with `h` above under Q126=one.
 const ROOT_TOP: &str = "847de8cc37a868b9418435a481ab108bc35c5a4c609507975b4a93b83e3b44da";
 const ROOT_HELD: &str = "912f740bce71f62a3d366004ddeb2b56d7d183f6a2fdb3ca531908a8abb9b0e8";
-const ROOT_PURE: &str = "db1c41de6c65bd0d1720d0bd38d63c2895f066edd02f4e0d1c09584d894b4340";
+const ROOT_PURE: &str = "bf9dbba0e4ded714129b8624f4e225cb1e145133ee66fe9af28d901bc7e961d7"; // AMENDED 2026-12-18 for Q-185 (the store form): was db1c41de6c65bd0d1720d0bd38d63c2895f066edd02f4e0d1c09584d894b4340
 
 // ── r6 (R-1) ── a name for a record is one record ────────────────────────
 //
@@ -909,7 +909,7 @@ fn r9_a_function_observed_reads_its_node() {
         check(&mut bad, "r9-beside: write", w.write(&format!("{H}\nq: {{ r: {{ a: h \"Q126\", f: (y -> a) }} }}\n")), "e0 landed");
         check(&mut bad, "r9-beside: second write", w.write("q: { r: { b: 2 } }\n"), "e0 landed");
         check(&mut bad, "r9-beside: bytes", w.bytes().to_string(), "1");
-        check(&mut bad, "r9-beside: read", w.eval_in("two", "[_.q.r.a, _.q.r.f 1, _.q.r.b]"), "[\"one\" , \"one\" , 2 ]");
+        check(&mut bad, "r9-beside: read", w.eval_in("two", "[_.q.r.a, _.q.r.f 1, _.q.r.b]"), "[\"one\" , \"one\" , 2]"); // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
         // A function printed from history: the reading does no effect.
         let w = Ws::new("r9-printed");
         check(&mut bad, "r9-printed: write", w.write(&format!("q: {{ g: {G}, a: g \"x\", f: (y -> a) }}\n")), "e0 landed");
@@ -1001,11 +1001,11 @@ fn r10_functions_that_read_each_other() {
         let w = Ws::new("r10-even-odd");
         check(&mut bad, "r10-even-odd: write", w.write("q: { even: (n -> odd n), odd: (n -> even n), z: 1 }\n"), "e0 landed");
         check(&mut bad, "r10-even-odd: _.q.z", w.eval_in("two", "_.q.z"), "1");
-        check(&mut bad, "r10-even-odd: root", w.root(), "e9fa0e2529d963213e4801ebeb36a86aa52e32b698fff263c3ed3a320c4d03d6");
+        check(&mut bad, "r10-even-odd: root", w.root(), "7a9ffe6f647798e03c68221a096debcc9fc57598cb1fa4689a0e69e4a74df950"); // AMENDED 2026-12-18 for Q-185 (the store form): was e9fa0e2529d963213e4801ebeb36a86aa52e32b698fff263c3ed3a320c4d03d6
         let w = Ws::new("r10-two-records");
         check(&mut bad, "r10-two-records: write", w.write("q: { r: { a: 1, f: (y -> s) }, s: { b: 2, h: (y -> r) } }\n"), "e0 landed");
         check(&mut bad, "r10-two-records: applied round", w.eval_in("two", "[((_.q.r.f 1).h 1).a, (((_.q.r.f 1).h 1).f 1).b]"), "[1, 2]");
-        check(&mut bad, "r10-two-records: root", w.root(), "1a648628d6f677ee3f6517defd3b1774361f33e45d26c81a2574a3b79a1a8ba4");
+        check(&mut bad, "r10-two-records: root", w.root(), "333ff0e432fd9903c3a9e8612ec244f924acffed55110abfb544ec1a6ef0ea6a"); // AMENDED 2026-12-18 for Q-185 (the store form): was 1a648628d6f677ee3f6517defd3b1774361f33e45d26c81a2574a3b79a1a8ba4
         check(&mut bad, "r10-two-records: printed from history", returned(w.eval_in("two", "_.q.r")), "returned");
         let w = Ws::new("r10-printed");
         for e in [

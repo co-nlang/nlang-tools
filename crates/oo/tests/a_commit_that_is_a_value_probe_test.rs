@@ -233,15 +233,17 @@ fn g2_legacy_tamper_of_a_covered_field_is_still_caught() {
 /// say), and a write does not advance the declaration.
 #[test]
 fn g3_a_legacy_store_keeps_writing_legacy_commits() {
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by name,
+    // so the store receives no commit it cannot declare and its declaration does not move
+    // (was: the commit was written in the legacy form).
     let w = Ws::legacy("g3");
     let before = w.layout();
-    let head = w.commit("y: 2\n", "later");
-    assert_eq!(w.layout(), before, "a commit advanced the declaration");
-    assert_ne!(
-        digest_of(&w.value_address_of_body(&head)),
-        digest_of(&head),
-        "a store declaring {before} received a commit it cannot declare"
-    );
+    let head = w.head();
+    fs::write(w.ws.join("p.n"), "y: 2\n").unwrap();
+    let (o, rc) = w.oo(&["evolve", "p.n"]);
+    assert!(rc != 0 && o.contains("oo migrate --grant migrate"), "a write to a store declaring {before} was not refused by name: {o}");
+    assert_eq!(w.layout(), before, "a refused write advanced the declaration");
+    assert_eq!(w.head(), head, "a refused write moved HEAD");
 }
 
 /// Value identity does not move: this arc is about commits.

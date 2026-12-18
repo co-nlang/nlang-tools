@@ -277,15 +277,15 @@ fn r3_a_reference_held_or_written_reads_its_node() {
 // r4: the roots are v0.161.0's (all "as v0.161.0"); an effect reached
 // through a reference is done once.
 const ROOTS: &[(&str, &str)] = &[
-    ("q: { r: { a: 1, s: { b: 2 } }, l: [1, 2] }\ny: 1", "a861793ec33f63ec"),
+    ("q: { r: { a: 1, s: { b: 2 } }, l: [1, 2] }\ny: 1", "4ac766cbf88b5eb4"), // AMENDED 2026-12-18 for Q-185 (the store form): was a861793ec33f63ec
     ("x: { a: 1 }\nq: _.x\ny: 1", "829bc2d0fb62dfa5"),
     ("f: (x -> { m: x })\nq: f 1\ny: 1", "f3831198c49218d2"),
-    ("q: { r: { a: 1 } }\nk: <<_.q.r>>.a\ny: 1", "a70f7e95af7452b7"),
-    ("q: { r: { a: 1 } }\nw: <<_.q.r>>\ny: 1", "6ea5e32f05f932c9"),
-    ("q: { r: { a: 1 } }\nc: { a: <<_.q.r>>.a, b: <<_.q.r>>.a + 1 }\ny: 1", "34f65d427fcce932"),
+    ("q: { r: { a: 1 } }\nk: <<_.q.r>>.a\ny: 1", "4d2bc00548e76364"), // AMENDED 2026-12-18 for Q-185 (the store form): was a70f7e95af7452b7
+    ("q: { r: { a: 1 } }\nw: <<_.q.r>>\ny: 1", "25dd3f79866bb79a"), // AMENDED 2026-12-18 for Q-185 (the store form): was 6ea5e32f05f932c9
+    ("q: { r: { a: 1 } }\nc: { a: <<_.q.r>>.a, b: <<_.q.r>>.a + 1 }\ny: 1", "2c0f3889af7350c5"), // AMENDED 2026-12-18 for Q-185 (the store form): was 34f65d427fcce932
     ("x: { a: 1 }\nq: _.x\nk: <<_.q>>.a\ny: 1", "2a8ae15374b41d26"),
-    ("q: { l: [1, 2, 3] }\nn: <<_.q.l>>.%len\ny: 1", "f460ac9ce01f7f23"),
-    ("q: { r: { a: 1 } }\nk: <<_.q>>.r.a\ny: 1", "c340918c79f442a8"),
+    ("q: { l: [1, 2, 3] }\nn: <<_.q.l>>.%len\ny: 1", "1fa40d4099a30062"), // AMENDED 2026-12-18 for Q-185 (the store form): was f460ac9ce01f7f23
+    ("q: { r: { a: 1 } }\nk: <<_.q>>.r.a\ny: 1", "0a12fe1a397dfc6d"), // AMENDED 2026-12-18 for Q-185 (the store form): was c340918c79f442a8
 ];
 
 const GA: &str = "g: (s -> ~%Io./append_file (\"a.log\", s))";

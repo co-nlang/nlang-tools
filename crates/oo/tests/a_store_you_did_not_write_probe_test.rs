@@ -355,21 +355,26 @@ fn r3_a_bare_number_is_read_as_the_old_conflated_counter() {
     // would construct a lying container and a CAID mismatch. The non-CAS
     // anchor makes `init` treat this as an existing declared container, then
     // the ordinary CLI writes its first commit through encoding 3.
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): this engine writes no store below encoding 12 and
+    // migrate does not advance encoding 3, so the legacy store is `fixtures/bare3_v183_repo`,
+    // written by the real v0.183.0 binary by the steps this probe took here before (was:
+    // created through this engine's legacy write path). A write to it is refused.
     let d = fresh("r3-legacy");
-    std::fs::create_dir_all(d.join(".oo").join("objects")).unwrap();
-    std::fs::write(layout_file(&d), "3\n").unwrap();
-    let _ = std::fs::remove_file(encoding_file(&d));
-    std::fs::write(
-        d.join(".oo").join("objects").join(".legacy-fixture-anchor"),
-        b"",
-    )
-    .unwrap();
+    let _ = std::fs::remove_dir_all(d.join(".oo"));
+    fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let t = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() { copy_tree(&e.path(), &t) } else { std::fs::copy(e.path(), &t).unwrap(); }
+        }
+    }
+    copy_tree(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bare3_v183_repo/oo_dir"), &d.join(".oo"));
     std::fs::write(d.join("u.n"), SRC).unwrap();
-    oo(&d, &["evolve", "u.n"]);
-    let commit = oo(&d, &["commit", "-m", "legacy probe"]);
+    let refused = oo(&d, &["evolve", "u.n"]);
     assert!(
-        commit.contains("Commit successful"),
-        "the legacy write path could not create its fixture: {commit}"
+        refused.contains("does not advance"),
+        "a write to the bare-3 store was not refused as unwritable: {refused}"
     );
 
     // O73 (Q-038): `commit` must not rewrite a layout it found. Splitting

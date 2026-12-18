@@ -263,10 +263,10 @@ fn g1_structural_evolution_still_merges() {
 fn g2_the_roots_do_not_move() {
     let w = Ws::new("g2a");
     w.commit(&["k: { t: { ...{ @{ @int }: 1 }, _: 0 } }\n"]);
-    assert_eq!(w.root(), "5fc4a01e6636b17299443585b516332b1d6b7a53f06d5c4a93da1fde6184febf");
+    assert_eq!(w.root(), "4e1bcfab1999511e8b60dadb11be23125afb0e860b68204f1ed7481371c8a3bb"); // AMENDED 2026-12-18 for Q-185 (the store form): was 5fc4a01e6636b17299443585b516332b1d6b7a53f06d5c4a93da1fde6184febf
     let w = Ws::new("g2b");
     w.commit(&["k: { t: { @{ @int }: 1, _: 0 } }\n"]);
-    assert_eq!(w.root(), "33ba0b1e035336063fab7fa6c2f2ed92afd115175ca91dd12b199b05f8a9bff0");
+    assert_eq!(w.root(), "e3ba8dc96b9436f1cf13aa1ca0c67ede6fb05b8fd7d976a2b04dffb81fcfb060"); // AMENDED 2026-12-18 for Q-185 (the store form): was 33ba0b1e035336063fab7fa6c2f2ed92afd115175ca91dd12b199b05f8a9bff0
 }
 
 // ── Acceptance (acceptor, 2026-10-13): two cells the reference missed ────

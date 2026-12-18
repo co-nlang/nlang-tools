@@ -47,26 +47,26 @@ const SHAPES: &[(&str, &str, &str)] = &[
 // g1: what v0.140.0 answers (measured on its tag build).
 const WANT_G1: &[(&str, &str)] = &[
     ("a list holding a record a call makes, an alias, g at once", r#"0 0 | 27fd10dbdbab31c3 | _.k2.0.e=#true ;; %effect: #io"#),
-    ("a list holding a record a call makes, an alias, g later", r#"0 0 0 0 0 0 | d0f1f853f0adf854 | _.k2.0.e=#true ;; %effect: #io"#),
-    ("a list holding a record a call makes, an alias, g pinned", r#"0 0 0 0 0 0 | d0f1f853f0adf854 | _.k2.0.e=#true ;; %effect: #io"#),
+    ("a list holding a record a call makes, an alias, g later", r#"0 0 0 0 0 0 | 27fd10dbdbab31c3 | _.k2.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 91da7657cbdc8b8d
+    ("a list holding a record a call makes, an alias, g pinned", r#"0 0 0 0 0 0 | 27fd10dbdbab31c3 | _.k2.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 91da7657cbdc8b8d
     ("a list holding a record a call makes, read twice, g at once", r#"0 0 | edd1c66887474016 | _.b=#true ;; %effect: #io"#),
-    ("a list holding a record a call makes, read twice, g later", r#"0 0 0 0 0 0 | 1ab80b791197c16e | _.b=#true ;; %effect: #io"#),
-    ("a list holding a record a call makes, read twice, g pinned", r#"0 0 0 0 0 0 | 1ab80b791197c16e | _.b=#true ;; %effect: #io"#),
+    ("a list holding a record a call makes, read twice, g later", r#"0 0 0 0 0 0 | edd1c66887474016 | _.b=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 1ab80b791197c16e
+    ("a list holding a record a call makes, read twice, g pinned", r#"0 0 0 0 0 0 | edd1c66887474016 | _.b=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 1ab80b791197c16e
     ("a list in a list holding a record, an alias, g at once", r#"0 0 | 3a44734e30e76c9b | _.k2.0.0.e=#true ;; %effect: #io"#),
-    ("a list in a list holding a record, an alias, g later", r#"0 0 0 0 0 0 | a21458571cd3b3f9 | _.k2.0.0.e=#true ;; %effect: #io"#),
-    ("a list in a list holding a record, an alias, g pinned", r#"0 0 0 0 0 0 | a21458571cd3b3f9 | _.k2.0.0.e=#true ;; %effect: #io"#),
-    ("a tuple holding a record a call makes, an alias, g at once", r#"0 0 | 99afed5fbcd87ccd | _.k2.0.0.e=#true ;; %effect: #io"#),
-    ("a tuple holding a record a call makes, an alias, g later", r#"0 0 0 0 0 0 | fc0323b2d9bb5a9e | _.k2.0.0.e=#true ;; %effect: #io"#),
-    ("a tuple holding a record a call makes, an alias, g pinned", r#"0 0 0 0 0 0 | fc0323b2d9bb5a9e | _.k2.0.0.e=#true ;; %effect: #io"#),
+    ("a list in a list holding a record, an alias, g later", r#"0 0 0 0 0 0 | 3a44734e30e76c9b | _.k2.0.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was d4d8b7ff4c23bf32
+    ("a list in a list holding a record, an alias, g pinned", r#"0 0 0 0 0 0 | 3a44734e30e76c9b | _.k2.0.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was d4d8b7ff4c23bf32
+    ("a tuple holding a record a call makes, an alias, g at once", r#"0 0 | d0a58b34a9edca74 | _.k2.0.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 99afed5fbcd87ccd
+    ("a tuple holding a record a call makes, an alias, g later", r#"0 0 0 0 0 0 | d0a58b34a9edca74 | _.k2.0.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 0daea92089593e47
+    ("a tuple holding a record a call makes, an alias, g pinned", r#"0 0 0 0 0 0 | d0a58b34a9edca74 | _.k2.0.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 0daea92089593e47
     ("a call makes a nested record, an alias, g at once", r#"0 0 | 1682f0f271ed38fc | _.k2.r.e=#true ;; %effect: #io"#),
-    ("a call makes a nested record, an alias, g later", r#"0 0 0 0 0 0 | 5f94740aa66bd983 | _.k2.r.e=#true ;; %effect: #io"#),
-    ("a call makes a nested record, an alias, g pinned", r#"0 0 0 0 0 0 | 5f94740aa66bd983 | _.k2.r.e=#true ;; %effect: #io"#),
+    ("a call makes a nested record, an alias, g later", r#"0 0 0 0 0 0 | 1682f0f271ed38fc | _.k2.r.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was ff90e8d7c02d1468
+    ("a call makes a nested record, an alias, g pinned", r#"0 0 0 0 0 0 | 1682f0f271ed38fc | _.k2.r.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was ff90e8d7c02d1468
     ("a list holding a written record, an alias, g at once", r#"0 0 | 6ac9c4d9c4661292 | _.k2.0.e=#true ;; %effect: #io"#),
-    ("a list holding a written record, an alias, g later", r#"0 0 0 0 0 0 | 1101681aaa49500b | _.k2.0.e=#true ;; %effect: #io"#),
-    ("a list holding a written record, an alias, g pinned", r#"0 0 0 0 0 0 | 1101681aaa49500b | _.k2.0.e=#true ;; %effect: #io"#),
+    ("a list holding a written record, an alias, g later", r#"0 0 0 0 0 0 | 6ac9c4d9c4661292 | _.k2.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 600729152cab7f21
+    ("a list holding a written record, an alias, g pinned", r#"0 0 0 0 0 0 | 6ac9c4d9c4661292 | _.k2.0.e=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 600729152cab7f21
     ("a union holding a list holding a record, an alias, g at once", r#"0 0 | ae295ecf2ff9feec | _.k2=5 ;; %effect: #io | [{ %effect: #io e: #true ;; %effect: #io } ;; %effect: #io]"#),
-    ("a union holding a list holding a record, an alias, g later", r#"0 0 0 0 0 0 | 519695d7f7a5c1e2 | _.k2=5 ;; %effect: #io | [{ %effect: #io e: #true ;; %effect: #io } ;; %effect: #io]"#),
-    ("a union holding a list holding a record, an alias, g pinned", r#"0 0 0 0 0 0 | 519695d7f7a5c1e2 | _.k2=5 ;; %effect: #io | [{ %effect: #io e: #true ;; %effect: #io } ;; %effect: #io]"#),
+    ("a union holding a list holding a record, an alias, g later", r#"0 0 0 0 0 0 | ae295ecf2ff9feec | _.k2=5 ;; %effect: #io | [{ %effect: #io e: #true ;; %effect: #io } ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 020ae1a32e28632e
+    ("a union holding a list holding a record, an alias, g pinned", r#"0 0 0 0 0 0 | ae295ecf2ff9feec | _.k2=5 ;; %effect: #io | [{ %effect: #io e: #true ;; %effect: #io } ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 020ae1a32e28632e
     ("a chain of lists, N=50", r#"0 0 | 53db557c9a8c1bb0 | _.k45=[[[[[7]]]]]"#),
 ];
 

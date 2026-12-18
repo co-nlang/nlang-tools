@@ -304,8 +304,8 @@ fn g2_roots_that_read_the_same_do_not_move() {
         ("m: (_ -> 1)", "cf11d2ff2e95c11ecbae5ceba00ece7c60f87c7d81149287ffebce1b551a89a6"),
         ("k: { a: 1, _: 9 }", "420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e"),
         ("t: { @{ @int }: 0, x: 3 }", "5d0e29990a9573057a9f821a2b2c2af218883912ffb85cf29d54983802ac3a7e"),
-        ("p: 1\ns: { t: p }\nr: s.t", "93de60f31a538232381e8df80f06fbb4b5571d3590dfa49351b571ed94816e1c"),
-        ("p: 1\nf: (x -> p)\nq: { k: 2, s: k + p }", "0fffe278f54d69a052c2207650c79f6074ffce6f06caa9a65d9797c1dc5cc77e"),
+        ("p: 1\ns: { t: p }\nr: s.t", "759eaa76af0087e838afbf24c96d4ed6517efd76e4a6fd2c9c2622911d2b7369"), // AMENDED 2026-12-18 for Q-185 (the store form): was 93de60f31a538232381e8df80f06fbb4b5571d3590dfa49351b571ed94816e1c
+        ("p: 1\nf: (x -> p)\nq: { k: 2, s: k + p }", "193369fb4cadfd786b90c86a4f817a36493b3500f1da3f37ed78b611295633f8"), // AMENDED 2026-12-18 for Q-185 (the store form): was 0fffe278f54d69a052c2207650c79f6074ffce6f06caa9a65d9797c1dc5cc77e
         ("@Pos: 1..\n/f: a -> { @{ @Pos }: \"y\", _: \"n\" }", "2979f9d8c94c692324120156cff0dce3509bad75c48b75a17f11a09fbc70d52d"),
     ] {
         check(&mut bad, src, root_of(src), root);

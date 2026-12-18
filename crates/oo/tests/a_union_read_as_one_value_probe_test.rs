@@ -1091,7 +1091,7 @@ fn g2_roots_that_read_right_do_not_move() {
         ("r: ~%List./reverse ([1 | 2, 3])", "98cb52c063b5e339343688b6d0b193fb0a1ff7926bb0168981fc5d2a7a83e9a9"),
         ("r: (1 | 2) + 10", "ab1cdb01b4697d2e2b4fe4fdfd9f13556a2d84177622ef6d6a6d40eda9f62922"),
         ("r: ~%Str./len (\"ab\" | \"abc\")", "73c43dc4adfa5f0eff8e2a68c409b2bfdc9bff064e4cba53eb9fbf2a70dcd771"),
-        ("r: { a: 1 | 2, b: 0 .. 5 }", "dc7b3479aed32f0b728b9948946d47ee71fca7a1852ccdfd852eb089c2824b9f"),
+        ("r: { a: 1 | 2, b: 0 .. 5 }", "b6df741888916dc14377d063d9552aa2badfe34ca072f0666245f78f0f674e64"), // AMENDED 2026-12-18 for Q-185 (the store form): was dc7b3479aed32f0b728b9948946d47ee71fca7a1852ccdfd852eb089c2824b9f
         ("r: (1 | 2) <= (1 | 2 | 3)", "a9bb46e377a2e5a76b0d53dee220c6e484af931ca22d2b5670025327d0be33c2"),
     ];
     for (src, root) in cases {

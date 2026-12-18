@@ -376,11 +376,11 @@ fn r4_an_arrow_reading_a_root_name_is_kept_as_written() {
     let r = "c: { d: c.b + 1 }";
     let cells: Vec<(&str, Vec<String>, Vec<&str>, &str)> = vec![
         // Moved by the ruling.
-        ("a constant into the record", vec![format!("{GE}\n{F}"), "c: { d: 5 }".into()], vec!["_.c.d"], "d1fe50bc64254723"), // Q-183: a record of several literals stores the whole record as the frame; was 2c06e0fc84b2
-        ("a reader elsewhere", vec![format!("{GE}\n{F}"), "e: c.b + 1".into()], vec!["_.e"], "57fef73df21f2959"),
-        ("an unrelated write", vec![format!("g: (s -> s + 1)\n{F}"), "z: 1".into()], vec!["_.z", "_.c.f 1"], "e5917fb66fb392d6"),
+        ("a constant into the record", vec![format!("{GE}\n{F}"), "c: { d: 5 }".into()], vec!["_.c.d"], "697138803f56ab01"), // Q-183: a record of several literals stores the whole record as the frame; was 2c06e0fc84b2; AMENDED 2026-12-18 for Q-185 (the store form): was d1fe50bc64254723
+        ("a reader elsewhere", vec![format!("{GE}\n{F}"), "e: c.b + 1".into()], vec!["_.e"], "00be56681ad17c42"), // AMENDED 2026-12-18 for Q-185 (the store form): was 57fef73df21f2959
+        ("an unrelated write", vec![format!("g: (s -> s + 1)\n{F}"), "z: 1".into()], vec!["_.z", "_.c.f 1"], "312015976259f412"), // AMENDED 2026-12-18 for Q-185 (the store form): was e5917fb66fb392d6
         // Not moved: a reader of the record's own field beside it.
-        ("a reader in the record", vec![format!("{GE}\n{F}"), r.into()], vec!["_.c.d"], "9397f11695311d96"),
+        ("a reader in the record", vec![format!("{GE}\n{F}"), r.into()], vec!["_.c.d"], "91f1b8848d91c121"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9397f11695311d96
     ];
     for (label, writes, qs, root) in &cells {
         let ws: Vec<&str> = writes.iter().map(|s| s.as_str()).collect();
@@ -418,12 +418,12 @@ fn g2_roots_of_single_writes() {
         // Not moved by the ruling.
         ("c: { b: 2, f: (y -> y + 1) }", "da243c14d2c2e759"),
         ("c: { b: 2, f: ((x, y) -> x + y), p: (x @int -> x + 1), r: (x @{ 4.. } -> x), /s: (y -> y + 1) }", "7af04f2563b4c3ef"),
-        ("c: { b: 2, g: (s -> s + 1), f: (y -> g y) }", "d18b28d208ea2cea"),
+        ("c: { b: 2, g: (s -> s + 1), f: (y -> g y) }", "2ae9cdad0713f57f"), // AMENDED 2026-12-18 for Q-185 (the store form): was d18b28d208ea2cea
         ("c: { f: (y -> ~%Env.get y) }", "906dd6152c742b48"),
         ("...~%Math", "23679d91e020fe14"),
         // Moved by the ruling (D141): an arrow reading a name its record does not hold.
-        ("c: { b: 2, f: (y -> g y) }", "c2b586fca140c817"),
-        ("g: (s -> ~%Env.get s)\nc: { b: 2, f: (y -> g y) }", "feddbb8238d23174"),
+        ("c: { b: 2, f: (y -> g y) }", "39e7c3fe51ce2196"), // AMENDED 2026-12-18 for Q-185 (the store form): was c2b586fca140c817
+        ("g: (s -> ~%Env.get s)\nc: { b: 2, f: (y -> g y) }", "276a2243cd17e0ea"), // AMENDED 2026-12-18 for Q-185 (the store form): was feddbb8238d23174
     ];
     for (i, (src, want)) in cells.iter().enumerate() {
         let w = Ws::new(&format!("g2-{i}"));

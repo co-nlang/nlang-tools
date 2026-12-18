@@ -317,7 +317,7 @@ fn g2_roots_without_a_meet_of_names_do_not_move() {
         ("a: 1\nb: a", "132ced2494ea0551192cab462b1d58afed6d742fccc99e60fa117e2b876ad269"),
         ("c: { b: 2 }\nr: c\nr: c", "282e6c79fc12ff4732e2bfdb720aa6713f3ca206966dbbd275db0e8ba598d6b7"),
         ("t: { a: 1 } & { b: 2 }", "ee2c382ff3a0337e3b515e41d5c0891010ef8cf62c3323486fcf933bb2b02fea"),
-        ("p: 1\ns: { t: p }\nr: s.t", "93de60f31a538232381e8df80f06fbb4b5571d3590dfa49351b571ed94816e1c"),
+        ("p: 1\ns: { t: p }\nr: s.t", "759eaa76af0087e838afbf24c96d4ed6517efd76e4a6fd2c9c2622911d2b7369"), // AMENDED 2026-12-18 for Q-185 (the store form): was 93de60f31a538232381e8df80f06fbb4b5571d3590dfa49351b571ed94816e1c
     ] {
         check(&mut bad, src, root_of(src), root);
     }
