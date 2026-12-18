@@ -19,6 +19,11 @@
 //      its own. The record's own `.%effect` is unchanged.
 // r4 — ruling 7: a record literal spread into a record keeps its own
 //      lexical scope (as v0.183.0).
+// r5 — R-1 (2026-12-18, I-400): an effect whose input reads a name not yet
+//      written does nothing and is not an answer; committed before its input,
+//      it reads, does and stores what one file does. v0.183.0 and the first
+//      delivery (f024d97) store a cocoon of the unapplied builtin and never do
+//      the effect.
 // g1 — ruling 8: the store form is encoding 12, by the encoding-epoch
 //      practice: a new store declares 12; a store declaring less is read,
 //      a write into it is refused by name naming `oo migrate`, the migrate
@@ -384,6 +389,50 @@ fn r4_a_spread_literal_keeps_its_scope() {
     let rcs = w.steps(&["c:h: { ...{ k: @int, r: k } }", "c:h: { k: 5, r: 6 }"]);
     check(&mut bad, "a spread literal's reader reads its own type, then a value: steps | _.h.r", format!("{rcs} | {}", w.read("_.h.r")), "e0c0 e0c0 | 6");
     report(bad, 3);
+}
+
+/// R-1 (I-400): (label, writes, questions); each written as one file, each
+/// committed, and evolved one by one then committed once.
+fn waiting_effects() -> Vec<(&'static str, Vec<&'static str>, Vec<&'static str>)> {
+    vec![
+        ("a record's effect, its input later", vec!["c: { w: ~%Io./append_file (\"a.log\", s) }", "c: { s: \"xy\" }"], vec!["_.c.w"]),
+        ("a root effect, its input later", vec!["w: ~%Io./append_file (\"a.log\", s)", "s: \"xy\""], vec!["_.w"]),
+        ("an environment read, its name later", vec!["c: { v: ~%Env.get s }", "c: { s: \"NLM\" }"], vec!["_.c.v"]),
+        ("two inputs, each later", vec!["c: { w: ~%Io./append_file (p, s) }", "c: { p: \"a.log\" }", "c: { s: \"xy\" }"], vec!["_.c.w"]),
+        ("an input read from another record", vec!["c: { w: ~%Io./append_file (\"a.log\", k.s) }", "k: { s: \"xy\" }"], vec!["_.c.w"]),
+        ("an input a function written later makes", vec!["c: { w: ~%Io./append_file (\"a.log\", t \"x\") }", "c: { t: (y -> y + \"y\") }"], vec!["_.c.w"]),
+        // Control: a whole input is done once, when it is committed; a later write does not redo it.
+        ("a whole input, then another field", vec!["c: { w: ~%Io./append_file (\"a.log\", \"xy\") }", "c: { s: \"zz\" }"], vec!["_.c.w", "_.c.s"]),
+    ]
+}
+
+#[test]
+fn r5_an_effect_waits_for_its_input() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for (i, (label, writes, qs)) in waiting_effects().into_iter().enumerate() {
+        let one = vec![format!("c:{}", writes.join(";"))];
+        let each: Vec<String> = writes.iter().map(|w| format!("c:{w}")).collect();
+        let mut evolves: Vec<String> = writes[..writes.len() - 1].iter().map(|w| format!("e:{w}")).collect();
+        evolves.push(format!("c:{}", writes[writes.len() - 1]));
+        let mut seen: Vec<(String, String, String)> = Vec::new();
+        for (j, (name, way)) in [("one file", one), ("each committed", each), ("evolves, one commit", evolves)].into_iter().enumerate() {
+            let w = Ws::new(&format!("r5-{i}-{j}"));
+            let st: Vec<&str> = way.iter().map(|s| s.as_str()).collect();
+            let rcs = w.steps(&st);
+            let reads = qs.iter().map(|q| w.read(q)).collect::<Vec<_>>().join(" ; ");
+            seen.push((name.to_string(), format!("{} | {reads} | bytes {}", if all_ok(&rcs) { "every step rc 0".to_string() } else { rcs }, w.bytes()), w.root_tail()));
+        }
+        let (_, r0, root0) = seen[0].clone();
+        for (name, r, root) in &seen[1..] {
+            check(&mut bad, &format!("{label}: {name}: steps, readings, bytes (as one file)"), r.clone(), &r0);
+            check(&mut bad, &format!("{label}: {name}: root (as one file)"), root.clone(), &root0);
+            n += 2;
+        }
+        check(&mut bad, &format!("{label}: one file, every step rc 0"), r0.split(" | ").next().unwrap_or("").to_string(), "every step rc 0");
+        n += 1;
+    }
+    report(bad, n);
 }
 
 fn copy_dir(from: &Path, to: &Path) {
