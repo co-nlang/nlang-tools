@@ -414,19 +414,97 @@ oo 仍是 0.183.0，interpreter 與 parser 仍是 0.2.2。沒有改規格，沒�
 
 ### 10.1 射程逐項對照
 
+引擎只從參考 `ef758ea` 抄 `crates/interpreter/src/lib.rs`。相對第一次交付的 `lib.rs`（blob `58f33e887433d894c21d00ac26911924b67269e0`）是 +47／−3，blob `7ec85ebe8e61df0d46e6ef39b7fed0a412c14e06`。`universe.rs` 與另外八個引擎檔沒有再動。探針沒有改。變異 mR1–mR6 沒有重跑。
+
+*   **內建執行**（`run_builtin`）。必要鍵齊了才呼叫內建，呼叫前若效應是主動的就把 `EFFECTS_RUN` 加一（4174）。呼叫前先記下 `runs_before`（4159）。答案算出來之後，若效應主動、鍵已齊、而且 `effect_input_open` 為真，把計數設回 `runs_before`（4250–4252）。內建照舊執行。
+*   **繭的判斷**（`effect_input_open`，4260–4282）。值是 `Combo`、有 `%builtin`、效應是主動的、合約的必要鍵都在、其中一個必要鍵在簿記裡讀成 `Top` 或 `not_yet_a_value`。少鍵不是這只繭。
+*   **提交投影，帶效應的 thunk**（6001–6006）。強制結果是這種繭時留原來的程式碼。
+*   **Q-146 那一臂**（6109–6114）。強制讀到的值若是這種繭，不當效應答案，投影留著程式碼。第一次交付把「經使用者函式到達、輸入還沒寫」的未施用內建存成答案，就是這一臂；這次繭被排除。
+*   **Q-126「做了效應所以存答案」**（6043–6048）。條件仍是 `effects_run() != before`。計數扣回之後兩邊相等，配方留著。參考沒有在這裡再呼叫 `effect_input_open`，這次也沒有加。
+*   **演化**。`evolve_field` 的 `ran` 是計數差或已觀測到（1852）。`recipe_instead_of_pure_answer` 只有 `ran` 才把求值結果當答案（355）。`observe_picked` 同樣用計數差當 `ran`（4546）。`observe_write` 只有 `ran` 或值裡沒有標籤才把 `v` 放進輸出（4583）。繭帶主動效應，`label_inside` 為真；扣回之後 `ran` 為假，這一寫不把繭當答案。`observe_late`（4607）把求到的 `v` 寫進 `session_delta`，不看 `ran`，參考沒有在那裡加繭的判斷。mR2（演化也認繭）在計數扣回之後量不出差，已收回，這次沒有加回去。提交存下的形式仍走 `project_for_commit`，繭留程式碼。
+*   **pin**。pin 的演化是成員寫入，走上面同一條 `observe_write`。pin 的提交走同一條 `project_for_commit`，再 `put_root`。
+*   **refine**。已有 HEAD 時，根是倉裡既有的物件，寫的是 `put_commit`（4969），不重投影欄位，也不再強制欄位。沒有 HEAD 的創世路徑 `put_value`（4927）存當時的根，不是一次欄位觀測。
+*   **衝突判斷的強制**。`read_here`（2043）包在 `bookkeeping` 裡，註明 Q-147、不做效應，結果用來判衝突，不寫成欄位的存法。
+*   **`observe_field_apart`**（4615）。對已拿住的值 `force_once`，給讀取，不是提交投影。
+*   **gc**。`run_gc` 只對達不到的摘要 `remove_digest`（451），不寫物件。
+
+輸入的兩種（`_`、還不是值）與兩條到達（直接寫的內建、經使用者函式）都在 r5 裡，三種分組同讀數、同位元組、同根，見 10.4。
+
 ### 10.2 順手改動（逐項指名）
+
+只改 `crates/interpreter/src/lib.rs`，blob 與參考 `ef758ea` 的該檔相同。沒有跑 rustfmt。沒有改探針、規格、文法、夾具、`Cargo.toml`。oo 仍是 0.183.0，interpreter 與 parser 仍是 0.2.2。
+
+另外九個檔留在第一次交付的 blob，這次沒有再抄：`bn_serial.rs` `0f77e3ef3a561375f90f0a8519e71fc69094f688`，`eval.rs` `a992d8bde9858ca6ab5fe01c509ac122e02a7faf`，`injections.rs` `36e5598ea0a7de4c18303ebf4adbff914feb3fb6`，`storage.rs` `4071581160e68661f8604a5b930b166f6e3f122c`，`store_codec.rs` `300cd1017b1804ac0dcdacf349c9d01d423efd62`，`unify.rs` `613111cfbc9d48d0cb352c56cbafdaa210cc5979`，`universe.rs` `6365f6b28013dcaef4c23d10e254fbd51e872fe7`，`value.rs` `e79178a8427575bde6d469172b9b4852f24935bb`，`crates/oo/src/main.rs` `983a0a40f051962fc3b0a62069b1867c9ec5f5b4`。
 
 ### 10.3 工單哪裡是錯的
 
+工單 §9.5 是驗收方在參考上量的。下面是這次在 `gali-pc-26`、快照 `oo v0.183.0-1733-g72798e9` 上量到的、與那一節不同的地方。全樹的通過數與工單相同。
+
+*   三支成本探針 19.67／13.94／13.27 秒。工單寫 19.45／13.94／13.28。g3：一個檔 3.13 秒，每筆都提交 3.25 秒，`bound True`。工單的 R-1 節沒有 g3 秒數。
+*   本探針單獨 8 通過、6.84 秒；全樹裡同一套 8 通過、6.91 秒。
+*   `tcmp` 對極點 9 列。864 的演化是 1.49→2.11 秒（第一個超過 25％ 的秒數，變慢）。同一支快照在對第一次交付的那一對同時跑裡，864 的演化是 1.48 對 1.48，提交是 1.08→0.72。2.11 是對極點那一對的計時，不是對 `f024d97` 變慢。其餘 8 列對極點變快。工單寫 9 列全變快。
+*   `mcmp` 對極點 14 列。864／866／867 是 80→108、79→111、80→111 MB。111／79 ≈ 1.405，在 1.45 以內。其餘 11 列都變小。對第一次交付，`mcmp` 0 列（沒有一列記憶體差超過 25％ 且超過 100MB）。
+*   `candclass` 對極點：只差根 166、步驟 56、讀數 59、其他 0。第一次交付是 166／57／59。步驟的列號對一下：第一次有、這次沒有的是 814、821、822、824；這次有、第一次沒有的是 815、818、825。這些列只差提交訊息裡的雜湊字串，讀數相同。淨少 1 列。
+*   對第一次交付：只差根 5 列（440、467、631、632、649，讀數都是 `#nondet`，根不同）、步驟 13（三列版本字串、兩列表格的秒數與 MB、一列亂數、七列提交雜湊）、讀數 1（413，兩邊都是兩次 `#true ;; %effect: #nondet`，根不同）。
+*   警告：Linux `warning:` 前綴 21／21。Windows 22／22，極點也是 22。工單把 Windows 寫成 21，那是 Linux 的前綴。
+*   量尺對第一次交付：1016 個 `same→same`、8 個 `refused→refused`、`worse 0`。對 v0.183.0 的轉移與 §8.6 相同，`worse 0`。工單說參考與第一次交付逐程式相同；這次也是，差的 8 個兩邊都拒。
+
+沒有修的仍在 §9.6：格序比較在收窄後翻轉、`I-404`、mA、量尺 G′ 的 8 個、編碼 3 只讀、`I-069`。
+
 ### 10.4 工單指名要你回答的問題
 
-*   **Q-R1 每一處存下強制結果的入口**：列出你找到的每一處（至少 §9.3 射程第一項的四處，加上 pin、refine 的寫入），各自怎麼對待輸入開著的效應；沒改的說明為什麼不必。
-*   **Q-R2 計數**：為什麼在內建執行之後扣回，而不是執行之前攔；說明扣回不會讓一個真的做了的效應少算（例如內建做了一半、回 `_`）。
-*   **Q-R3 部分施用的分界**（mR4 存活）：做或不做，理由。
-*   **Q-R4 讀數、根、成本、量尺**：r5 各形的根與位元組；三支成本探針與本探針 g3 的秒數；`cand181` 兩版同時跑的 `mcmp`、`tcmp` 與讀數差逐列分類（對第一次交付 `f024d97` 與對 v0.183.0 各一份）；量尺 `compare0.py`。
+Q-R1。入口與有沒有改，列在 10.1。四處改動都在 `lib.rs`：計數在答案是繭時扣回；帶效應的投影留程式碼；Q-146 不把繭當答案；Q-126 那一臂靠扣回後的計數差為 0，不另加判斷。演化、pin 的演化、`observe_late`、refine、衝突判斷、`observe_field_apart`、gc 都沒有改。pin 的提交與一般提交同一條投影。演化不把繭當答案，是因為扣回之後 `ran` 為假，不是因為又加了一道認繭。
+
+Q-R2。扣回放在內建執行之後。執行前攔，會讓 `a_contract_that_lives_in_rust` 的 g2 與 `named_arg_reachability` 紅：`engine.project_down` 的 `masa` 讀起來是 `_`，內建自己處理。驗收方試過、收回。這次沒有單跑那兩支；全樹 3229 通過、0 失敗，那兩支在全樹裡。
+
+扣回只在答案是那只繭時發生。內建跑完後回的是純的 `_`、普通值、或必要鍵都已是值的繭，`effect_input_open` 為假，這次加上的計數留著。少給必要鍵時 `keys_ready` 為假，不呼叫內建，計數本來就沒加，答案走 `Top` 再 `builtin_partial`。那不是這只繭。引數還沒齊時更早的返回也在 `keys_ready` 之前，回的是 `Top`，不進這條。
+
+Q-R3。保留「必要的鍵都在」。mR4 拿掉這道分界，驗收方量不出差；工單允許做或不做。留下是把「輸入還開著」與「鍵還沒給」分開。部分施用仍是函式值。這次沒有重跑 mR4。
+
+Q-R4。r5 九形，三種分組（一個檔、每筆各自提交、逐筆演化再一次提交）同讀數、同位元組、同根。探針把 `NLM` 設成 `nlm-value`（探針 71 行）。下面的根是快照上、同樣設了 `NLM` 的一次傾印；沒設時環境那一形三種分組都讀 `#none`、0 位元組、另一個根，彼此仍相同。
+
+| 形 | 讀數 | 位元組 | 根 |
+| :-- | :-- | :-- | :-- |
+| 記錄裡的 `append_file`，之後寫 `s: "xy"` | `#true ;; %effect: #io` | 2 | `342cd2cdbbf24fea99bc7bd8db06ddb28e7c85ba5e89abfcc7bd035222f1ff56` |
+| 根上的 `append_file`，之後寫 `s` | 同上 | 2 | `d6e7eb0950aa0803fc2444ce00c3e870331d1d0028023e44034d2c066ef9e6e0` |
+| `~%Env.get s`，之後寫 `s: "NLM"` | `"nlm-value" ;; %effect: #io` | 0 | `517c4f3056e443261a236bbdb6a71929190cc1c3b8f57cf9122c7700f28ae3fd` |
+| 兩個引數 `(p, s)` 各自後寫 | `#true ;; %effect: #io` | 2 | `05d2943f74c231ce61941841892f8b60c0b9784cefc16671b6731f6183b7c8d2` |
+| 引數讀 `k.s`，之後寫 `k` | 同上 | 2 | `33f0fe544cad8d107e94ab0c22cacaa0bc0173aeda2535fb534f4cf33c2e08bf` |
+| 引數是之後才寫的 `t "x"` | 同上 | 2 | `95a70266ce393bcbea45ee2e3ef7c7786ed66cc1ad10262c13383dd36b40e193` |
+| 先寫 `s: @str`，再寫值 | 同上 | 2 | `342cd2cdbbf24fea99bc7bd8db06ddb28e7c85ba5e89abfcc7bd035222f1ff56` |
+| 經使用者函式 `f` 到達，之後寫 `s` | 同上 | 2 | `34123f77dca9f791a07aaebeacf35e1aba297a0bb41c2eb3772b14e09aac0c53` |
+| 對照：輸入完整再寫無關的 `s: "zz"` | `#true ;; %effect: #io` 與 `"zz"` | 2 | `e0c9b7afc995d98b30e59c675d2d3cd885e42f712e5e8b56110aec0691f5cd9b` |
+
+先寫型別再寫值，與第一形的根相同。對照形是 2 位元組，三種分組不重做。
+
+成本與 g3 的秒數在 10.3。`cand181` 四份輸出各 1112 行，兩兩同時跑（先極點與這支，再 `f024d97` 的快照與這支）。
+
+對 v0.183.0，`tcmp` 9 列：4（1.24→0.78）、17（1.24→0.78）、69（1.9→1.08）、70（5.09→3.07）、262（1.04→0.19）、263（5.78→0.59）、864（1.49→2.11，演化，見 10.3）、893（1.37→0.24）、897（5.07→0.47）。`mcmp` 14 列：4（207→116）、16（110→65）、17（208→116）、27（124→78）、28（124→78）、69（132→60）、70（134→74）、864（80→108）、866（79→111）、867（80→111）、886（128→92）、898（123→92）、918（110→65）、919（110→66）。讀數分類：根 166、步驟 56、讀數 59。由拒變收是極點非 0、這份為 0 的那些步（40 的提交、43 的第二次演化與提交、72／73／74 的 pin、81 的後一次演化、480 與 590 的 `rc` 後段），與第一次交付同一方向。由收變拒是 0。印了 `bytes N` 的 117 列，`N` 兩邊相同。
+
+對 `f024d97` 的快照，`tcmp` 2 列，都變快：234（1.07→0.20，`pure [x] N=250` 的提交；讀數都是 `[[7]]`）、864（1.08→0.72，提交；演化兩邊 1.48 秒）。`mcmp` 0 列。讀數分類在 10.3。由收變拒 0，由拒變收 0。印了 `bytes N` 的 117 列，`N` 兩邊相同。
+
+量尺：`--closed-only`，1024 個程式、26848 個排程。`classify0` 封閉程式的最嚴重標籤全是 0，G′ 合併拒收 8，dangling 0。`compare0.py` 對 `/home/gali/nlang-baselines/acc/q184/o_all_v183real.jsonl`：`programs in both 1024; worse 0`。轉移：329 root→same、327 same→same、141 bytes→same、124 refused→same、57 lost→same、27 mark→same、11 value→same、8 refused→refused。對第一次交付的 `oracle.jsonl`：1016 same→same、8 refused→refused、`worse 0`。量尺的字彙裡沒有「效應的引數之後才寫」這一形，所以它看不到 `I-400`。
 
 ### 10.5 探針
 
+沒有改探針。`a_committed_field_has_one_stored_form_probe_test.rs` blob 仍是 `2a14eb916060e8cd0583ed7b198b4ac129e7d881`（訂單 `72798e9` 上；探針提交 `b5b1881`、`75fa32e`）。檔頭註明 R-1 由驗收方加。沒有 `#[ignore]`。
+
+單獨跑：`cargo test --release --offline -p oo --test a_committed_field_has_one_stored_form_probe_test -- --test-threads=8`，8 通過、0 失敗，6.84 秒。全樹裡同一套 8 通過、0 失敗、6.91 秒。
+
 ### 10.6 數字
+
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始與結束都是 937G、已用 154G、空 736G。鏈 2026-12-18T16:00:28+08:00 起，全樹 16:01:22–16:14:29，警告 16:14:29，conformance 16:14:38，紅線與 IO 16:14:55，對極點的 cand 16:15:57，對第一次交付的 cand 16:29:20，量尺 16:42:24，結束 `DONE` 16:56:02。`ulimit -v 16000000`。一次只有一個 cargo 用這份 `target/`。極點與 v0.183.0 的 `cargo check` 用驗證工作樹自己的 `target/`。
+
+訂單 `72798e92fe5d03e919e2fa7c140b3c99fa09e9aa`。`git describe` 在乾淨訂單上是 `v0.183.0-1733-g72798e9`。快照在索引還乾淨時烤上這個字，沒有 `+`，然後才把 `lib.rs` 放回索引。快照 `/home/gali/tmp/q185r1/oo`，inode `36852000`，sha256 `d558d87abc409019d3a9a6f7f3842da76d60747f62b4138c327b6eef877791cb`，印 `oo v0.183.0-1733-g72798e9`。極點 inode `35139253`，sha256 `310c3eb8482f2e1276635feda125f1b31386655244f2c8d19fbd9be2ff4619da`，印 `oo v0.183.0`。第一次交付的快照 `/home/gali/tmp/q185/oo` 沒有重建，inode `36835232`，sha256 `d25501c7c0b22eb9ab492eacac31bfbf689080242d90c176fa6ba5951032f93d`，印 `oo v0.183.0-1728-gc4d0d6d`。結束時再對過，仍是這三組。參考 worktree `/home/gali/nlang-baselines/q157-acc` 仍是 `ef758ea7920e27e5b0b089023e8016c5f452fbda`，乾淨，沒有 stash、reset、checkout。沒有推。沒有改父倉庫。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast` rc 0。`sum_tree`：345315 位元組、8162 行、results 376、failed_result_lines 0、running 373、doc 3、通過 3229、失敗 0、忽略 0。三支線性成本：`a_coordinate_that_redoes_the_rest` 4 通過 19.67 秒，`a_label_that_went_one_reader_deep` 5 通過 13.94 秒，`a_name_read_before_it_was_written` 4 通過 13.27 秒。
+
+`cargo check --release --offline` 與 `--target x86_64-pc-windows-gnu` 都是 0 error。對極點自己的 target：Linux 41／41，multiset 相同、順序相同，`warning:` 21／21，error 0。Windows 43／43，`warning:` 22／22，error 0。摘要兩邊相同：Linux interpreter 18 條警告、`cargo fix` 13，oo 1；Windows interpreter 19、`cargo fix` 14，oo 1。
+
+conformance 三個新的空目錄：plain、`OO_Q170_SHADOW=1`、`=2`，各 213／213，rc 0，前後 `ls -A` 都是 0。紀錄裡 `Q-170 shadow` 的次數是 0。
+
+身分紅線：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`。`reddiff` 的 `other_diffs` 是 0：除此以外只差版本行、`encoding=11` → `encoding=12`、預定的 `q: { a: 1 + 1 }` 從 `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945` 到 `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`。IO 鏈兩邊都 `env -u Q125_A`、stdin `/dev/null`，都是 `N=2000 rc=0 root=577a47a8feb1021a`。
+
+`cand181`、量尺、r5 的根見 10.3 與 10.4。
 
 ## 11. 驗收 R-1（驗收方填）

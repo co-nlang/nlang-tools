@@ -4154,6 +4154,9 @@ impl Ouroboros {
         let keys_ready = crate::builtins::contract_for(builtin_id)
             .map(|c| c.satisfied(&unified_arg))
             .unwrap_or(true);
+        // I-400: an effect whose input still holds `_` did nothing; what it
+        // counted as run is taken back below.
+        let runs_before = crate::effects_run();
         let outer_not_yet = std::mem::replace(&mut ctx.builtin_not_yet, false);
         let outer_choices = std::mem::take(&mut ctx.builtin_choices);
         let outer_cursor = std::mem::replace(&mut ctx.builtin_cursor, 0);
@@ -4243,7 +4246,40 @@ impl Ouroboros {
         ctx.builtin_applied = outer_applied;
         ctx.builtin_apply_cursor = outer_apply_cursor;
         ctx.builtin_in_apply = outer_in_apply;
-        Some(answer.unwrap_or_else(|| self.union_of_results(runs, ctx)))
+        let answer = answer.unwrap_or_else(|| self.union_of_results(runs, ctx));
+        if active && keys_ready && self.effect_input_open(&answer, ctx) {
+            EFFECTS_RUN.with(|c| c.set(runs_before));
+        }
+        Some(answer)
+    }
+
+    /// I-400: an effect whose input still holds `_` is not done and is not an
+    /// answer. `v` is the cocoon an effectful builtin answers when it has all
+    /// its keys but one of them reads `_` (or is not yet a value): nothing was
+    /// done, and a later write may complete the input.
+    fn effect_input_open(&self, v: &Value, ctx: &mut EvalContext) -> bool {
+        let Value::Combo(c) = v else {
+            return false;
+        };
+        let Some(Value::Atom(AtomKind::Str(id), _, _)) = c.get_field("%builtin") else {
+            return false;
+        };
+        if !c.effect.has_active() {
+            return false;
+        }
+        let Some(contract) = crate::builtins::contract_for(id) else {
+            return false;
+        };
+        if contract.required.is_empty() || !contract.required.iter().all(|k| c.get_field(k).is_some()) {
+            return false;
+        }
+        contract.required.iter().any(|k| match c.get_field(k) {
+            Some(v) => {
+                let v = bookkeeping(|| self.read_value_context(v.clone(), ctx));
+                v.is_top() || crate::eval::not_yet_a_value(&v)
+            }
+            None => false,
+        })
     }
 
     /// A builtin not yet given the keys it needs is a partial application:
@@ -5959,7 +5995,11 @@ impl Ouroboros {
                 ctx.preserve_refs = keep;
                 let read = READ_WORLD.with(|c| c.get());
                 READ_WORLD.with(|c| c.set(outer || read));
-                if pure && read && !matches!(forced, Value::Bottom(_)) {
+                // I-400: an effect whose input read a name not yet written
+                // did nothing; the cocoon it answers is not its answer. It
+                // keeps its code, and a later write completes the input.
+                let not_done = !pure && self.effect_input_open(&forced, ctx);
+                if (pure && read && !matches!(forced, Value::Bottom(_))) || not_done {
                     orig
                 } else {
                     forced
@@ -6066,7 +6106,11 @@ impl Ouroboros {
                                 && crate::unify::reads_its_node(&projected, &node)
                             {
                                 let read = self.force_each_cell(projected.clone(), ctx);
-                                if !read.effect().is_pure() && !matches!(read, Value::Bottom(_) | Value::Top) {
+                                // I-400: an effect whose input is still open is not an answer.
+                                if !read.effect().is_pure()
+                                    && !matches!(read, Value::Bottom(_) | Value::Top)
+                                    && !self.effect_input_open(&read, ctx)
+                                {
                                     projected = read;
                                 }
                             }
