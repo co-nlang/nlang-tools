@@ -163,6 +163,17 @@ pub fn value_matches_stored_address(requested: &ContentHash, value: &Value) -> b
     value_address_matches(requested, &legacy)
 }
 
+/// P2a' (store form, 甲): a value read back, its markers made frames.
+fn frames_from_paths_of(v: Value) -> Value {
+    match v {
+        Value::Combo(mut c) => {
+            crate::value::frames_from_paths(&mut c);
+            Value::Combo(c)
+        }
+        other => other,
+    }
+}
+
 fn reject_unless_stored_address(requested: &ContentHash, value: &Value) -> Result<()> {
     if value_matches_stored_address(requested, value) {
         Ok(())
@@ -211,7 +222,12 @@ fn commit_address_matches(requested: &ContentHash, recomputed: &ContentHash) -> 
 /// — including every future N (`layout=10`, `layout=99`). The past is a
 /// closed list, not "any value other than current".
 pub const STORE_LAYOUT_VERSION: u32 = 9;
-pub const OBJECT_ENCODING_VERSION: u32 = 11;
+pub const OBJECT_ENCODING_VERSION: u32 = 12;
+/// Q-185 (store form): a committed field has one stored form (path frames,
+/// pending spreads, members as a commit writes them). A store declaring an
+/// earlier encoding was written in the forms this engine no longer reads:
+/// it is refused by name, not migrated.
+pub const STORE_FORM_ENCODING: u32 = 12;
 /// D112: the first encoding that carries a root's spread rows.
 pub const SPREAD_ROW_ENCODING: u32 = 7;
 /// D114: the first encoding whose documents write a closure frame once.
@@ -624,6 +640,7 @@ impl ObjectStore {
     }
 
     pub fn put_value(&self, value: &Value) -> Result<ContentHash> {
+        self.refuse_before_store_form()?;
         // REAL_02 §5.1.1: a store declaring encoding ≤5 receives epoch-1 bytes,
         // including the names written into the value.
         if self.encoding <= 5 && !crate::bn_serial::identity_is_legacy() {
@@ -654,6 +671,7 @@ impl ObjectStore {
     /// immutable for one engine build, so history names that table by content
     /// digest rather than copying its body into every root.
     pub fn put_root(&self, root: &ComboVal, standard: &ComboVal) -> Result<ContentHash> {
+        self.refuse_before_store_form()?;
         if self.encoding <= 5 && !crate::bn_serial::identity_is_legacy() {
             return crate::bn_serial::with_legacy_identity(|| {
                 let Value::Combo(r) =
@@ -758,11 +776,14 @@ impl ObjectStore {
             hydrate_system_table(hydrated_root, standards, hash)?;
             hydrate_standard_root(hydrated_root, &standard);
             reject_unless_stored_address(hash, &hydrated)?;
-            let Value::Combo(root) = adopt_stored_epoch(hash, hydrated) else { unreachable!() };
+            let Value::Combo(mut root) = adopt_stored_epoch(hash, hydrated) else { unreachable!() };
+            crate::value::frames_from_paths(&mut root);
             return Ok(root);
         }
         reject_unless_stored_address(hash, &value)?;
-        let Value::Combo(root) = adopt_stored_epoch(hash, value) else { unreachable!() };
+        let Value::Combo(mut root) = adopt_stored_epoch(hash, value) else { unreachable!() };
+        // P2a' (store form, 甲): after the address check, markers become frames.
+        crate::value::frames_from_paths(&mut root);
         Ok(root)
     }
 
@@ -792,12 +813,12 @@ impl ObjectStore {
                     hydrate_system_table(root, &engine.standard_roots, hash)?;
                     hydrate_standard_root(root, &standard);
                     reject_unless_stored_address(hash, &value)?;
-                    return Ok(adopt_stored_epoch(hash, value));
+                    return Ok(frames_from_paths_of(adopt_stored_epoch(hash, value)));
                 }
             }
         }
         reject_unless_stored_address(hash, &value)?;
-        Ok(adopt_stored_epoch(hash, value))
+        Ok(frames_from_paths_of(adopt_stored_epoch(hash, value)))
     }
 
     /// Read the root's declared standard-library dependency without resolving
@@ -952,6 +973,31 @@ impl ObjectStore {
 
     /// D116: below encoding 10 a complement has no form. Refused by name
     /// before anything is written; the way out is the explicit migrate.
+    /// Q-185: this engine writes a committed field in one stored form, which a
+    /// store declaring less than encoding 12 has no form for. Reading it is
+    /// as before; writing into it is refused by name.
+    pub fn refuse_before_store_form(&self) -> Result<()> {
+        if self.encoding >= STORE_FORM_ENCODING {
+            return Ok(());
+        }
+        if encoding_after_migration(self.encoding) >= STORE_FORM_ENCODING {
+            anyhow::bail!(
+                "this store declares encoding={}; this engine writes a committed field in one stored form, \
+                 which has no form below encoding={STORE_FORM_ENCODING}. Run `oo migrate --grant migrate`",
+                self.encoding
+            )
+        }
+        // As the #identity_collision refusal: name migrate only where it
+        // advances the encoding. encoding=3 keeps its pre-v0.26.0 root rule.
+        anyhow::bail!(
+            "this store declares encoding={}; this engine writes a committed field in one stored form, \
+             which has no form below encoding={STORE_FORM_ENCODING}, and `oo migrate` does not advance \
+             encoding={} (its roots keep the address rule from before v0.26.0): this store is read, not written",
+            self.encoding,
+            self.encoding
+        )
+    }
+
     pub fn refuse_complement(&self, value: &Value) -> Result<()> {
         if self.encoding >= COMPLEMENT_ENCODING {
             return Ok(());

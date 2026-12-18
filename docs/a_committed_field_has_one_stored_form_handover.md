@@ -187,16 +187,122 @@
 
 ### 8.1 射程逐項對照
 
+引擎從參考 `463f490` 抄十個檔。下面是抄過來的程式在做的事。變異 mB–mZ 沒有重跑。mA 那一半留著，見路徑走訪。
+
+*   **提交投影**（`project_for_commit` / `project_for_commit_at`）。交會之後、投影之前先 `gain_committed_labels`（見 Q2a）。投影依那時的標籤選存法。路徑讀者（`ExprKind::Path`、context 是 None、`path_reader_label` 有標籤）存成那個 thunk，標籤換成所讀格子存下的效應，不強制（`lib.rs` 5904–5914）。展開宇宙名字的記錄字面先建出來再投影（5916–5930），名字展開留成待展開的讀。純的、非函式、也非路徑的 thunk，若讀到交會節點裡的效應答案，Q-146 留下的那一臂仍把答案存下（6063–6071）；路徑讀者不進這臂。節點投影結束時 `frames_to_paths` 把「最後一框是這個節點」的閉包改成路徑記號：`node_id`／`merged_from`、`reads_as`、或 `part_of`；交會框、已經是路徑的框不動。記號是 `{ ~%__nlang_at: "a.b" }`（`AT_KEY`）。`PROJ_NODE` 握著正在投影的節點，讀者的讀者也在這個節點裡取標籤。讀回：`get` 經 `frames_from_paths_of`，提交落定後記憶裡的根也走 `frames_from_paths`。`frames_from_paths_here` 把記號換回欄位封上之前的那份記錄，再 `own_its_frames`。
+
+*   **成員寫入與讀回**。`Universe::save_staged` 在寫成員之前呼叫 `refuse_before_store_form`（pin 的 evolve 也走這裡）。`injections::write` 在 `bake_met_combo` 之後 `member_frames_to_paths`：記錄由內而外，每一層用 `frames_to_paths` 把代表該記錄的框改成路徑。讀回與提交投影同一條：記號換回封框前的記錄。fold 之前，`load_staged` 在這次寫入的 context 裡 `refresh_combo_thunks`（P2i），再 `fold_over`。`fold_over` 期間 `FOLDING` 為真，兩個成員的施用走 `more_applications`，不進 `pending_meet`（`unify.rs` 893）。
+
+*   **Q-092 兩側配方**。fold 之外，兩個帶效應、context 為 None 的 thunk 仍回 `pending_meet`（兩側各留在自己的框，觀測時強制一次）。fold 裡面改走 `more_applications`。這條路沒有改成「一律建成值」。記錄字面在交會時是各欄位的合取（P2b），欄位讀名字的留成寫下的語法，讀交會後的節點。
+
+*   **Q-143 與 Q-092 R-2**。`is_own_syntax_literal`：`ExprKind::Combo` 為真；`List` 要每個元素都是 `Combo`。元素是施用的列表不豁免。演化時兩處用它：值裡帶著效應配方時，記錄字面與「元素全是記錄字面」的列表不退回自己的配方（`universe.rs` 1820）；這兩種也不做 `force_each_cell`（1875）。一律豁免與「提交時把列表建出來再逐元素投影」都沒有做，理由在 Q2。
+
+*   **pin 的提交**。pin 的 evolve 是成員寫入，寫之前拒絕。pin 的 commit 走同一條提交：交會用 `pin_commit_merge`，然後 `put_root`（`put_root` 先拒絕），再 `put_commit`。`put_commit` 自己不呼叫 `refuse_before_store_form`。
+
+*   **路徑走訪與 lens 的標籤**（第 6 條）。`navigate_in_place` 的 `passed`：繭（`closed`）帶記錄自己的效應，開放記錄帶 `Pure`。累積後 `with_effect(acc)`。`navigate_frame` 與 `bare_record_in_place` 再 `note_seen`。`bare_record_in_place` 對起點用同一條：開放記錄不加自己的標籤。記錄自己的 `.%effect` 仍是各欄位的 join（開放記錄在 `raise_thunk_effects` 裡 `effect.union(fields_effect)`；繭保留自己的）。mA（在 `navigate_in_place` 那一半把開放記錄的標籤加上去）驗收方六種讀法量不出差，留在 Inbox。這份抄本做的是「開放記錄不加」那一半。變異沒有重跑。`eval.rs` 另把 lens `obj.key` 在叫得出名字時收成路徑或字面欄位，供讀者標籤沿路徑走；`.%effect` 這一段讀的是標記本身，預測為 `Pure`。
+
+*   **預測標籤與讀者標籤**。`path_reader_label` 只沿 context 為 None 的路徑 thunk 走，回傳終點格子存下的效應；context 為 Some、或走到 Bottom，回 None。不取預測，不走過別名與配方（那兩個變異在有 `gain_committed_labels` 之後量不出差，參考已收回）。`gain_committed_labels` 只增標籤；`drop_stale_labels` 在 `put_root` 之前只刪過期標籤。兩者都不強制。
+
+*   **展開記錄字面與直接寫進外層**（第 7 條）。兩種寫法各有自己的詞法作用域，存成兩條根。交會把記錄字面建成它自己的記錄，名字展開留成讀；沒有把展開出來的那條根併進外層那一次寫入。
+
+*   **編碼、拒絕、migrate**（第 8 條）。`OBJECT_ENCODING_VERSION` 與 `STORE_FORM_ENCODING` 都是 12。新倉宣告 `encoding=12`。`ensure_supported_encoding` 的可讀範圍到 12，宣告 13 開倉就拒。`encoding_after_migration`：宣告 ≥ 4 推進到 12，否則維持宣告值（編碼 3 維持 3，v0.26.0 之前的根規則）。`refuse_before_store_form`：已是 12 以上就過；migrate 推得到 12 時，寫入拒絕並點名 `oo migrate --grant migrate`；推不到時拒絕文寫「this store is read, not written」，不點名 migrate。`oo migrate` 鎖出名單在推進到 12 時把上界寫到 v0.183.0，並補「v0.119.0 through v0.183.0 open encoding=11 and do not open encoding=12」。各寫入入口拒不拒，見 Q3。
+
+*   **沒有做的**。`I-404`：`k: { x: c }.x.b` 一個檔存答案、分開提交存配方，讀數相同、根不同，v0.183.0 也這樣，留在 Inbox。量尺 G′ 的 8 個合併拒收兩版都拒。編碼 3 的倉維持只讀，沒有做重定址。
+
 ### 8.2 順手改動（逐項指名）
+
+只這十個檔，blob 與參考 `463f490` 相同。沒有跑 rustfmt。沒有改探針、規格、文法、夾具、`Cargo.toml`。版本維持訂單樹上的 0.183.0／0.2.2。
+
+*   `crates/interpreter/src/bn_serial.rs` `0f77e3ef3a561375f90f0a8519e71fc69094f688`，`12	1`。待展開的名字展開以軸 10 進入身分。
+*   `crates/interpreter/src/eval.rs` `a992d8bde9858ca6ab5fe01c509ac122e02a7faf`，`114	17`。開放記錄的捕捉框取欄位效應的合；lens 收成路徑；路徑框在當下節點讀；`.%effect` 讀標記。
+*   `crates/interpreter/src/injections.rs` `36e5598ea0a7de4c18303ebf4adbff914feb3fb6`，`40	4`。fold 時 `FOLDING`；成員寫入換成路徑記號。
+*   `crates/interpreter/src/lib.rs` `58f33e887433d894c21d00ac26911924b67269e0`，`216	12`。投影、路徑讀者、走訪的標籤、`PROJ_NODE`。
+*   `crates/interpreter/src/storage.rs` `4071581160e68661f8604a5b930b166f6e3f122c`，`51	5`。編碼 12、`refuse_before_store_form`、`put_value`／`put_root` 先拒絕。
+*   `crates/interpreter/src/store_codec.rs` `300cd1017b1804ac0dcdacf349c9d01d423efd62`，`18	1`。待展開列的框。
+*   `crates/interpreter/src/unify.rs` `613111cfbc9d48d0cb352c56cbafdaa210cc5979`，`257	17`。記錄字面合取、fold 時 `more_applications`。
+*   `crates/interpreter/src/universe.rs` `6365f6b28013dcaef4c23d10e254fbd51e872fe7`，`244	61`。`gain_committed_labels`、`drop_stale_labels`、`is_own_syntax_literal`、成員寫入前拒絕、fold 前重新標記。
+*   `crates/interpreter/src/value.rs` `e79178a8427575bde6d469172b9b4852f24935bb`，`195	0`。`frames_to_paths`、`member_frames_to_paths`、`frames_from_paths`。
+*   `crates/oo/src/main.rs` `983a0a40f051962fc3b0a62069b1867c9ec5f5b4`，`14	2`。migrate 鎖出上界補編碼 12。
+
+短統計十個檔 `1161` 行增、`120` 行刪，與 `46be763..463f490` 的引擎差相同。
 
 ### 8.3 工單哪裡是錯的
 
+工單「參考」那一節是驗收方在參考上量的。下面是這次在 `gali-pc-26`、快照 `oo v0.183.0-1728-gc4d0d6d` 上量到的、與工單不同的地方。
+
+*   `tcmp` 9 列，都變快。工單寫 8 列。多出來的是這次印出的那 9 列，見 8.6。沒有變慢超過 25％ 的列。
+*   `candclass`：只差根 166、步驟 57、讀數 59、其他 0，合計 282。工單寫步驟 54、合計 279（166+54+59）。差在步驟多 3 列。分類程式是 `acc/q184/candclass.py`，這次對這兩份 1112 行的輸出跑的。
+*   全樹 `sum_tree`：`test result:` 376 行、Running 373、Doc-tests 3、通過 3228、失敗 0。工單寫 381 個目標、3228 通過。通過數相同。376 與 381 的差這次沒有再拆（一個數 `test result:` 行，一個數目標）。
+*   記憶體例外三列，工單的參考是 80 → 108～111MB，紅線是不超過極點的 1.4 倍。這次同時跑：864 是 80→107（107/80 = 1.3375），867 是 80→111（111/80 = 1.3875），866 是 79→112（112/79 ≈ 1.4177）。79×1.4 = 110.6，866 超過這條紅線約 1.4MB。其餘 `mcmp` 列都變小。沒有為了這 1.4MB 再改引擎。
+*   警告：Linux `warning:` 前綴 21／21，與工單的「21」相同。Windows 前綴 22／22，極點也是 22，不是新警告。工單只寫了 21。
+*   三支成本探針與 g3 的秒數用這次的，見 8.6。工單的 19.58／13.93／13.33 與本探針 6.85 秒是參考那次。
+*   Q4 這次量過，見 8.4。極點 migrate 之後仍在 r 拒、讀 `[1, _, 3]`；這份 migrate 之後收下、讀 `[1, 2, 3]`，與這份的新倉相同。
+*   沒有修的仍在：`I-404`、G′ 的 8 個拒收、編碼 3 只讀。`compare0.py` 這次 `worse 0`。
+
 ### 8.4 工單指名要你回答的問題
+
+Q1。八個入口的分類在 8.1。
+
+Q2a。`gain_committed_labels`（`universe.rs` 1200）在提交交會之後、`project_for_commit` 之前（3857）。只在軸 0 與軸 5 上，經 `raise_thunk_effects`／`predict_effect` 把標籤往上加，最多 64 輪，包在 `ReadsPaused` 裡。不加強制，不跑效應。投影再依這些標籤選存法，所以先提交、之後才寫到的名字，存下的形式與寫成一個檔相同。`drop_stale_labels` 在 `put_root` 之前（3957），只刪根以下過期的標籤，也不強制。標籤只升不降的那一輪不執行程式；效應次數與做過的位元組不在這一輪裡變。投影之後再補標籤、`path_reader_label` 走到配方時改取預測、走過別名與配方，三個都是參考在有這一步之後量不出差而收回的，這次沒有重跑，也沒有加回去。
+
+Q2。一律豁免時，列表裡的施用留成配方，演化不強制，效應沒做。驗收方第 12、13 步的例子是 `l: [f "1", f "1"]`；變異 mS 讓 r2 紅。提交時把列表建出來、逐元素投影時，`l: [_.z, 2]` 讀成 `[_, 2]`，並崩潰，效應次數也變了（第 11 步，`dcd50db` 收回）。所以只豁免記錄字面，以及元素全是記錄字面的列表。元素有施用的列表仍是配方，提交時照舊強制。
+
+Q3。寫入前有沒有拒：
+
+*   成員（含 pin 的 evolve）：`save_staged` 寫成員之前 `refuse_before_store_form`。
+*   值：`put_value` 一進就拒。沒有 HEAD 的 refine 用 `put_value` 寫當時的根（`universe.rs` 4927），那一處會拒。
+*   根：`put_root` 一進就拒。一般提交與 pin 提交都經 `put_root`。
+*   pin：evolve 走成員那一拒；commit 走 `put_root` 那一拒。
+*   refine：只指向已經在倉裡的根時，寫的是 `put_commit`（4969）。`put_commit` 不呼叫 `refuse_before_store_form`。提交物件不是欄位的存法。
+*   gc：`run_gc` 只對達不到的摘要 `remove_digest`，不寫物件，沒有這條拒絕。
+
+編碼 3：`encoding_after_migration` 維持 3，migrate 推不到 12。拒絕文因此不點名 migrate，並寫明這倉是讀、不是寫。點名 migrate 的是宣告 ≥ 4、migrate 會推進到 12 的倉。
+
+Q4。v0.93 夾具 migrate 之後寫 `r: c`，這次兩個建置都跑了。極點：migrate 之後 evolve 在 r 衝突、沒有東西可提交，讀 `[1, _, 3]`；同一支對新倉先提交 `main.n` 再 `r: c`，兩次都提交成功，讀 `[1, 2, 3]`。這份：migrate 之後提交成功，讀 `[1, 2, 3]`；新倉同樣讀 `[1, 2, 3]`。紀錄裡的 migrate 文句被 `head -c 300` 截過。截到的前綴：這份寫到 v0.183.0，極點寫到 v0.118.0。量測支持的原因就到這裡：同一套存法的讀回。v0.93 的交會當時存成沒有語法的答案，migrate 不把那個物件改寫成編碼 12 的形式，極點在 migrate 之後仍以 R2-M3 拒 `r: c`。編碼 12 把欄位存成成員寫下的定義，`r: c` 交會得上，讀數與新倉先寫 `main.n` 再寫 `r: c` 相同。r18 這一次是另一個見證，全樹是綠的。
+
+Q5。根、秒數、盤點、量尺在 8.6。身分紅線四顆與 dependency 沒動。預定移動的 `q: { a: 1 + 1 }` 從 `a3b26d08258e009a474583ee1da1b76935aae0f11cb134ba541eecba7b185945` 到 `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`。`reddiff` 的 `other_diffs` 是 0：紅線輸出除此以外只差版本行與 `encoding=11` → `encoding=12`。§2 以外，這次沒有另見到該不動而動了的紅線根。盤點裡只差根的 166 列歸在第 4～8 條與 §1 的存法移動（路徑記號、讀者留程式碼、展開字面另成一根、標籤）。
+
+由收下變成拒：1112 列逐列對過 `evolve`／`commit`／`pin rc=`、單字 `e`／`c`／`p`／`C` 加一位數、以及 `rc DD/DD` 的兩位數。形狀都對得上。極點為 0、這份非 0 的步驟是 0。反方向（極點非 0、這份為 0）11 個步驟、8 列：40 的提交、43 的第二次 evolve 與提交、72／73／74 的 pin、81 的後一次 evolve、480（`I-331`）與 590（`I-342`）的 `rc` 後段。這 8 列是極點拒、這份收下。帶 `bytes N` 的 117 列，`N` 兩邊相同。沒有印 `bytes` 的列，這次沒有另掃效應位元組；效應次數那幾支探針在全樹裡是綠的。
 
 ### 8.5 探針
 
+沒有新探針，也沒有改探針。`a_committed_field_has_one_stored_form_probe_test.rs` blob 仍是 `44dac02bc758fd59a5e1a361b57f5eaf1d0555a4`（探針提交 `7f1ab859a3441df539425446fc9e437eabef3e2d`）。85 個舊探針的 `AMENDED 2026-12-18 for Q-185` 在那個提交裡，這次提交不再動。沒有 `#[ignore]`。
+
+單獨跑：`cargo test --release --offline -p oo --test a_committed_field_has_one_stored_form_probe_test`，7 通過、0 失敗，6.60 秒。全樹裡同一套 7 通過、0 失敗、6.71 秒。g3 不在探針輸出裡，另用快照量：一個檔 `e0c0`，讀 `3 ; 3`，3.09 秒；每筆都提交 `e0c0e0c0`，讀 `3 ; 3`，3.23 秒，對 3.09 秒，`bound True`。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始與結束都是 937G、已用 154G、空 736G。鏈 2026-12-18T10:36:35+08:00 起，全樹 10:37:25–10:50:29，警告 10:50:29，conformance 10:50:54，紅線與 IO 10:51:11，Q4 與 cand 10:52:14，量尺 11:05:32，結束 `DONE` 11:19:30。`ulimit -v 16000000`。一次只有一個 cargo 用這份 `target/`。
+
+訂單 `c4d0d6da6d04bdd352c4d8b9a0e06742dbf861bd`，父提交 `7f1ab85`，再上一層 `46be7630352b65fc573cec07d1170ede786d2670`（v0.183.0）。`git describe` 在乾淨訂單上是 `v0.183.0-1728-gc4d0d6d`。快照在索引還乾淨時烤上這個字，沒有 `+`，然後才把十個檔放回索引。快照 `/home/gali/tmp/q185/oo`，inode `36835232`，sha256 `d25501c7c0b22eb9ab492eacac31bfbf689080242d90c176fa6ba5951032f93d`，印 `oo v0.183.0-1728-gc4d0d6d`。極點 inode `35139253`，sha256 `310c3eb8482f2e1276635feda125f1b31386655244f2c8d19fbd9be2ff4619da`，mtime 2026-12-16 13:05:57 +0800，印 `oo v0.183.0`。結束時再對過，仍是這組。參考 worktree `/home/gali/nlang-baselines/q157-acc` 仍是 `463f490780e39d841b1e0a5d7a94aed9f8b5052a`。那裡的未提交探針改動留著，沒有 stash、reset、checkout。沒有推。沒有改父倉庫。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast` rc 0。`sum_tree`：345270 位元組、8161 行、results 376、failed_result_lines 0、running 373、doc 3、通過 3228、失敗 0、忽略 0。效應次數：`a_field_read_again_is_done_once` 3／2.63 秒，`a_record_written_four_times` 4／7.08 秒，`an_effect_in_a_spread_is_done_once` 3／2.85 秒，`a_record_written_inside_is_one_node` 3／2.65 秒，`a_reader_of_one_of_two_alike` 3／2.12 秒，`two_effects_written_alike` 7／2.25 秒。三支線性成本：`a_coordinate_that_redoes_the_rest` 4 通過 19.45 秒，`a_label_that_went_one_reader_deep` 5 通過 13.90 秒，`a_name_read_before_it_was_written` 4 通過 13.31 秒。
+
+`cargo check --release --offline` 與 `--target x86_64-pc-windows-gnu` 都是 0 error。對極點自己的 target：Linux 41／41，multiset 相同、順序相同，`warning:` 21／21，error 0。Windows 43／43，`warning:` 22／22，error 0。摘要兩邊相同：Linux interpreter 18 條警告、`cargo fix` 13，oo 1；Windows interpreter 19、`cargo fix` 14，oo 1。
+
+conformance 三個新的空目錄：plain、`OO_Q170_SHADOW=1`、`=2`，各 213／213，rc 0，前後 `ls -A` 都是 0，紀錄裡沒有 shadow 命中。
+
+身分紅線：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`。IO 鏈兩邊都 `env -u Q125_A`、stdin `/dev/null`，都是 `N=2000 rc=0 root=577a47a8feb1021a`。
+
+`cand181` 兩個建置同時跑，各 1112 行。`tcmp` 9 列，都變快：4（1.23→0.77）、17（1.25→0.8）、69（1.89→1.09）、70（5.05→3.03）、262（1.03→0.19）、263（5.81→0.56）、886（1.13→0.65）、893（1.42→0.27）、897（5.53→0.46）。`mcmp` 14 列：4（207→116）、16（110→65）、17（208→116）、27（124→79）、28（124→78）、69（132→57）、70（134→74）、864（80→107）、866（79→112）、867（80→111）、886（127→92）、898（123→92）、918（110→66）、919（110→66）。866 超過 1.4 倍，見 8.3。讀數分類與「沒有由收下變成拒」見 8.4。
+
+量尺：引擎是這支快照，`--closed-only`，1024 個程式、26848 個排程。有差的 8 個都是 `G' merged: refused / - / - / -`，dangling 0。`classify0` 封閉程式的最嚴重標籤全是 0，G′ 合併拒收 8。`compare0.py` 對 `/home/gali/nlang-baselines/acc/q184/o_all_v183real.jsonl`：`programs in both 1024; worse 0`。轉移：329 root→same、327 same→same、141 bytes→same、124 refused→same、57 lost→same、27 mark→same、11 value→same、8 refused→refused。這份引擎自己的 classify 最嚴重計數是 0 加那 8 個兩邊都拒的 G′，不是把工單裡 v0.183.0 的最嚴重計數再抄一次。
+
+oo 仍是 0.183.0，interpreter 與 parser 仍是 0.2.2。沒有改規格，沒有改文法。父目錄 `/home/gali/nlang` 沒有提交。
+
 ### 8.7 你認為需要改規格之處
+
+§2 已列的四句，這次沒有改規格，留給驗收：
+
+*   SPEC_10 §2.3.1、Q-092 款「寫不回語法就拒」改成「框存不下才拒」。
+*   D131「the reader keeps the answer」、Q-146 款「交會的節點裡讀效應答案的欄位存答案」改成讀者存程式碼。抄過來的投影裡，路徑讀者已存程式碼；6063–6071 那一臂仍把「純的、非函式、非路徑、讀到交會節點裡效應答案」的欄位存成答案。規格那句要改的方向與這臂還差這一格。
+*   SPEC_08 §4.2 補一句：讀欄位不是把記錄的標籤帶進結果。這份在走訪上做的是開放記錄不加自己的標籤；mA 仍在 Inbox。
+*   存法的編碼 12，照 D112／D116／D126 的紀元寫法。
+
+這次量測仍指著、而這張沒有修的：
+
+*   `I-404` lens 讀者：一個檔存答案、分開提交存配方，讀數相同、根不同。v0.183.0 同。
+*   量尺 G′ 合併欄的 8 個拒收。兩邊都拒，`compare0.py` 的 `worse` 是 0。原因這次沒有查。
+*   編碼 3 的倉只讀。migrate 推不到 12，寫入不點名 migrate。要可寫是重定址那一張，不在這張。
 
 ## 9. 驗收（驗收方填）

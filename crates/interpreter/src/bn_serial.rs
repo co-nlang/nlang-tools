@@ -710,7 +710,11 @@ fn serialize_combo(cv: &ComboVal, buf: &mut Vec<u8>) {
 
     // D112: a root's spread rows follow the fields, axis 9, key only.
     // A combo without one keeps every byte it had.
-    encode_unsigned_leb128((entries.len() + cv.spread_rows.len()) as u64, buf);
+    // P2e (store form): a record's spreads still waiting follow, axis 10,
+    // each the identity of the spread value, in byte order.
+    let mut pending: Vec<Vec<u8>> = cv.pending_spreads.iter().map(serialize_bn).collect();
+    pending.sort();
+    encode_unsigned_leb128((entries.len() + cv.spread_rows.len() + pending.len()) as u64, buf);
     for (prio, key, val) in &entries {
         // Q-083 / D106. The axis is part of the entry. Epoch 1 sorted by it
         // and then dropped it.
@@ -724,7 +728,14 @@ fn serialize_combo(cv: &ComboVal, buf: &mut Vec<u8>) {
         buf.push(AXIS_SPREAD_ROW);
         encode_string(row, buf);
     }
+    for p in &pending {
+        buf.push(AXIS_PENDING_SPREAD);
+        buf.extend_from_slice(p);
+    }
 }
+
+/// P2e (store form): the axis byte of a record's spread still waiting.
+pub const AXIS_PENDING_SPREAD: u8 = 10;
 
 /// D112: the axis byte of a root's spread row (`REAL_03` §6.2).
 pub const AXIS_SPREAD_ROW: u8 = 9;

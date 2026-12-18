@@ -170,6 +170,10 @@ thread_local! {
     /// the coordinate it is at.
     static PROJECTING: std::cell::RefCell<Vec<(u64, Vec<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
     static PROJ_PATH: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Q-185: the record whose fields the commit projection is projecting.
+    static PROJ_NODE: std::cell::RefCell<Option<std::sync::Arc<ComboVal>>> = const { std::cell::RefCell::new(None) };
+    /// P2a (store form): the node a path frame stands for, per universe read.
+    static NODE_AT: std::cell::RefCell<std::collections::HashMap<(String, usize, usize), (std::sync::Arc<ComboVal>, std::sync::Arc<ComboVal>, Option<std::sync::Arc<ComboVal>>)>> = std::cell::RefCell::new(std::collections::HashMap::new());
     /// Q-131: while a commit projects its root, each record's coordinate in
     /// it, and the records on the path being forced.
     static HOMES: std::cell::RefCell<HashMap<u64, Vec<String>>> = std::cell::RefCell::new(HashMap::new());
@@ -705,6 +709,19 @@ pub(crate) fn in_write<R>(seat: WriteSeat, f: impl FnOnce() -> R) -> R {
 
 thread_local! {
     static OBSERVED: std::cell::RefCell<HashMap<(bool, u64), Observed>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// P2e (store form): a record literal with a spread of a universe name (`...c`).
+fn literal_spreads_a_name(expr: &Expr) -> bool {
+    let ExprKind::Combo { fields, .. } = &expr.kind else { return false };
+    fields.iter().any(|f| {
+        matches!(&f.key, nlang_parser::ast::FieldKey::Quoted(n) if n == "...")
+            && match &f.value.kind {
+                ExprKind::Path(_) => true,
+                ExprKind::Spread(inner) => matches!(inner.kind, ExprKind::Path(_)),
+                _ => false,
+            }
+    })
 }
 
 /// Q-145: does `frame` hold `expr`, as written, as a field that carries an input?
@@ -4992,8 +5009,11 @@ impl Ouroboros {
             } => {
                 // D118: a thunk found on a frame resolves in that frame.
                 if let Some(f) = ctx.lexical_frame.take() {
+                    // P2g (store form): or a version of it, a literal it was met from.
                     let has_node = closure.iter().any(|l| {
-                        std::sync::Arc::ptr_eq(l, &f) || (f.node_id != 0 && l.node_id == f.node_id)
+                        std::sync::Arc::ptr_eq(l, &f)
+                            || (f.node_id != 0 && l.node_id == f.node_id)
+                            || (l.node_id != 0 && f.merged_from.contains(&l.node_id))
                     });
                     if !has_node {
                         closure.push(f);
@@ -5852,6 +5872,12 @@ impl Ouroboros {
         out
     }
 
+    /// P2e (store form): a value the literal arm could not build is forced
+    /// as any recipe is.
+    fn project_for_commit_at_forced(&self, val: Value, ctx: &mut EvalContext) -> Value {
+        self.force_each_cell(val, ctx)
+    }
+
     fn project_for_commit_at(
         &self,
         val: Value,
@@ -5874,6 +5900,34 @@ impl Ouroboros {
                     || crate::eval::has_live_ref(expr)) =>
             {
                 val
+            }
+            // P2c (store form, D131): a path reader stays as written, labelled
+            // with what the cell it reads stores; that cell's effect is
+            // observed where that cell is written.
+            Value::Thunk { ref expr, ref closure, context: None, .. }
+                if matches!(expr.kind, ExprKind::Path(_)) && self.path_reader_label(expr, closure, ctx).is_some() =>
+            {
+                let label = self.path_reader_label(expr, closure, ctx).unwrap_or(EffectTag::Pure);
+                match val {
+                    Value::Thunk { expr, closure, context, .. } => Value::Thunk { expr, closure, context, effect: label },
+                    other => other,
+                }
+            }
+            // P2e (store form): a record literal that spreads a universe name
+            // is the record it builds, the spread a reading (stored pending).
+            Value::Thunk { ref expr, ref closure, context: None, .. }
+                if literal_spreads_a_name(expr) =>
+            {
+                let mut c = ctx.clone();
+                c.scopes = closure.clone();
+                let built = crate::bookkeeping(|| self.eval(expr, &mut c));
+                match built {
+                    Value::Combo(m) => {
+                        let landed = crate::bookkeeping(|| self.land_written_spreads(m, &mut c));
+                        self.project_for_commit_at(landed, parent, ctx)
+                    }
+                    _ => self.project_for_commit_at_forced(val, ctx),
+                }
             }
             Value::Thunk { ref expr, effect, .. }
                 if !effect.is_pure()
@@ -5958,7 +6012,8 @@ impl Ouroboros {
                 if solid_combo_expansion_cost(&c).is_some() {
                     return Value::Combo(c);
                 }
-                match self.expand_combo_pending(c, ctx) {
+                // P2e (store form): a spread of a universe name is stored as a reading.
+                match self.land_written_spreads(c, ctx) {
                     Value::Combo(c) => {
                         // D118: the stored fields of a met node resolve in it.
                         let mut c = crate::value::bake_met_combo(c);
@@ -5969,6 +6024,8 @@ impl Ouroboros {
                         // name: the node may come to define it, and a later
                         // write meets the node (SPEC_10 §2.3.1 Q-105).
                         let node = c.clone();
+                        // Q-185: a reader's label is read in this node too.
+                        let outer_node = PROJ_NODE.with(|n| n.replace(Some(std::sync::Arc::new(node.clone()))));
                         let reads_node = |v: &Value| {
                             matches!(v, Value::Thunk { expr, effect, .. }
                                 if effect.is_pure() && matches!(expr.kind, ExprKind::Morphism { .. }))
@@ -6005,7 +6062,7 @@ impl Ouroboros {
                             // once it does (D131; Q-092: one root either way).
                             if met_node
                                 && matches!(&projected, Value::Thunk { expr, effect, .. }
-                                    if effect.is_pure() && !matches!(expr.kind, ExprKind::Morphism { .. }))
+                                    if effect.is_pure() && !matches!(expr.kind, ExprKind::Morphism { .. } | ExprKind::Path(_)))
                                 && crate::unify::reads_its_node(&projected, &node)
                             {
                                 let read = self.force_each_cell(projected.clone(), ctx);
@@ -6066,6 +6123,11 @@ impl Ouroboros {
                         // Q-144 (D120, D46 ②): the frame such an arrow reads its
                         // node in holds the node's fields as written; where the
                         // node stores an effect's answer, so does the frame.
+                        // P2a (store form): frames that stand for nodes name them by path,
+                        // before Q-144 / Q-183 would rewrite them.
+                        let at = PROJ_PATH.with(|p| p.borrow().clone());
+                        PROJ_NODE.with(|n| *n.borrow_mut() = outer_node);
+                        crate::value::frames_to_paths(&mut new_c, &node, &at);
                         crate::value::frames_take_answers(&mut new_c, &node);
                         Value::Combo(new_c)
                     }
@@ -6187,7 +6249,11 @@ impl Ouroboros {
                                 if e.lazy {
                                     LAZY_HIT.with(|c| c.set(true));
                                 }
-                                note_seen(held, e.value.effect());
+                                let walked = |v: &Value, e: EffectTag| match v {
+                                    Value::Combo(c) if !c.closed && path.segments.len() > 1 => EffectTag::Pure,
+                                    _ => e,
+                                };
+                                note_seen(walked(&e.value, held), walked(&e.value, e.value.effect()));
                                 return e.value;
                             }
                         }
@@ -6271,7 +6337,12 @@ impl Ouroboros {
                         }
                     }
                     // Q-127 step 19: what it read carried this label.
-                    note_seen(held, out.effect());
+                    // P2h (甲): a record walked through carries no label of its own.
+                    let walked = |v: &Value, e: EffectTag| match v {
+                        Value::Combo(c) if !c.closed && path.segments.len() > 1 => EffectTag::Pure,
+                        _ => e,
+                    };
+                    note_seen(walked(&out, held), walked(&out, out.effect()));
                     out
                 };
 
@@ -6436,6 +6507,11 @@ impl Ouroboros {
         frame: std::sync::Arc<ComboVal>,
         ctx: &mut EvalContext,
     ) -> std::sync::Arc<ComboVal> {
+        // P2a (store form): a path frame is the node at that path of the
+        // universe this is forced in.
+        if let Some(p) = crate::value::frame_path(&frame) {
+            return self.node_at(&p, ctx);
+        }
         if frame.pending_spreads.is_empty() {
             return frame;
         }
@@ -6456,6 +6532,59 @@ impl Ouroboros {
             Value::Combo(c) => std::sync::Arc::new(c),
             _ => frame,
         }
+    }
+
+    /// P2a (store form): the node at `path` of the universe `ctx` reads —
+    /// HEAD, with the working set's fields met in.
+    fn node_at(&self, path: &[String], ctx: &mut EvalContext) -> std::sync::Arc<ComboVal> {
+        let key = (
+            path.join("."),
+            std::sync::Arc::as_ptr(&ctx.root) as usize,
+            ctx.staged.as_ref().map(|s| std::sync::Arc::as_ptr(s) as usize).unwrap_or(0),
+        );
+        if let Some(hit) = NODE_AT.with(|m| m.borrow().get(&key).map(|e| e.0.clone())) {
+            return hit;
+        }
+        let root = ctx.root.clone();
+        let staged = ctx.staged.clone();
+        let from_root =
+            if path.is_empty() { Value::Combo((*root).clone()) } else { self.navigate_frame(&root, path, ctx) };
+        let from_staged = match &staged {
+            Some(s) if !path.is_empty() => Some(self.navigate_frame(s, path, ctx)),
+            Some(s) => Some(Value::Combo((**s).clone())),
+            None => None,
+        };
+        let mut out = match from_root {
+            Value::Combo(c) => c,
+            _ => ComboVal::default(),
+        };
+        if let Some(Value::Combo(s)) = from_staged {
+            for (o, w) in [
+                (&mut out.data, &s.data),
+                (&mut out.local, &s.local),
+                (&mut out.rules, &s.rules),
+                (&mut out.types, &s.types),
+                (&mut out.meta, &s.meta),
+                (&mut out.system, &s.system),
+            ] {
+                for (k, v) in w.iter() {
+                    let nv = match o.get(k) {
+                        Some(x) if !std::ptr::eq(x, v) => crate::value::pending_meet(x.clone(), v.clone()),
+                        _ => v.clone(),
+                    };
+                    o.insert(k.clone(), nv);
+                }
+            }
+        }
+        let out = std::sync::Arc::new(out);
+        NODE_AT.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() > 256 {
+                m.clear();
+            }
+            m.insert(key, (out.clone(), root, staged));
+        });
+        out
     }
 
     fn resolve_path_internal(&self, path: &Path, ctx: &mut EvalContext) -> Value {
@@ -6702,14 +6831,18 @@ impl Ouroboros {
                     Some(v) => {
                         // force_coord only for public root/staged coordinates;
                         // private/local re-entry during HOF is not a cycle.
-                        let held = v.effect();
                         let forced = other_recipe(name, &v, || if name.starts_with('~') {
                             self.force(v.clone(), ctx)
                         } else {
                             self.force_coord(name, v.clone(), ctx)
                         });
                         // Q-127 step 19: a path's first segment is a read too.
-                        note_seen(held, forced.effect());
+                        // P2h (甲): a record walked through carries no label of its own.
+                        let walked = |v: &Value| match v {
+                            Value::Combo(c) if !c.closed && path.segments.len() > 1 => EffectTag::Pure,
+                            other => other.effect(),
+                        };
+                        note_seen(walked(&v), walked(&forced));
                         if path.segments.len() > 1 {
                             // SYNTAX_07 §2 #4: navigating through a reference
                             // reads the coordinate. It does not bind `$`.
@@ -6928,6 +7061,8 @@ impl Ouroboros {
             _ => None,
         };
         let out = self.navigate_segments_unmarked(start, segments, ctx, path_prefix);
+        // P2h (甲): what the walk reached is what was read.
+        note_seen(out.effect(), out.effect());
         let first = segments.first().map(|s| s.trim().to_string());
         match head.as_ref().zip(first.as_ref()).map(|(h, f)| h.of(f)) {
             Some(os) if os.len() == 1 => {
@@ -6958,7 +7093,9 @@ impl Ouroboros {
         if segments.is_empty() || start.read_as.is_some() {
             return None;
         }
-        let mut acc = start.effect;
+        // P2h (甲): an open record passed through adds nothing; a cocoon its own.
+        let passed = |c: &ComboVal| if c.closed { c.effect } else { EffectTag::Pure };
+        let mut acc = passed(start);
         let mut path_so_far = path_prefix.to_string();
         let mut cur: &ComboVal = start;
         for (i, raw) in segments.iter().enumerate() {
@@ -6986,7 +7123,7 @@ impl Ouroboros {
                 return Some(handle_resource_exhausted(e, ctx.strategy, &*ctx, None, acc));
             }
             forced_a_record();
-            acc = acc.union(cur.effect);
+            acc = acc.union(passed(cur));
             path_so_far = if path_so_far.is_empty() {
                 seg.to_string()
             } else {
@@ -7011,6 +7148,58 @@ impl Ouroboros {
     /// Q-170: a path from a frame (the root, a record's frame) read in place;
     /// `OO_Q170_SHADOW=1` reads it as before too, after (`=2`: before), and
     /// stops on a difference.
+    /// P2c (store form, D131): the label of the cell a path reader reads, as
+    /// stored -- followed through other path readers, never forced. None
+    /// where the path does not reach a stored cell.
+    fn path_reader_label(
+        &self,
+        expr: &Expr,
+        closure: &[std::sync::Arc<ComboVal>],
+        ctx: &EvalContext,
+    ) -> Option<EffectTag> {
+        fn walk<'a>(start: &'a ComboVal, segs: &[String]) -> Option<&'a Value> {
+            let (last, init) = segs.split_last()?;
+            let mut cur = start;
+            for s in init {
+                match cur.data.get(s)? {
+                    Value::Combo(x) => cur = x,
+                    _ => return None,
+                }
+            }
+            cur.data.get(last)
+        }
+        let mut e = expr.clone();
+        let mut frames: Vec<std::sync::Arc<ComboVal>> = closure.to_vec();
+        let proj_node = PROJ_NODE.with(|n| n.borrow().clone());
+        for _ in 0..100_000 {
+            let ExprKind::Path(p) = &e.kind else { return None };
+            let target = match p.anchor {
+                nlang_parser::ast::PathAnchor::Root => walk(&ctx.root, &p.segments)?,
+                nlang_parser::ast::PathAnchor::Bare => {
+                    let first = p.segments.first()?;
+                    match frames.iter().rev().find(|f| f.data.contains_key(first)) {
+                        Some(f) => walk(f, &p.segments)?,
+                        None => match proj_node.as_ref().filter(|n| n.data.contains_key(first)) {
+                            Some(n) => walk(n, &p.segments)?,
+                            None => walk(&ctx.root, &p.segments)?,
+                        },
+                    }
+                }
+                _ => return None,
+            };
+            match target {
+                Value::Thunk { expr: e2, closure: c2, context: None, .. } if matches!(e2.kind, ExprKind::Path(_)) => {
+                    let (ne, nf) = ((**e2).clone(), c2.clone());
+                    e = ne;
+                    frames = nf;
+                }
+                Value::Thunk { context: Some(_), .. } | Value::Bottom(_) => return None,
+                other => return Some(other.effect()),
+            }
+        }
+        None
+    }
+
     fn navigate_frame(
         &self,
         frame: &std::sync::Arc<ComboVal>,
@@ -7031,6 +7220,8 @@ impl Ouroboros {
                 if let Some(old) = old {
                     q170_check(&v, &old, segments);
                 }
+                // P2h (甲): what the walk reached is what was read.
+                note_seen(v.effect(), v.effect());
                 v
             }
             None => match before {
@@ -7051,7 +7242,9 @@ impl Ouroboros {
         let rest = &path.segments[1..];
         forced_a_record();
         // Q-127 step 19: a path's first segment is a read too.
-        note_seen(c.effect, c.effect);
+        // P2h (甲): a record walked through carries no label of its own.
+        let passed = if c.closed { c.effect } else { EffectTag::Pure };
+        note_seen(passed, passed);
         let before = (q170_shadow() == 2).then(|| self.navigate_segments(v.clone(), rest, ctx, name));
         let out = match self.navigate_in_place(c, rest, ctx, name) {
             Some(out) => {
@@ -7063,6 +7256,8 @@ impl Ouroboros {
                 if let Some(old) = old {
                     q170_check(&out, &old, &path.segments);
                 }
+                // P2h (甲): what the walk reached is what was read.
+                note_seen(out.effect(), out.effect());
                 out
             }
             None => match before {
@@ -7093,7 +7288,16 @@ impl Ouroboros {
         init: EffectTag,
     ) -> Value {
         let mut val = start;
-        let mut accumulated_effect = init.union(val.effect());
+        // P2h (甲): an open record passed through adds nothing (its label is
+        // its fields'); a cocoon its own; what forcing a step did, all of it.
+        let passed = |v: &Value| match v {
+            Value::Combo(c) if !c.closed => EffectTag::Pure,
+            other => other.effect(),
+        };
+        let mut accumulated_effect = init.union(match &val {
+            Value::Thunk { .. } => EffectTag::Pure,
+            v => passed(v),
+        });
         let mut path_so_far = path_prefix.to_string();
         for seg in segments {
             if let Err(e) = ctx.check_resources(mbu::SUBSPACE_EXPANSION) {
@@ -7104,7 +7308,7 @@ impl Ouroboros {
             // reference follows it to what it holds (`chase_refs`), so the
             // navigation step needs no chase of its own.
             let mut current = self.force(val, ctx);
-            accumulated_effect = accumulated_effect.union(current.effect());
+            accumulated_effect = accumulated_effect.union(passed(&current));
             // forward_spread: expand deferred sources before field ops so
             // ⊥/blur absorb and field merge are visible to this segment.
             if let Value::Combo(c) = current {

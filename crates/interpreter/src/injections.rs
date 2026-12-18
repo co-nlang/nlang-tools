@@ -195,7 +195,12 @@ pub fn load_all(base: &Path) -> Result<Vec<Injection>> {
                 Injection {
                     id,
                     source: p.clone(),
-                    combo: decode_staged(&framed_body)?,
+                    // P2g (store form): its markers made frames, as a root read back.
+                    combo: {
+                        let mut c = decode_staged(&framed_body)?;
+                        crate::value::frames_from_paths(&mut c);
+                        c
+                    },
                     pin_coords,
                     absorbs,
                     effect_tags,
@@ -266,7 +271,30 @@ pub fn fold(
     engine: &Ouroboros,
     injections: impl IntoIterator<Item = Injection>,
 ) -> std::result::Result<ComboVal, BottomDetail> {
+    fold_over(engine, injections, &ComboVal::default())
+}
+
+/// P2d (store form): the fold over `head`, HEAD's root: whether two
+/// members' recipes are two writes is judged where the commit reads them.
+pub fn fold_over(
+    engine: &Ouroboros,
+    injections: impl IntoIterator<Item = Injection>,
+    head: &ComboVal,
+) -> std::result::Result<ComboVal, BottomDetail> {
     let (injections, _) = apply_absorbs(engine, injections.into_iter().collect());
+    let mut names = ComboVal::default();
+    for injection in &injections {
+        for (k, v) in injection.combo.all_fields_iter() {
+            names.insert_field(&k, v);
+        }
+        for (k, v) in &injection.combo.local {
+            names.local.insert(k.clone(), v.clone());
+        }
+    }
+    let seat = crate::WriteSeat {
+        root: std::sync::Arc::new(head.clone()),
+        staged: Some(std::sync::Arc::new(names)),
+    };
     let mut acc = ComboVal::default();
     // D117: the working set is the meet of its members in any order; whether
     // it holds a conflict is judged on the whole, not on each step.
@@ -274,10 +302,16 @@ pub fn fold(
     for injection in injections {
         let c = injection.combo;
         members.push(Value::Combo(c.clone()));
+        // P2d (store form): a member is a new write landing over the members
+        // before it.
+        let landing = crate::LANDING.with(|f| f.replace(true));
         let folding = crate::FOLDING.with(|f| f.replace(true));
-        // Q-151: judged in the write: the members so far, and this one.
-        let met = engine.unify_universe_in_write(acc, c);
+        // Q-151: judged in the write: HEAD and the working set's names.
+        let met = crate::in_write(seat.clone(), || {
+            engine.unify_universe(Value::Combo(acc), Value::Combo(c))
+        });
         crate::FOLDING.with(|f| f.set(folding));
+        crate::LANDING.with(|f| f.set(landing));
         match met {
             Value::Combo(m) => acc = m,
             Value::Bottom(d) => return Err(*d),
@@ -304,7 +338,9 @@ pub fn write(
     effect_tags: EffectTag,
 ) -> Result<String> {
     // D118: a met node's fields are written resolving in it.
-    let baked = crate::value::bake_met_combo(combo.clone());
+    let mut baked = crate::value::bake_met_combo(combo.clone());
+    // P2g (store form): frames that stand for nodes name them by path.
+    crate::value::member_frames_to_paths(&mut baked);
     let combo = &baked;
     let declaration = crate::storage::read_layout_declaration(base)?;
     let current = crate::storage::layout_has_layout5_frames(&declaration);

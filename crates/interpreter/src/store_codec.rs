@@ -43,6 +43,8 @@ const COMPLEMENT: &str = "__nlang_complement";
 /// D112: a root's spread rows, as the sources' canonical spellings. A
 /// store-only key like `__nlang_effect`: the decoder takes it off the value.
 const SPREADS: &str = "__nlang_spreads";
+/// P2e (store form): a record's spreads still waiting for their source.
+const PENDING: &str = "__nlang_pending";
 /// D114: a closure frame written once per document. One appearance is
 /// `{ ~%__nlang_frame: [n, <frame>] }`; every other closure that holds it
 /// writes `n`. Rows are sorted after they are written, so a reference may
@@ -726,6 +728,13 @@ fn write_combo(c: &ComboVal, indent: usize) -> String {
         let spelled: Vec<String> = c.spread_rows.iter().map(|r| quote_string(r)).collect();
         rows.push((format!("~%{SPREADS}"), format!("[{}]", spelled.join(", "))));
     }
+    if !c.pending_spreads.is_empty() {
+        let mut ps: Vec<(Vec<u8>, &Value)> =
+            c.pending_spreads.iter().map(|v| (crate::bn_serial::serialize_bn(v), v)).collect();
+        ps.sort_by(|a, b| a.0.cmp(&b.0));
+        let spelled: Vec<String> = ps.into_iter().map(|(_, v)| write_value(v, indent)).collect();
+        rows.push((format!("~%{PENDING}"), format!("[{}]", spelled.join(", "))));
+    }
     // (c-2) runtime slot when it is not already the hashed `%effect` field.
     if !c.effect.is_pure() {
         let materialized = c.meta.get("effect").map(value_as_effect) == Some(c.effect);
@@ -1263,8 +1272,16 @@ fn combo_expr_to_value(fields: &[Field], closed: bool) -> Result<Value> {
             }
         }
     }
+    if let Some((expr, _)) = sys.get(PENDING) {
+        let ExprKind::List(xs) = &expr.kind else {
+            anyhow::bail!("store decode: {PENDING} is not a list");
+        };
+        for x in xs {
+            combo.pending_spreads.push(expr_to_value(x)?);
+        }
+    }
     for (name, (expr, _)) in &sys {
-        if name == EFFECT || name == SPREADS {
+        if name == EFFECT || name == SPREADS || name == PENDING {
             continue;
         }
         combo.system.insert(name.clone(), expr_to_value(expr)?);

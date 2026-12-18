@@ -360,7 +360,8 @@ fn two_applications(a: Value, b: Value) -> Value {
     {
         let same_frames = c1.len() == c2.len()
             && c1.iter().zip(c2.iter()).all(|(f, g)| std::sync::Arc::ptr_eq(f, g) || f.content_hash() == g.content_hash());
-        let two_places = !e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span;
+        let two_places = crate::FOLDING.with(|f| f.get())
+            || (!e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span);
         if two_places && same_frames && !c1.iter().any(|f| crate::value::is_meet_frame(f)) {
             return Value::Thunk {
                 expr: std::sync::Arc::new(nlang_parser::ast::Expr {
@@ -406,8 +407,54 @@ fn more_applications(a: &Value, b: &Value) -> Option<Value> {
     })
 }
 
+/// P2e (store form): a spread that reads a universe name (`...c`, `...s.t`).
+pub(crate) fn spread_reads_a_name(v: &Value) -> bool {
+    use nlang_parser::ast::ExprKind;
+    let Value::Thunk { expr, .. } = v else { return false };
+    match &expr.kind {
+        ExprKind::Path(_) => true,
+        ExprKind::Spread(inner) => matches!(inner.kind, ExprKind::Path(_)),
+        _ => false,
+    }
+}
+
+impl Ouroboros {
+    /// P2e (store form): land a record's spreads of literals; a spread of a
+    /// universe name stays pending (a reading, D112).
+    pub(crate) fn land_written_spreads(&self, mut m: ComboVal, c: &mut EvalContext) -> Value {
+        let (keep, now): (Vec<Value>, Vec<Value>) =
+            std::mem::take(&mut m.pending_spreads).into_iter().partition(spread_reads_a_name);
+        m.pending_spreads = now;
+        let mut out = if m.pending_spreads.is_empty() { Value::Combo(m) } else { self.expand_combo_pending(m, c) };
+        if let Value::Combo(o) = &mut out {
+            if !keep.is_empty() {
+                o.pending_spreads.extend(keep);
+                *o.cache_id.write().unwrap() = None;
+            }
+        }
+        out
+    }
+}
+
+/// P2a (store form): every field is code whose frames are path frames, or a
+/// pure value that is not a function; records alike, field by field.
+fn node_scoped(v: &Value) -> bool {
+    match v {
+        Value::Thunk { closure, effect, context, .. } => {
+            effect.is_pure() && context.is_none() && closure.iter().all(|f| crate::value::frame_path(f).is_some())
+        }
+        Value::Combo(c) => {
+            c.meta.get("morphism").is_none()
+                && c.get_field("%closure").is_none()
+                && [&c.data, &c.types, &c.rules, &c.meta, &c.system, &c.local].iter().all(|a| a.values().all(node_scoped))
+        }
+        other => other.effect().is_pure() && !matches!(other, Value::Bottom(_)),
+    }
+}
+
 /// Q-092: a write that reads the universe met a value whose syntax this
 /// engine cannot write back. Refused rather than kept without one side.
+#[allow(dead_code)]
 fn cannot_keep(v: &Value) -> Value {
     Value::Bottom(Box::new(BottomDetail {
         cause: BottomCause::Conflict,
@@ -547,6 +594,10 @@ impl Ouroboros {
         if !Self::same_reading(v, &read) {
             return None;
         }
+        // P2a (store form): code read in its node binds no call's names.
+        if matches!(v, Value::Combo(_)) && node_scoped(v) {
+            return Some(e);
+        }
         // Q-120 / D113: comparing is bookkeeping; each cell its own budget.
         // On one meter the second walk ran out where the first had not, and
         // a record of four thousand fields "did not print back".
@@ -572,9 +623,17 @@ impl Ouroboros {
                 Value::Thunk { expr: e1, closure: c1, context: x1, .. },
                 Value::Thunk { expr: e2, closure: c2, context: x2, .. },
             ) => {
+                // P2a (store form): a path frame is the node the syntax is
+                // written in; written back there, its frame is that node too.
+                let same_frames = c1.len() == c2.len()
+                    && c1.iter().zip(c2.iter()).all(|(f, g)| {
+                        crate::value::frame_path(f).is_some()
+                            || crate::value::frame_path(g).is_some()
+                            || frames(std::slice::from_ref(f)) == frames(std::slice::from_ref(g))
+                    });
                 x1.is_none() == x2.is_none()
                     && e1.to_nlang(0) == e2.to_nlang(0)
-                    && frames(c1) == frames(c2)
+                    && same_frames
             }
             (Value::Combo(x), Value::Combo(y)) => {
                 axis(&x.data, &y.data)
@@ -611,6 +670,12 @@ impl Ouroboros {
     }
 
     pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
+        // P2a (store form): code read in its node binds no call's names.
+        if matches!(v, Value::Combo(_)) && node_scoped(v) {
+            if let Ok(e) = nlang_parser::parse_stored_expr(&v.to_nlang(0)) {
+                return Some(e);
+            }
+        }
         let mut ctx = self.eval_context();
         // Q-168: as in made_in_a_call.
         let full = crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(v.clone(), &mut ctx)));
@@ -654,15 +719,17 @@ impl Ouroboros {
     /// an effect — its label says so, or forcing one as bookkeeping skips an
     /// effect (Q-126 clause 1: nothing is done).
     fn two_writes(&self, a: &Value, b: &Value, ctx: &mut EvalContext) -> bool {
-        // Q-148: in a fold of members one application seen twice is the
-        // write a later member carries.
-        if crate::FOLDING.with(|f| f.get()) {
-            return false;
+        // P2d (store form): in a fold every pair is two members' writes; an
+        // application that does an effect is two.
+        let folding = crate::FOLDING.with(|f| f.get());
+        if folding && crate::universe::holds_an_effect_recipe(b) {
+            return true;
         }
         fn pairs<'v>(a: &'v Value, b: &'v Value, out: &mut Vec<&'v Value>) {
+            let folding = crate::FOLDING.with(|f| f.get());
             match (a, b) {
                 (Value::Thunk { expr: e1, context: None, .. }, Value::Thunk { expr: e2, context: None, .. }) => {
-                    if !e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span {
+                    if folding || (!e1.span.is_unknown() && !e2.span.is_unknown() && e1.span != e2.span) {
                         out.push(a);
                     }
                 }
@@ -806,7 +873,8 @@ impl Ouroboros {
                         let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
                         // Q-153: bookkeeping, as above.
                         Some(crate::bookkeeping(|| match self.eval(expr, &mut c) {
-                            Value::Combo(m) if !m.pending_spreads.is_empty() => self.expand_combo_pending(m, &mut c),
+                            // P2e: a name spread stays a reading.
+                            Value::Combo(m) if !m.pending_spreads.is_empty() => self.land_written_spreads(m, &mut c),
                             o => o,
                         }))
                     }
@@ -821,7 +889,98 @@ impl Ouroboros {
             // both sides stay, each in its frame, for the observation to
             // force once (Q-092; Q-126 clause 1).
             if [&a, &b].iter().any(|v| matches!(v, Value::Thunk { effect, context: None, .. } if !effect.is_pure())) {
+                // P2d (store form): in a fold, two members' applications.
+                if crate::FOLDING.with(|f| f.get()) {
+                    if let Some(m) = more_applications(&a, &b) {
+                        return m;
+                    }
+                }
                 return crate::value::pending_meet(a, b);
+            }
+        }
+        // P2b (store form, meta/oo/store_form.md §1): a record literal is
+        // its fields' conjuncts. Two sides that are records meet field by
+        // field, whatever they read; a field that reads a name stays as
+        // written and reads the met node (D118). Not one `{..} & {..}`.
+        {
+            let as_record = |v: &Value| -> Option<Value> {
+                match v {
+                    Value::Combo(c)
+                        if c.meta.get("morphism").is_none()
+                            && c.get_field("%closure").is_none()
+                            && c.get_field("%val").is_none()
+                            && c.get_field("%kind").is_none() =>
+                    {
+                        Some(v.clone())
+                    }
+                    // P2e: a literal that spreads a source is built; a spread
+                    // of a universe name stays a reading (stored pending).
+                    Value::Thunk { expr, closure, context: None, .. }
+                        if closure.is_empty()
+                            && matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }) =>
+                    {
+                        let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
+                        // Q-153: building is bookkeeping (D46 (2)).
+                        Some(crate::bookkeeping(|| match self.eval(expr, &mut c) {
+                            Value::Combo(m) if !m.pending_spreads.is_empty() => self.land_written_spreads(m, &mut c),
+                            o => o,
+                        }))
+                    }
+                    // A literal held in a frame (a field of a record built
+                    // here) is built in that frame.
+                    Value::Thunk { expr, closure, context: None, .. }
+                        if !closure.is_empty()
+                            && matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }) =>
+                    {
+                        let mut c = self.eval_context();
+                        Some(crate::bookkeeping(|| self.force(v.clone(), &mut c)))
+                    }
+                    _ => None,
+                }
+            };
+            if let (Some(Value::Combo(x)), Some(Value::Combo(y))) = (as_record(&a), as_record(&b)) {
+                // Each field a coordinate, as the root's fields are (Q-092).
+                let reading = x.pending_spreads.iter().chain(y.pending_spreads.iter()).any(spread_reads_a_name);
+                let sides = reading.then(|| (x.clone(), y.clone()));
+                // P2e: the readings wait in the met record, each name once.
+                let (mut x, mut y) = (x, y);
+                let mut readings: Vec<Value> = Vec::new();
+                for side in [&mut x, &mut y] {
+                    let (keep, rest): (Vec<Value>, Vec<Value>) =
+                        std::mem::take(&mut side.pending_spreads).into_iter().partition(spread_reads_a_name);
+                    side.pending_spreads = rest;
+                    *side.cache_id.write().unwrap() = None;
+                    for k in keep {
+                        if !readings.iter().any(|r| r.content_hash() == k.content_hash()) {
+                            readings.push(k);
+                        }
+                    }
+                }
+                let level = crate::DEFER_RECIPES.with(|c| c.replace(2));
+                let mut r = self.unify_combo(x, y, ctx);
+                crate::DEFER_RECIPES.with(|c| c.set(level));
+                if let Value::Combo(m) = &mut r {
+                    if !readings.is_empty() {
+                        m.pending_spreads.extend(readings);
+                        *m.cache_id.write().unwrap() = None;
+                    }
+                }
+                // P2e: a spread kept as a reading is judged now (r6): the met
+                // record expanded as bookkeeping against the sides expanded.
+                if let (Some((x, y)), Value::Combo(m)) = (sides, &r) {
+                    let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
+                    let (xe, ye, me) = crate::bookkeeping(|| {
+                        (
+                            self.expand_combo_pending(x, &mut c),
+                            self.expand_combo_pending(y, &mut c),
+                            self.expand_combo_pending(m.clone(), &mut c),
+                        )
+                    });
+                    if conflict_made(&[&xe, &ye], &me).is_some() {
+                        return me;
+                    }
+                }
+                return r;
             }
         }
         let own = [
@@ -862,7 +1021,13 @@ impl Ouroboros {
                 Value::Thunk { expr, .. } if own => (**expr).clone(),
                 _ => match self.syntax_of(v) {
                     Some(e) => e,
-                    None => return cannot_keep(v),
+                    // P2b (store form): a recipe is a conjunct with its
+                    // frame; both sides stay, each in its frame.
+                    None if matches!(v, Value::Thunk { .. }) => {
+                        return crate::value::pending_meet(a.clone(), b.clone());
+                    }
+                    // Ruling 4 乙: kept, each side in its frame.
+                    None => return crate::value::pending_meet(a.clone(), b.clone()),
                 },
             };
             let mut parts = Vec::new();
@@ -912,7 +1077,7 @@ impl Ouroboros {
                     {
                         held = Some(met)
                     }
-                    None => return cannot_keep(&met),
+                    None => return crate::value::pending_meet(a.clone(), b.clone()),
                 }
             }
         }
@@ -938,10 +1103,10 @@ impl Ouroboros {
                         let mut c = self.eval_context();
                         self.eval(expr, &mut c)
                     }
-                    _ => return cannot_keep(&h),
+                    _ => return crate::value::pending_meet(a.clone(), b.clone()),
                 };
                 if !matches!(built, Value::Combo(_)) {
-                    return cannot_keep(&h);
+                    return crate::value::pending_meet(a.clone(), b.clone());
                 }
                 sides.push(built);
             }
@@ -1523,6 +1688,48 @@ impl Ouroboros {
     }
 
     fn unify_combo_inner(&self, a: ComboVal, b: ComboVal, ctx: &mut EvalContext) -> Value {
+        // P2e (store form): what the universe stores keeps a name spread as a reading.
+        let stored = IN_COORDINATE.with(|c| c.get()) || crate::UNMETERED_MERGE.with(|c| c.get());
+        if !stored
+            || !a.pending_spreads.iter().chain(b.pending_spreads.iter()).any(spread_reads_a_name)
+        {
+            return self.unify_combo_inner_body(a, b, ctx);
+        }
+        let sides = (a.clone(), b.clone());
+        let (mut a, mut b) = (a, b);
+        let mut readings: Vec<Value> = Vec::new();
+        for side in [&mut a, &mut b] {
+            let (keep, rest): (Vec<Value>, Vec<Value>) =
+                std::mem::take(&mut side.pending_spreads).into_iter().partition(spread_reads_a_name);
+            side.pending_spreads = rest;
+            *side.cache_id.write().unwrap() = None;
+            for k in keep {
+                if !readings.iter().any(|r| r.content_hash() == k.content_hash()) {
+                    readings.push(k);
+                }
+            }
+        }
+        let mut r = self.unify_combo_inner_body(a, b, ctx);
+        if let Value::Combo(m) = &mut r {
+            m.pending_spreads.extend(readings);
+            *m.cache_id.write().unwrap() = None;
+            let mut c = self.write_context().unwrap_or_else(|| ctx.clone());
+            let (x, y) = sides;
+            let (xe, ye, me) = crate::bookkeeping(|| {
+                (
+                    self.expand_combo_pending(x, &mut c),
+                    self.expand_combo_pending(y, &mut c),
+                    self.expand_combo_pending(m.clone(), &mut c),
+                )
+            });
+            if conflict_made(&[&xe, &ye], &me).is_some() {
+                return me;
+            }
+        }
+        r
+    }
+
+    fn unify_combo_inner_body(&self, a: ComboVal, b: ComboVal, ctx: &mut EvalContext) -> Value {
         // forward_spread: expand deferred sources before field lattice merge
         // so `{...(1,2)} |> {s: …}` sees numeric keys from the unbox.
         // Engine-internal expand may re-queue unresolved Top (wrong root);
@@ -1649,7 +1856,10 @@ impl Ouroboros {
                 // A meet already holding the same field absorbs it (a member
                 // written over an earlier one carries that one in it).
                 if crate::UNMETERED_MERGE.with(|c| c.get()) {
-                    if holds_field_(&vb, &va, !crate::LANDING.with(|c| c.get())) {
+                    let folding = crate::FOLDING.with(|c| c.get());
+                    if holds_field_(&vb, &va, !crate::LANDING.with(|c| c.get()))
+                        && !(folding && engine.two_writes(&va, &va, ctx))
+                    {
                         out.insert(key.clone(), vb);
                         continue;
                     }
@@ -1659,7 +1869,10 @@ impl Ouroboros {
                     // (Q-153).
                     let fresh_effect = crate::LANDING.with(|c| c.get())
                         && matches!(&vb, Value::Thunk { effect, .. } if !effect.is_pure());
-                    if !fresh_effect && holds_field_(&va, &vb, !crate::LANDING.with(|c| c.get())) {
+                    if !fresh_effect
+                        && holds_field_(&va, &vb, !crate::LANDING.with(|c| c.get()))
+                        && !(folding && engine.two_writes(&vb, &vb, ctx))
+                    {
                         out.insert(key.clone(), va);
                         continue;
                     }
@@ -1686,7 +1899,9 @@ impl Ouroboros {
                         sides.into_iter().partition(|s| reads_names_of(s, &a, &b));
                     let mut kept: Vec<Value> = Vec::new();
                     for s in reading {
-                        if !kept.iter().any(|k| same_field_of(k, &s) || k.content_hash() == s.content_hash()) {
+                        if !kept.iter().any(|k| {
+                            same_field_of(k, &s) || k.content_hash() == s.content_hash() || same_conjunct_in(k, &s, &a, &b)
+                        }) {
                             kept.push(s);
                         }
                     }
@@ -2234,13 +2449,38 @@ fn same_field_of_(va: &Value, vb: &Value, applied_known: bool) -> bool {
     // Q-148: an application written twice alike is two (Q-126 clause 3):
     // a field that does an effect is the same field only where it was
     // written at one place.
-    let applied = !crate::FOLDING.with(|f| f.get()) && (applied_known || matches!(va, Value::Thunk { effect, .. } if !effect.is_pure()));
+    // P2d (store form): in a fold the two sides are two members' writes.
+    let applied = applied_known || matches!(va, Value::Thunk { effect, .. } if !effect.is_pure());
+    let one_place = !crate::FOLDING.with(|f| f.get()) && e1.span == e2.span;
     c1.len() == c2.len()
         && c1.iter().any(|f| node(f) || crate::value::is_meet_frame(f))
         && e1.to_nlang(0) == e2.to_nlang(0)
-        && (!applied || e1.span == e2.span)
+        && (!applied || one_place)
         && c1.iter().zip(c2.iter()).all(|(f, g)| {
             std::sync::Arc::ptr_eq(f, g) || (node(f) && node(g)) || meet(f, g) || f.content_hash() == g.content_hash()
+        })
+}
+
+/// P2c (store form): one conjunct -- written alike, read in the node being
+/// met. Each side's last frame stands for one of the records met (any
+/// version of the node); the frames outside it are alike.
+fn same_conjunct_in(x: &Value, y: &Value, a: &ComboVal, b: &ComboVal) -> bool {
+    let (
+        Value::Thunk { expr: e1, closure: c1, context: None, effect: f1 },
+        Value::Thunk { expr: e2, closure: c2, context: None, .. },
+    ) = (x, y)
+    else {
+        return false;
+    };
+    let (Some(l1), Some(l2)) = (c1.last(), c2.last()) else { return false };
+    let of_node = |f: &ComboVal| crate::value::frame_of_record(a, f) || crate::value::frame_of_record(b, f);
+    e1.to_nlang(0) == e2.to_nlang(0)
+        && (f1.is_pure() || (!crate::FOLDING.with(|f| f.get()) && e1.span == e2.span))
+        && c1.len() == c2.len()
+        && of_node(l1)
+        && of_node(l2)
+        && c1[..c1.len() - 1].iter().zip(c2[..c2.len() - 1].iter()).all(|(f, g)| {
+            std::sync::Arc::ptr_eq(f, g) || f.content_hash() == g.content_hash()
         })
 }
 

@@ -609,7 +609,13 @@ fn capture_free_fields(scope: &ComboVal, free: &HashSet<String>) -> ComboVal {
         }
     }
     captured.closed = scope.closed;
-    captured.effect = scope.effect;
+    // P2g (store form): an open record's effect is its fields' (as the commit
+    // projection labels it); a closed one keeps its own.
+    captured.effect = if scope.closed {
+        scope.effect
+    } else {
+        captured.all_fields_iter().fold(EffectTag::Pure, |e, (_, v)| e.union(v.effect()))
+    };
     captured.relations = scope.relations.clone();
     captured.masa_ref = scope.masa_ref.clone();
     captured
@@ -622,6 +628,8 @@ fn capture_free_fields(scope: &ComboVal, free: &HashSet<String>) -> ComboVal {
 fn capture_of_node(scope: &ComboVal, free: &HashSet<String>) -> ComboVal {
     let mut captured = capture_free_fields(scope, free);
     captured.node_id = scope.node_id;
+    // P2g (store form): the node's identity is its id and what it was met from.
+    captured.merged_from = scope.merged_from.clone();
     captured
 }
 
@@ -732,6 +740,42 @@ fn expr_is_pure_circular_spread(expr: &Expr, ctx: &EvalContext) -> bool {
 /// atom is the same value as the literal. Re-quote it as that atom so the
 /// enclosing combo's lazy identity does not move. Non-atoms (morphisms)
 /// stay the resolved value — they are not a literal `7`.
+/// P2j (ruling 6): the expression a lens `obj.key` reads, when it can be named
+/// without evaluating: a path one segment longer, or a record literal's field
+/// (a lens of a lens reduced first). None otherwise.
+fn lens_field_expr(obj: &Expr, key: &Expr) -> Option<Expr> {
+    let name = match &key.kind {
+        ExprKind::Atom(AtomKind::Str(s)) => s.clone(),
+        _ => return None,
+    };
+    let obj = match &obj.kind {
+        ExprKind::Lens(o, k) => lens_field_expr(o, k)?,
+        _ => obj.clone(),
+    };
+    match &obj.kind {
+        ExprKind::Path(p) if !p.segments.is_empty() => {
+            let mut q = p.clone();
+            q.segments.push(name);
+            Some(Expr::new(ExprKind::Path(q), obj.span))
+        }
+        ExprKind::Combo { fields, closed: false, .. } => {
+            if fields.iter().any(|f| matches!(&f.key, FieldKey::Quoted(n) if n == "...")) {
+                return None;
+            }
+            fields.iter().find_map(|f| match &f.key {
+                FieldKey::Named { name: n, prefix: None } if n.trim() == name => Some(f.value.clone()),
+                FieldKey::Path(p)
+                    if p.anchor == PathAnchor::Bare && p.segments.len() == 1 && p.segments[0].trim() == name =>
+                {
+                    Some(f.value.clone())
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    }
+}
+
 fn combo_field_from_expr(oo: &Ouroboros, expr: &Expr, ctx: &mut EvalContext) -> Value {
     let te = oo.predict_effect(expr, ctx);
     if let ExprKind::Path(p) = &expr.kind {
@@ -912,6 +956,8 @@ impl Ouroboros {
         let mut closure_fields = IndexMap::new();
         let current_scopes = ctx.scopes.clone();
         for (i, s) in current_scopes.iter().enumerate() {
+            // P2a (store form): a path frame is the node it stands for, here.
+            let s = &if crate::value::frame_path(s).is_some() { self.scope_view(s.clone(), ctx) } else { s.clone() };
             let captured = capture_of_node(s, &free);
             closure_fields.insert(i.to_string(), Value::Combo(captured));
         }
@@ -1623,6 +1669,8 @@ impl Ouroboros {
                         }
                     }
                 }
+                // P2h: where the name is without this write's own version of it.
+                let held: Option<&Value> = found;
                 // Q-127: a name this write writes, not yet in the working set.
                 if let Some(la) = &ctx.lookahead {
                     let ln = format!("/{}", first);
@@ -1650,25 +1698,63 @@ impl Ouroboros {
                     });
                     found = seat_v.as_ref();
                 }
-                let Some(mut cur) = found else {
+                let Some(start) = found else {
                     return EffectTag::Pure;
                 };
-                for seg in path.segments.iter().skip(1) {
-                    let seg = seg.trim();
-                    match &cur {
-                        Value::Combo(c) => {
-                            if let Some(v) = c
-                                .get_field(seg)
-                                .or_else(|| c.get_field(&format!("/{}", seg)))
-                                .or_else(|| c.get_field(&format!("@{}", seg)))
-                            {
-                                cur = v;
-                            } else {
-                                break;
+                // P2h (甲): `.%effect` reads the tag, a pure atom (`effect_tag_atom`).
+                if path.segments.len() > 1 && path.segments.last().is_some_and(|s| s.trim() == "%effect") {
+                    return EffectTag::Pure;
+                }
+                // (value reached, whether a record on the way lacked the next step)
+                fn walk<'v>(from: &'v Value, segments: &[String]) -> (&'v Value, bool) {
+                    let mut cur = from;
+                    for seg in segments.iter().skip(1) {
+                        let seg = seg.trim();
+                        match cur {
+                            Value::Combo(c) => {
+                                if let Some(v) = c
+                                    .get_field(seg)
+                                    .or_else(|| c.get_field(&format!("/{}", seg)))
+                                    .or_else(|| c.get_field(&format!("@{}", seg)))
+                                {
+                                    cur = v;
+                                } else {
+                                    return (cur, true);
+                                }
+                            }
+                            _ => return (cur, false),
+                        }
+                    }
+                    (cur, false)
+                }
+                let (cur, missing) = walk(start, &path.segments);
+                if missing {
+                    let ln = format!("/{}", first);
+                    let at = |c: &crate::value::ComboVal| c.get_field(first).or_else(|| c.get_field(&ln)).cloned();
+                    let mut others: Vec<Value> = Vec::new();
+                    if let Some(h) = held.filter(|h| !std::ptr::eq(*h, start)) {
+                        others.push(h.clone());
+                    }
+                    if let Some(v) = at(&ctx.root) {
+                        others.push(v);
+                    }
+                    crate::WRITE_SEAT.with(|w| {
+                        if let Some(seat) = w.borrow().as_ref() {
+                            if let Some(v) = seat.staged.as_ref().and_then(|s| at(s)) {
+                                others.push(v);
+                            }
+                            if let Some(v) = at(&seat.root) {
+                                others.push(v);
                             }
                         }
-                        _ => break,
+                    });
+                    for o in &others {
+                        let (c2, missing2) = walk(o, &path.segments);
+                        if !missing2 {
+                            return c2.effect();
+                        }
                     }
+                    return EffectTag::Pure;
                 }
                 // Q-181: a sibling still held as the arrow literal it was
                 // written as is labelled as the arrow it builds: what its
@@ -1744,7 +1830,11 @@ impl Ouroboros {
             | ExprKind::Ne(a, b) => self
                 .predict_effect(a, ctx)
                 .union(self.predict_effect(b, ctx)),
-            ExprKind::Lens(obj, _) => self.predict_effect(obj, ctx),
+            // P2j (ruling 6): the field a lens reads, when it can be named.
+            ExprKind::Lens(obj, key) => match lens_field_expr(obj, key) {
+                Some(e) => self.predict_effect(&e, ctx),
+                None => self.predict_effect(obj, ctx),
+            },
             ExprKind::List(items) => {
                 let mut e = EffectTag::Pure;
                 for i in items {
@@ -2562,6 +2652,8 @@ impl Ouroboros {
                 let mut closure_fields = IndexMap::new();
                 let current_scopes = ctx.scopes.clone();
                 for (i, s) in current_scopes.iter().enumerate() {
+                    // P2a (store form): a path frame is the node it stands for, here.
+                    let s = &if crate::value::frame_path(s).is_some() { self.scope_view(s.clone(), ctx) } else { s.clone() };
                     let captured = capture_of_node(s, &free);
                     // Frame position is semantic for `^` navigation. Keep an
                     // empty frame as an empty frame rather than compressing
@@ -3897,8 +3989,13 @@ fn readers_of_a_name(orig: &Value, v: Value) -> Value {
             effect: e,
         }
     };
+    // P2f (store form): code that reads a frame holding an effect recipe.
+    let reads_an_effect = |f: &Value| {
+        matches!(f, Value::Thunk { closure, .. }
+            if closure.iter().any(|fr| crate::universe::holds_an_effect_recipe(&Value::Combo((**fr).clone()))))
+    };
     for (k, f) in c.data.iter_mut() {
-        if f.effect().is_pure() || k.starts_with(['%', '/', '@', '~']) {
+        if (f.effect().is_pure() && !reads_an_effect(f)) || k.starts_with(['%', '/', '@', '~']) {
             continue;
         }
         let os = match (&marked, &written) {

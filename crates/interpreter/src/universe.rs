@@ -262,6 +262,17 @@ fn is_system_axis_lhs_forbidden(key: &FieldKey) -> bool {
 
 /// Q-143: a value that is, or holds at any depth, a lazy field that does an
 /// effect when forced.
+/// Q-185: a record literal (its fields are its own syntax) or a list literal
+/// whose every element is a record literal. An element that is an application
+/// is not its own syntax: the list stays its recipe and the commit forces it.
+fn is_own_syntax_literal(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Combo { .. } => true,
+        ExprKind::List(items) => items.iter().all(|i| matches!(i.kind, ExprKind::Combo { .. })),
+        _ => false,
+    }
+}
+
 pub(crate) fn holds_an_effect_recipe(v: &Value) -> bool {
     match v {
         Value::Thunk { effect, .. } => !effect.is_pure(),
@@ -757,23 +768,10 @@ fn restamp(
         // Q-098: a working set that is a table keeps a data key as a
         // branch (D100), not under the key. What this session wrote is
         // still the member's; it is never dropped for not being found.
-        for (k, own) in session_delta.all_fields_iter() {
-            if let Some(v) = staged.get_field(&k).cloned() {
-                next.insert_field(&k, v);
-            } else if let Some(v) = staged.get_local_field(&k).cloned() {
-                next.local.insert(k, v);
-            } else {
-                next.insert_field(&k, own);
-            }
-        }
-        // The local axis is a field axis too (REAL_03 §6).
-        for k in session_delta.local.keys() {
-            if let Some(v) = staged.local.get(k).cloned() {
-                next.local.insert(k.clone(), v);
-            }
-        }
-        next.spread_rows = session_delta.spread_rows.clone();
-        *session_delta = next;
+        // P2d (store form): the member is what this evolve wrote; its
+        // labels are read in the working set it is part of.
+        let _ = &mut next;
+        refresh_combo_thunks(engine, &ctx, session_delta);
     }
 }
 
@@ -1195,6 +1193,76 @@ fn raise_thunk_effects(engine: &Ouroboros, ctx: &crate::EvalContext, val: &mut V
     }
 }
 
+/// Q-185: the committed values' labels in the root a commit writes: each
+/// coordinate gains what predicting it there gives, round by round until
+/// none changes (a value written before a name it reads keeps no stale
+/// prediction). Only gains; nothing is forced.
+fn gain_committed_labels(engine: &Ouroboros, root: &mut ComboVal, standard_root: &ComboVal) {
+    let _paused = crate::ReadsPaused::new();
+    for _ in 0..64 {
+        let mut fresh: Vec<(u8, String, Value)> = Vec::new();
+        {
+            let ctx = crate::EvalContext::new_shared(std::sync::Arc::new(root.clone()))
+                .with_standard_root(standard_root.clone());
+            for a in [0u8, 5u8] {
+                for (k, v0) in axis_map(root, a).iter() {
+                    let mut v = v0.clone();
+                    raise_thunk_effects(engine, &ctx, &mut v);
+                    if sig_of(&v) != sig_of(v0) {
+                        fresh.push((a, k.clone(), v));
+                    }
+                }
+            }
+        }
+        if fresh.is_empty() {
+            return;
+        }
+        for (a, k, v) in fresh {
+            axis_map_mut(root, a).insert(k, v);
+        }
+        *root.cache_id.write().unwrap() = None;
+        *root.cycle_frame_id.write().unwrap() = None;
+    }
+}
+
+/// Q-185 (Q-179's rule below the root): for each open record on the data axis,
+/// a tag the record HEAD holds at that path carried because its fields did,
+/// and that the fields here no longer carry, is dropped. Only drops.
+fn drop_stale_labels(c: &mut ComboVal, head: Option<&ComboVal>) {
+    let is_record = |x: &ComboVal| !x.closed && !x.meta.contains_key("morphism") && x.get_field("%closure").is_none();
+    for (k, v) in c.data.iter_mut() {
+        let Value::Combo(child) = v else { continue };
+        if !is_record(child) {
+            continue;
+        }
+        let h = head.and_then(|h| match h.data.get(k) {
+            Some(Value::Combo(x)) if is_record(x) => Some(x),
+            _ => None,
+        });
+        drop_stale_labels(child, h);
+        let Some(h) = h else { continue };
+        let (parent, before) = (own_effect(h), fields_effect(h));
+        let after = fields_effect(child);
+        let own = own_effect(child);
+        let mut e = EffectTag::Pure;
+        for t in [EffectTag::IO, EffectTag::NonDet, EffectTag::State, EffectTag::Cached] {
+            let stale = parent.contains(t) && before.contains(t) && !after.contains(t);
+            if own.contains(t) && !stale {
+                e = e.union(t);
+            }
+        }
+        if e != own {
+            child.effect = e;
+            if e.is_pure() {
+                child.meta.shift_remove("effect");
+            } else {
+                child.meta.insert("effect".to_string(), crate::value::effect_tag_value(e));
+            }
+            *child.cache_id.write().unwrap() = None;
+        }
+    }
+}
+
 fn refresh_combo_thunks(engine: &Ouroboros, ctx: &crate::EvalContext, c: &mut ComboVal) {
     let _scope = PassScope::enter();
     for v in c
@@ -1527,19 +1595,29 @@ impl Universe {
     }
 
     fn note_session_incoming(&mut self, engine: &Ouroboros, incoming: &ComboVal) {
-        if !self.session_has_delta {
-            self.session_delta = incoming.clone();
-            self.session_has_delta = true;
-            return;
-        }
         if self.pin_mode && engine.privilege.pin {
-            self.session_delta = Self::replace_merge(&self.session_delta, incoming);
+            if !self.session_has_delta {
+                self.session_delta = incoming.clone();
+                self.session_has_delta = true;
+            } else {
+                self.session_delta = Self::replace_merge(&self.session_delta, incoming);
+            }
             return;
         }
-        if let Value::Combo(m) = engine.unify_universe(
-            Value::Combo(self.session_delta.clone()),
-            Value::Combo(incoming.clone()),
-        ) {
+        if !self.session_has_delta {
+            self.session_delta = ComboVal::default();
+            self.session_has_delta = true;
+        }
+        // P2d (store form): this write's own fields meet as the working set
+        // meets them -- a landing, judged in the write.
+        let landing = crate::LANDING.with(|c| c.replace(true));
+        let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
+        let before = self.session_delta.clone();
+        let res = crate::in_write(seat, || {
+            engine.unify_universe(Value::Combo(before), Value::Combo(incoming.clone()))
+        });
+        crate::LANDING.with(|c| c.set(landing));
+        if let Value::Combo(m) = res {
             self.session_delta = m;
         }
     }
@@ -1739,7 +1817,7 @@ impl Universe {
                     // effect when forced (or its value holds one); the
                     // definition stays its own recipe, not that field's.
                     v if crate::DEFER_LAZY.with(|c| c.get())
-                        && !matches!(field.value.kind, ExprKind::Combo { .. })
+                        && !is_own_syntax_literal(&field.value)
                         && holds_an_effect_recipe(&v) =>
                     {
                         Value::Thunk {
@@ -1794,7 +1872,7 @@ impl Universe {
             // Q-127 step 15: a value carrying a label is looked at too; under
             // bookkeeping no effect runs, so the look only records what it read.
             if matches!(v, Value::Combo(_) | Value::Thunk { .. })
-                && !matches!(field.value.kind, ExprKind::Combo { .. })
+                && !is_own_syntax_literal(&field.value)
                 && !crate::READ_WORLD.with(|c| c.get())
             {
                 // Q-120 / D113: whether it read the universe must not depend on
@@ -2359,29 +2437,14 @@ impl Universe {
                     }
                 }
                 // (An axis that is not a coordinate: what this session wrote follows it too.)
-                if self.session_has_delta {
-                    for (a, k) in &others {
-                        if let Some(v) = axis_map(&self.staged, *a).get(k).cloned() {
-                            if let Some(slot) = axis_map_mut(&mut self.session_delta, *a).get_mut(k) {
-                                *slot = v;
-                            }
-                        }
-                    }
-                }
+                // P2d (store form): the member keeps what it wrote (relabelled below).
+                let _ = &others;
                 // Q-098: what this session wrote holds the working set's value.
                 if self.session_has_delta {
-                    for (p, k) in &readers {
-                        let now = if p.is_empty() { self.staged.data.get(k) } else { self.staged.local.get(k) };
-                        let Some(now) = now.cloned() else { continue };
-                        let slot = if p.is_empty() {
-                            self.session_delta.data.get_mut(k)
-                        } else {
-                            self.session_delta.local.get_mut(k)
-                        };
-                        if let Some(s) = slot {
-                            *s = now;
-                        }
-                    }
+                    let mut rctx = crate::EvalContext::new_shared(self.root.clone())
+                        .with_standard_root(self.standard_root.clone());
+                    rctx.staged = Some(self.staged.clone());
+                    refresh_combo_thunks(engine, &rctx, &mut self.session_delta);
                     *self.session_delta.cache_id.write().unwrap() = None;
                     *self.session_delta.cycle_frame_id.write().unwrap() = None;
                 }
@@ -2389,10 +2452,13 @@ impl Universe {
             self.is_dirty = true;
             if let Some((s0, d0, h0)) = shadow {
                 let slow = engine.unify_universe(Value::Combo((*s0).clone()), Value::Combo(incoming.clone()));
-                let slow_delta = if h0 {
-                    engine.unify_universe(Value::Combo(d0), Value::Combo(incoming.clone()))
-                } else {
-                    Value::Combo(incoming.clone())
+                let slow_delta = {
+                    let landing = crate::LANDING.with(|c| c.replace(true));
+                    let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(s0.clone()) };
+                    let d = if h0 { d0 } else { ComboVal::default() };
+                    let r = crate::in_write(seat, || engine.unify_universe(Value::Combo(d), Value::Combo(incoming.clone())));
+                    crate::LANDING.with(|c| c.set(landing));
+                    r
                 };
                 let (Value::Combo(mut slow), Value::Combo(mut slow_delta)) = (slow, slow_delta) else {
                     panic!("Q-117 shadow: the meet is not a record for {:?}", incoming.data.keys().collect::<Vec<_>>());
@@ -2834,7 +2900,16 @@ impl Universe {
                         next.local.insert(bare, v);
                     }
                 }
-                self.note_session_incoming(engine, &incoming);
+                // P2d (store form): the member holds what the spread landed.
+                let mut own = incoming.clone();
+                for (k, v) in incoming.fields() {
+                    if self.staged.get_field(&k).is_none() && v.effect().is_pure() {
+                        if let Some(r) = recipe_of(&k) {
+                            own.insert_field(&k, r);
+                        }
+                    }
+                }
+                self.note_session_incoming(engine, &own);
                 self.staged = std::sync::Arc::new(next);
                 self.fast_state = None;
                 if !self.staged.closed {
@@ -2879,16 +2954,16 @@ impl Universe {
         let mut next = (*self.staged).clone();
         for (k, v) in self.staged.all_fields_iter() {
             if let Value::Combo(c) = v {
-                if !c.pending_spreads.is_empty() {
-                    let landed = engine.expand_combo_pending(c, &mut ctx);
+                if c.pending_spreads.iter().any(|v| !crate::unify::spread_reads_a_name(v)) {
+                    let landed = engine.land_written_spreads(c, &mut ctx);
                     next.insert_field(&k, landed);
                 }
             }
         }
         for (k, v) in self.staged.local.clone() {
             if let Value::Combo(c) = v {
-                if !c.pending_spreads.is_empty() {
-                    let landed = engine.expand_combo_pending(c, &mut ctx);
+                if c.pending_spreads.iter().any(|v| !crate::unify::spread_reads_a_name(v)) {
+                    let landed = engine.land_written_spreads(c, &mut ctx);
                     next.local.insert(k, landed);
                 }
             }
@@ -2896,6 +2971,43 @@ impl Universe {
         self.staged = std::sync::Arc::new(next);
         self.fast_state = None;
         self.restamp_thunk_effects(engine);
+    }
+
+    /// P2d (store form): a spread this evolve wrote lands in its member as
+    /// it lands in the working set: a pending spread has no stored form.
+    fn land_delta_spreads(&mut self, engine: &Ouroboros) {
+        if !self.session_has_delta {
+            return;
+        }
+        let pending = |v: &Value| matches!(v, Value::Combo(c) if !c.pending_spreads.is_empty());
+        if !self.session_delta.all_fields_iter().any(|(_, v)| pending(&v))
+            && !self.session_delta.local.values().any(pending)
+        {
+            return;
+        }
+        let mut ctx = crate::EvalContext::new_shared(self.root.clone())
+            .with_standard_root(self.standard_root.clone());
+        ctx.staged = Some(self.staged.clone());
+        ctx.memo_enabled = false;
+        let mut next = self.session_delta.clone();
+        for (k, v) in self.session_delta.all_fields_iter() {
+            if let Value::Combo(c) = v {
+                if c.pending_spreads.iter().any(|v| !crate::unify::spread_reads_a_name(v)) {
+                    let landed = engine.land_written_spreads(c, &mut ctx);
+                    next.insert_field(&k, landed);
+                }
+            }
+        }
+        for (k, v) in self.session_delta.local.clone() {
+            if let Value::Combo(c) = v {
+                if c.pending_spreads.iter().any(|v| !crate::unify::spread_reads_a_name(v)) {
+                    let landed = engine.land_written_spreads(c, &mut ctx);
+                    next.local.insert(k, landed);
+                }
+            }
+        }
+        refresh_combo_thunks(engine, &ctx, &mut next);
+        self.session_delta = next;
     }
 
     fn restamp_thunk_effects(&mut self, engine: &Ouroboros) {
@@ -3400,9 +3512,12 @@ impl Universe {
         engine
             .store
             .refuse_complement(&Value::Combo(self.session_delta.clone()))?;
+        // Q-185: no write into a store declaring less than the store form.
+        engine.store.refuse_before_store_form()?;
         // Land spreads before the member is written: pending spreads do not
         // travel in the working set.
         self.land_staged_spreads(engine);
+        self.land_delta_spreads(engine);
         Value::Combo((*self.staged).clone()).persist_blur_partials(&engine.store)?;
         let mut written_id: Option<String> = None;
         if self.session_has_delta {
@@ -3567,7 +3682,25 @@ impl Universe {
             .chain(replaced)
             .collect();
         if !proposals.is_empty() {
-            match crate::injections::fold(engine, proposals) {
+            // P2i (store form): each member labelled in the write it is folded in.
+            let mut names = ComboVal::default();
+            for i in &proposals {
+                for (k, v) in i.combo.all_fields_iter() {
+                    names.insert_field(&k, v);
+                }
+                for (k, v) in &i.combo.local {
+                    names.local.insert(k.clone(), v.clone());
+                }
+            }
+            let mut lctx = crate::EvalContext::new_shared(self.root.clone())
+                .with_standard_root(self.standard_root.clone());
+            lctx.staged = Some(std::sync::Arc::new(names));
+            lctx.memo_enabled = false;
+            let mut proposals = proposals;
+            for i in proposals.iter_mut() {
+                refresh_combo_thunks(engine, &lctx, &mut i.combo);
+            }
+            match crate::injections::fold_over(engine, proposals, &self.root) {
                 Ok(combo) => {
                     self.staged = std::sync::Arc::new(combo);
                     self.fast_state = None;
@@ -3718,6 +3851,10 @@ impl Universe {
                 _ => return Err(anyhow::anyhow!("Commit failed")),
             }
         };
+        // Q-185: the labels a value committed before a name it reads would
+        // carry now, before the projection chooses a stored form by them.
+        let mut new_root = new_root;
+        gain_committed_labels(engine, &mut new_root, &self.standard_root);
         // O35/O51: commit, not evolve, is the solidification boundary. The
         // staged workset remains lazy; history receives its observation.
         let mut commit_ctx = crate::EvalContext::new(new_root.clone())
@@ -3741,7 +3878,11 @@ impl Universe {
         // digest. Never read `message`.
         // Q-122: what a reader reads as ⊥, in every shape — a kept recipe
         // in a record or a list reads ⊥ without being stored as one.
-        let mut reported = read_bottoms_of(engine, &new_root, &self.standard_root, false).own;
+        // P2f (store form, ruling 5 甲): a reader stored as code is named
+        // where it reads a ⊥ (Q-167).
+        let bottoms = read_bottoms_of(engine, &new_root, &self.standard_root, true);
+        let mut reported = bottoms.own.clone();
+        reported.extend(bottoms.pairs.readers_of_bottoms(&bottoms.own));
         reported.sort();
         reported.dedup();
         // S9 甲: a store that still declares a past layout must not receive
@@ -3812,6 +3953,8 @@ impl Universe {
                 }
             }
         }
+        // Q-185: the same rule for each open record below the root.
+        drop_stale_labels(&mut new_root, Some(&self.root));
         let root_hash = engine.store.put_root(&new_root, &standard)?;
         // SPEC_08 §6.2 `#privileged_effect`: mark only when a discharge fact
         // was staged (effect_pending), never merely because a grant was present.
@@ -3841,6 +3984,9 @@ impl Universe {
         if let Err(e) = folded {
             return Self::undo_landed_head(engine, base_dir, previous_head.as_ref(), &commit_hash, e);
         }
+        // P2a' (store form, 甲): HEAD in memory is HEAD read back.
+        let mut new_root = new_root;
+        crate::value::frames_from_paths(&mut new_root);
         self.root = std::sync::Arc::new(new_root);
         self.standard_root = standard;
         // Workset injections are consumed. Config is session-scoped (O37):
@@ -4863,6 +5009,43 @@ pub struct BottomsRead {
 const NO_WAY: u32 = u32::MAX;
 
 impl BottomsRead {
+    /// P2f (store form): each cell that reads a ⊥ cell it does not hold,
+    /// with that cell's cause (`own`: the ⊥ cells and their causes).
+    pub(crate) fn readers_of_bottoms(&self, own: &[(String, String)]) -> Vec<(String, String)> {
+        let cause: std::collections::HashMap<&str, &str> =
+            own.iter().map(|(h, c)| (h.as_str(), c.as_str())).collect();
+        let n = self.home.len();
+        // edges that add no segment: the cell's reading is the next cell's
+        let mut pred: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (u, out) in self.succ.iter().enumerate() {
+            for (v, seg) in out {
+                if seg.is_empty() {
+                    pred[*v as usize].push(u);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for &x in &self.tops {
+            let x = x as usize;
+            let Some(c) = cause.get(&*self.home[x]) else { continue };
+            let mut seen = vec![false; n];
+            seen[x] = true;
+            let mut queue = std::collections::VecDeque::from([x]);
+            while let Some(v) = queue.pop_front() {
+                for &u in &pred[v] {
+                    if !seen[u] {
+                        seen[u] = true;
+                        queue.push_back(u);
+                        if !self.home[u].is_empty() && self.home[u] != self.home[x] {
+                            out.push((self.home[u].to_string(), c.to_string()));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn reads(&self, t: u32, u: u32) -> bool {
         self.tops[t as usize] == u || self.next[t as usize][u as usize] != NO_WAY
     }
