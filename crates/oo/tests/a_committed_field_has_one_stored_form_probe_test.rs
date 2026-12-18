@@ -401,6 +401,8 @@ fn waiting_effects() -> Vec<(&'static str, Vec<&'static str>, Vec<&'static str>)
         ("two inputs, each later", vec!["c: { w: ~%Io./append_file (p, s) }", "c: { p: \"a.log\" }", "c: { s: \"xy\" }"], vec!["_.c.w"]),
         ("an input read from another record", vec!["c: { w: ~%Io./append_file (\"a.log\", k.s) }", "k: { s: \"xy\" }"], vec!["_.c.w"]),
         ("an input a function written later makes", vec!["c: { w: ~%Io./append_file (\"a.log\", t \"x\") }", "c: { t: (y -> y + \"y\") }"], vec!["_.c.w"]),
+        ("a type first, then the value", vec!["c: { s: @str, w: ~%Io./append_file (\"a.log\", s) }", "c: { s: \"xy\" }"], vec!["_.c.w"]),
+        ("an effect a function reaches, its input later", vec!["c: { f: (y -> ~%Io./append_file (\"a.log\", y)) }", "c: { w: f s }", "c: { s: \"xy\" }"], vec!["_.c.w"]),
         // Control: a whole input is done once, when it is committed; a later write does not redo it.
         ("a whole input, then another field", vec!["c: { w: ~%Io./append_file (\"a.log\", \"xy\") }", "c: { s: \"zz\" }"], vec!["_.c.w", "_.c.s"]),
     ]
