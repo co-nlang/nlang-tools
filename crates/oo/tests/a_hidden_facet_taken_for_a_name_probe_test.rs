@@ -218,20 +218,22 @@ fn r3_new_stores_declare_9_and_old_stores_keep_their_rule() {
     let mut bad = Vec::new();
     let w = Ws::new("r3-new");
     check(&mut bad, "new: commit", w.commit(P1), "");
-    check(&mut bad, "new: declares", w.decl(), "encoding=11"); // AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
-    check(&mut bad, "new: root", w.root(), "b4d51976267d6cf3749e6ce9658de46a2b9e470e23a2a3328d2df1d296a61a25");
+    check(&mut bad, "new: declares", w.decl(), "encoding=12"); // AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
+    check(&mut bad, "new: root", w.root(), "2a3c39b36d3ab3e6e592c8dc6ddc419e48de5de8739c010c52607c9fc89ea5c9"); // AMENDED 2026-12-18 for Q-185 (the planned move): a record's field frame is stored as the path marker; was b4d51976267d6cf3749e6ce9658de46a2b9e470e23a2a3328d2df1d296a61a25
     check(&mut bad, "new: _.t.r", w.eval("_.t.r"), "3");
 
     let w = Ws::at_encoding_8("r3-old");
-    check(&mut bad, "old: commit", w.commit(P1), "");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by name;
+    // nothing is written (was: the old rule, root f42079d4bcc8f79ce6a4b4802cdc87cd352233cff5558cd4c24ce525daa77b15, _.t.r 3).
+    check(&mut bad, "old: commit refused, naming the migrate", w.commit(P1).contains("oo migrate --grant migrate").to_string(), "true");
     check(&mut bad, "old: declares", w.decl(), "encoding=8");
-    check(&mut bad, "old: root", w.root(), "f42079d4bcc8f79ce6a4b4802cdc87cd352233cff5558cd4c24ce525daa77b15");
-    check(&mut bad, "old: _.t.r", w.eval("_.t.r"), "3");
+    check(&mut bad, "old: root", w.root(), "");
+    check(&mut bad, "old: _.t.r", w.eval("_.t.r"), "_");
     let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     check(&mut bad, "migrate rc", rc.to_string(), "0");
-    check(&mut bad, "migrate names the lockout", o.contains("unopenable by oo v0.98.0 through v0.118.0").to_string(), "true"); // AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
-    check(&mut bad, "migrated declares", w.decl(), "encoding=11"); // AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11
-    check(&mut bad, "after migrate: _.t.r", w.eval("_.t.r"), "3");
+    check(&mut bad, "migrate names the lockout", o.contains("unopenable by oo v0.98.0 through v0.183.0").to_string(), "true"); // AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): the lockout runs to v0.183.0 (encoding 12)
+    check(&mut bad, "migrated declares", w.decl(), "encoding=12"); // AMENDED 2026-10-22 for Q-100 (D116): encoding 10; AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
+    check(&mut bad, "after migrate: _.t.r", w.eval("_.t.r"), "_"); // AMENDED 2026-12-18 for Q-185 (ruling 8): nothing was written before the migrate
     let (_, rc) = w.oo(&["log"]);
     check(&mut bad, "after migrate: log", rc.to_string(), "0");
     check(&mut bad, "after migrate: commit", w.commit("u: { ~@T: @int, r: 5 & @T }\n"), "");
@@ -242,8 +244,8 @@ fn r3_new_stores_declare_9_and_old_stores_keep_their_rule() {
 /// g1 — Roots that hold no hidden type or logic do not move (v0.99.0).
 const UNTOUCHED: [(&str, &str, &str); 4] = [
     ("x: 0\n", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
-    ("t: { ~p: 3, y: p }\n", "c5ca947c56382448085dbb3617dd41d7c242826a693799eac8694f8bf6fe6c92", "1b1a1daa0d332554a2e85939fa416ca5d71877423db753a1bdbc2e339b30398e"),
-    ("t: { @T: @int, /f: (x -> x), v: 1 }\n", "f9d45f896dc090d6d3505f69097e9bfe71ddc7f26a3cef1fd0f8d062ce0c8e52", "4271b205b49c56a4326585ab6295f51798e2af3fae27210fce1318ff8c44cc14"),
+    ("t: { ~p: 3, y: p }\n", "aa2214c6780e5d8a5ceb3a4c76dba93152052574b49df171e86ec27a061fe69e", "1b1a1daa0d332554a2e85939fa416ca5d71877423db753a1bdbc2e339b30398e"), // AMENDED 2026-12-18 for Q-185 (the planned move): a record's field frame is stored as the path marker; was c5ca947c56382448085dbb3617dd41d7c242826a693799eac8694f8bf6fe6c92
+    ("t: { @T: @int, /f: (x -> x), v: 1 }\n", "4840780ab0caec1be315b06b00c5c4303b5b306c34f13c7112f8c405cf7b05ae", "4271b205b49c56a4326585ab6295f51798e2af3fae27210fce1318ff8c44cc14"), // AMENDED 2026-12-18 for Q-185 (the planned move): a record's field frame is stored as the path marker; was f9d45f896dc090d6d3505f69097e9bfe71ddc7f26a3cef1fd0f8d062ce0c8e52
     ("~p: 3\ny: p\n", "f8b00ed33b9a22c0118f0f8176b5d89b506db8c45060e56cde7d82f2299cc166", "f8b00ed33b9a22c0118f0f8176b5d89b506db8c45060e56cde7d82f2299cc166"),
 ];
 
@@ -258,6 +260,13 @@ fn g1_roots_without_hidden_facets_do_not_move() {
             let root = if at8 { root_then } else { root_now };
             let w = if at8 { Ws::at_encoding_8("g1-8") } else { Ws::new("g1") };
             let label = format!("{}{}", src.trim().replace('\n', "; "), if at8 { " (encoding 8)" } else { "" });
+            if at8 {
+                // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by
+                // name and writes no root (was: the v0.118.0 rule, the root `root_then`).
+                check(&mut bad, &format!("{label}: commit refused, naming the migrate"), w.commit(src).contains("oo migrate --grant migrate").to_string(), "true");
+                check(&mut bad, &format!("{label}: no root"), w.root(), "");
+                continue;
+            }
             check(&mut bad, &format!("{label}: commit"), w.commit(src), "");
             check(&mut bad, &format!("{label}: root"), w.root(), root);
         }

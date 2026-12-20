@@ -311,15 +311,15 @@ fn r4_roots_and_an_effect() {
     // A file holding a false ring keeps v0.164.0's root; where commit stored
     // the false `#divergent`, the root is the value's.
     let roots: &[(&str, &str)] = &[
-        ("p: { b: 5, a: b }\nr: { b: p.a, x: b }", "b124dd68bb3414b2"),
-        ("p: { b: 5, a: b }\nr: { b: p.a, x: b }\nk: r.x + 1", "11244c8b31a4297f"),
-        ("l: [{ b: 5, a: b }, { b: l.0.a, a: b }]", "f0371742af0d8557"),
-        ("r: { a: b, b: a }", "5bb80059365566ee"),
-        ("r: { a: b + 1, b: a }", "1e498c0b2ee90764"),
-        ("p: { c: 5, a: c }\nr: { b: p.a, x: b }", "ab76e2bc831da59d"),
-        ("g: (b -> b)\nr: { b: g (1 + 1), x: b }", "773edad856515ca8"),
-        ("p: { b: 5, a: b + 1 }\nr: { b: p.a, x: b }", "654a983b7893a023"),
-        ("p: { b: 5, f: (u -> b) }\nr: { b: p.f 0, x: b }", "3047e624b9bc783b"),
+        ("p: { b: 5, a: b }\nr: { b: p.a, x: b }", "5a0c6f467dd80cd7"), // AMENDED 2026-12-18 for Q-185 (the store form): was b124dd68bb3414b2
+        ("p: { b: 5, a: b }\nr: { b: p.a, x: b }\nk: r.x + 1", "5e02e5d8f58a76f0"), // AMENDED 2026-12-18 for Q-185 (the store form): was 11244c8b31a4297f
+        ("l: [{ b: 5, a: b }, { b: l.0.a, a: b }]", "68adcaa4227bc4f0"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader in a record in a list is stored as the reader; was f0371742af0d8557
+        ("r: { a: b, b: a }", "d14416022592cad0"), // AMENDED 2026-12-18 for Q-185 (the store form): was 5bb80059365566ee
+        ("r: { a: b + 1, b: a }", "2d257de28a67f2d6"), // AMENDED 2026-12-18 for Q-185 (the store form): was 1e498c0b2ee90764
+        ("p: { c: 5, a: c }\nr: { b: p.a, x: b }", "20dc9a16ec91864d"), // AMENDED 2026-12-18 for Q-185 (the store form): was ab76e2bc831da59d
+        ("g: (b -> b)\nr: { b: g (1 + 1), x: b }", "6137d12da5adc5fa"), // AMENDED 2026-12-18 for Q-185 (the store form): was 773edad856515ca8
+        ("p: { b: 5, a: b + 1 }\nr: { b: p.a, x: b }", "0b3d51b472683a5f"), // AMENDED 2026-12-18 for Q-185 (the store form): was 654a983b7893a023
+        ("p: { b: 5, f: (u -> b) }\nr: { b: p.f 0, x: b }", "3b33f81fb931d3e8"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3047e624b9bc783b
     ];
     for (i, (src, want)) in roots.iter().enumerate() {
         n += 1;

@@ -168,12 +168,15 @@ fn g3_a_commit_savepoint_names_its_commit() {
 /// form (no point recorded), per REAL_02 §5.1.1.
 #[test]
 fn g4_a_layout7_store_keeps_the_old_form() {
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by name,
+    // so it receives no ○ at all and keeps its declaration (was: a ○ in the old form).
     let w = Ws::layout7("g4");
     w.write("c.n", "c: 3\n");
-    let head = w.head_digest();
-    let text = one(w.evolve_new("c.n"), "c.n in a layout=7 store");
+    let before = w.circles();
+    let (o, rc) = w.oo(&["evolve", "c.n"]);
+    assert!(rc != 0 && o.contains("oo migrate --grant migrate"), "a write to a layout=7 store was not refused by name: {o}");
     assert_eq!(w.layout(), "layout=7", "a write changed the declaration it found");
-    assert!(!text.contains(&head), "a layout=7 store received a ○ it cannot declare: {text}");
+    assert_eq!(w.circles(), before, "a refused write minted a ○");
 }
 
 // ── Reds ─────────────────────────────────────────────────────────────────
@@ -197,6 +200,7 @@ fn r1_reinjecting_what_is_committed_mints_nothing() {
 #[test]
 fn r2_reinjecting_what_is_committed_mints_nothing_in_layout7() {
     let w = Ws::layout7("r2");
+    w.ok(&["migrate", "--grant", "migrate"]); // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written
     w.write("a.n", "a: 1\n");
     let minted = w.evolve_new("a.n");
     assert!(minted.is_empty(), "layout=7: the position did not move and a ○ was minted: {minted:?}");
@@ -309,6 +313,7 @@ fn r7_reinjecting_a_committed_value_over_other_proposals_mints_nothing() {
 #[test]
 fn r8_the_same_in_layout7() {
     let w = Ws::layout7("r8");
+    w.ok(&["migrate", "--grant", "migrate"]); // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written
     w.write("b.n", "b: 2\n");
     assert_eq!(w.evolve_new("b.n").len(), 1, "VOID READING: b did not mint");
     w.write("a.n", "a: 1\n");

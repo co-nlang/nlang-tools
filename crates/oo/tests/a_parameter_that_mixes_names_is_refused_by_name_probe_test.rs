@@ -317,7 +317,7 @@ fn r2_files() -> Vec<FileCell> {
         ("a recipe applying a typed arrow, read again", vec!["g: (x @int -> y @int -> x * 10 + y)\nr: g 3 4", "z: 1"],
          vec![("_.r", "34")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "ddb49d74b4dce3f2"),
         ("a record of typed arrows, then a later reader", vec!["c: { b: 2, f: (x @int -> y @int -> x + y), g: ((x, y) -> x) }", "c: { d: c.b + 1 }"],
-         vec![("_.c.d", "3"), ("_.c.f 1 2", "3"), ("_.c.g (5, 6)", "5")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "2f31cddd68367558"),
+         vec![("_.c.d", "3"), ("_.c.f 1 2", "3"), ("_.c.g (5, 6)", "5")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "e6002cf2454f483a"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2f31cddd68367558
     ]
 }
 
@@ -405,11 +405,16 @@ fn r4_a_store_v0_177_0_wrote_reads_as_it_did() {
     // (what is written next, if anything; reads; what evolve and the commit said and the readings; root tail)
     let cells: &[(Option<&str>, &[&str], &str, &str)] = &[
         (None, &["_.n", "(_.g 1) (1, (2, 3))", "(_.h 7) 1 2", "_.f (1, 2)", "_.c.b"], "5 ; _ ; _|_ #conflict ; _ ; 2", "90f6fae4498299af"),
-        (Some("z: 1"), &["_.n", "_.c.b", "_.z"], "e0/c0[evolved; committed] | 5 ; 2 ; 1", "81f97d083c4885cf"),
-        (Some("c: { d: c.b + 1 }"), &["_.c.d", "_.c.b"], "e0/c0[evolved; committed] | 3 ; 2", "0ff1f9937ef9fbd7"),
+        (Some("z: 1"), &["_.n", "_.c.b", "_.z"], "e0/c0[evolved; committed] | 5 ; 2 ; 1", "81f97d083c4885cf"), // AMENDED 2026-12-18 for Q-185 (ruling 8): written after the migrate; was 90f6fae4498299af
+        (Some("c: { d: c.b + 1 }"), &["_.c.d", "_.c.b"], "e0/c0[evolved; committed] | 3 ; 2", "eba685e81a17ed37"), // AMENDED 2026-12-18 for Q-185 (ruling 8): written after the migrate; was 90f6fae4498299af
     ];
     for (i, (src, qs, want, root)) in cells.iter().enumerate() {
         let w = v177(&format!("r4-{i}"));
+        if src.is_some() {
+            // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written.
+            let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
+            assert_eq!(rc, 0, "migrate: {o}");
+        }
         let said = src.map(|s| w.write(s));
         let reads = qs.iter().map(|q| w.read(q)).collect::<Vec<_>>().join(" ; ");
         let got = match said {

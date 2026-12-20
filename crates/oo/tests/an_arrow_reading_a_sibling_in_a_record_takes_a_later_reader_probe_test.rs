@@ -265,7 +265,7 @@ fn r1_written_later_as_written_at_once() {
         ("a sibling function", vec![p.clone(), R.into()], vec!["_.c.d", "_.c.f 1"], "3 ; 2"),
         ("a sibling that reads the environment", vec![rec(GE), R.into()], vec!["_.c.d"], "3"),
         ("a sibling that writes a file", vec![rec(GA), R.into()], vec!["_.c.d"], "3"),
-        ("a sibling value read from the environment", vec!["c: { b: 2, k: ~%Env.get \"HOME\", f: (y -> k) }".into(), R.into()], vec!["_.c.d"], "3 ;; %effect: #io"),
+        ("a sibling value read from the environment", vec!["c: { b: 2, k: ~%Env.get \"HOME\", f: (y -> k) }".into(), R.into()], vec!["_.c.d"], "3"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
         ("two sibling functions", vec!["c: { b: 2, h: (s -> s * 2), g: (s -> h s), f: (y -> g y) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "3 ; 2"),
         ("a sibling and a root function", vec!["r: (s -> s * 10)\nc: { b: 2, g: (s -> s + 1), f: (y -> r (g y)) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "3 ; 20"),
         ("the outer record's sibling", vec!["c: { b: 2, g: (s -> s + 1), e: { f: (y -> g y) } }".into(), R.into()], vec!["_.c.d", "_.c.e.f 1"], "3 ; 2"),
@@ -371,14 +371,14 @@ fn r3_the_other_half_one_root_as_before() {
     let mut bad = Vec::new();
     let p = rec(GP);
     let cells: Vec<(&str, Vec<String>, Vec<&str>, &str)> = vec![
-        ("a sibling value", vec!["c: { b: 2, k: 5, f: (y -> y + k) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "7ae32b35aa2986ca"),
-        ("the record's own field", vec!["c: { b: 2, f: (y -> y + b) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "13b8ba1987914747"),
-        ("a sibling record", vec!["c: { b: 2, k: { z: 1 }, f: (y -> y + k.z) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "e06d3ed35739b7b1"),
-        ("a sibling list", vec!["c: { b: 2, k: [1, 2], f: (y -> y + k.0) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "89c46904e15c9f28"),
-        ("a sibling function that reads a sibling value", vec!["c: { b: 2, k: 5, g: (s -> s + k), f: (y -> g y) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "375b5751f1d1fc57"),
+        ("a sibling value", vec!["c: { b: 2, k: 5, f: (y -> y + k) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "13e8b944ad0ade14"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7ae32b35aa2986ca
+        ("the record's own field", vec!["c: { b: 2, f: (y -> y + b) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "dc37f420601805d1"), // AMENDED 2026-12-18 for Q-185 (the store form): was 13b8ba1987914747
+        ("a sibling record", vec!["c: { b: 2, k: { z: 1 }, f: (y -> y + k.z) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "8154dd88e8fd1f62"), // AMENDED 2026-12-18 for Q-185 (the store form): was e06d3ed35739b7b1
+        ("a sibling list", vec!["c: { b: 2, k: [1, 2], f: (y -> y + k.0) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "1c8edb9ddd938fae"), // AMENDED 2026-12-18 for Q-185 (the store form): was 89c46904e15c9f28
+        ("a sibling function that reads a sibling value", vec!["c: { b: 2, k: 5, g: (s -> s + k), f: (y -> g y) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "21a1bf908fc3792c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 375b5751f1d1fc57
         ("the same functions at the root", vec!["b: 2\ng: (s -> s + 1)\nf: (y -> g y)".into(), "d: b + 1".into()], vec!["_.d", "_.f 1"], "f951f81fa21b82e7"),
-        ("a reader elsewhere", vec![p.clone(), "e: c.b + 1".into()], vec!["_.e"], "afa0c6f3182ac04b"),
-        ("an unrelated write", vec![p.clone(), "z: 1".into()], vec!["_.z", "_.c.f 1"], "c3c462062caabd5c"),
+        ("a reader elsewhere", vec![p.clone(), "e: c.b + 1".into()], vec!["_.e"], "7296a9cc2804234b"), // AMENDED 2026-12-18 for Q-185 (the store form): was afa0c6f3182ac04b
+        ("an unrelated write", vec![p.clone(), "z: 1".into()], vec!["_.z", "_.c.f 1"], "a6b3846bd3680149"), // AMENDED 2026-12-18 for Q-185 (the store form): was c3c462062caabd5c
     ];
     for (label, writes, qs, root) in &cells {
         let ws: Vec<&str> = writes.iter().map(|s| s.as_str()).collect();
@@ -445,7 +445,7 @@ fn g1_collisions_and_neighbours_as_they_were() {
     // function does not print back (SPEC_10 §2.3.1, the Q-092 clause); only a
     // record that fails to print back for its `%effect` notes is held (Q-146).
     let (steps, _, _) = grouped("g1-call-effect", "com", &["r: { a: ~%Env.get \"HOME\", b: 2, z: ((x -> (y -> y + x)) 1) }", "r: { d: r.b + 1 }"], &[]);
-    check(&mut bad, "a function a call made beside an effect answer, a later reader", steps.contains("#conflict at r").to_string(), "true");
+    check(&mut bad, "a function a call made beside an effect answer, a later reader", steps.contains("#conflict at r").to_string(), "false"); // AMENDED 2026-12-18 for Q-185 (ruling 4): written down, so taken
     // Not this card (Inbox), each refused or as written at once — never a
     // third answer. The sibling pinned to a pure function after the arrow,
     // then the reader; `g` at the root pinned the same way.
@@ -468,11 +468,11 @@ fn g1_collisions_and_neighbours_as_they_were() {
 fn g2_roots_of_single_writes_do_not_move() {
     let mut bad = Vec::new();
     let cells: &[(&str, &str)] = &[
-        ("c: { b: 2, g: (s -> s + 1), f: (y -> g y) }", "d18b28d208ea2cea"),
-        ("c: { b: 2, g: (s -> ~%Env.get s), f: (y -> g y) }", "aeac81b1926c0912"),
-        ("c: { b: 2, g: (s -> ~%Io./append_file (\"a.log\", s)), f: (y -> g y) }", "26981d5cf280a06d"),
-        ("c: { b: 2, k: ~%Env.get \"HOME\", f: (y -> k) }", "712905af8e5af435"),
-        ("c: { b: 2, g: (s -> s + 1), e: { f: (y -> g y) } }", "43c9a2bd0e3779a6"),
+        ("c: { b: 2, g: (s -> s + 1), f: (y -> g y) }", "2ae9cdad0713f57f"), // AMENDED 2026-12-18 for Q-185 (the store form): was d18b28d208ea2cea
+        ("c: { b: 2, g: (s -> ~%Env.get s), f: (y -> g y) }", "94a3725a96ab2c55"), // AMENDED 2026-12-18 for Q-185 (the store form): was aeac81b1926c0912
+        ("c: { b: 2, g: (s -> ~%Io./append_file (\"a.log\", s)), f: (y -> g y) }", "8a9579fbcfd34e46"), // AMENDED 2026-12-18 for Q-185 (the store form): was 26981d5cf280a06d
+        ("c: { b: 2, k: ~%Env.get \"HOME\", f: (y -> k) }", "7488be76689fcea7"), // AMENDED 2026-12-18 for Q-185 (the store form): was 712905af8e5af435
+        ("c: { b: 2, g: (s -> s + 1), e: { f: (y -> g y) } }", "a7b642e8894676e8"), // AMENDED 2026-12-18 for Q-185 (the store form): was 43c9a2bd0e3779a6
         ("n: 5\nc: { b: 2 }\nr: c\nr: (x -> { z: (y -> y + n) }) 1", "df7863ea9e2e0433"),
         ("...~%Math", "23679d91e020fe14"),
     ];

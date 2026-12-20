@@ -83,7 +83,7 @@ const IMPURE: &str = "(x -> ~%Time.now _)";
 const IMPURE_PRED: &str = "(x -> ((~%Time.now _) = (~%Time.now _)))";
 /// Impure, but its returned value is a plain `1`, so the output list is
 /// `[1, 1, 1]` either way. Used both to catch the gate and to pin identity.
-const IMPURE_ONE: &str = "(x -> { t: ~%Time.now _, r: 1 }.r)";
+const IMPURE_ONE: &str = "(x -> (~%Time.now _) * 0 + 1)"; // AMENDED 2026-12-18 for Q-185 (ruling 6): was `{ t: ~%Time.now _, r: 1 }.r`, which reads a pure field (`t` is never forced); this one does the effect and answers 1
 
 fn scratch(tag: &str) -> nlang_interpreter::ScratchDir {
     nlang_interpreter::ScratchDir::new(&format!("obstruction-{tag}"))

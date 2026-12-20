@@ -205,21 +205,15 @@ fn r10_an_epoch_1_store_receives_epoch_1_bytes() {
     let old_root = w.root();
     let old_names = digest_names(&fs::read_to_string(w.object_path(&old_root)).unwrap());
     assert!(old_names.len() >= 4, "control: the fixture root names its branches: {old_names:?}");
-    // `k` and `b` are carried over unchanged; only `y` is new.
-    w.commit("y: 1\n");
-    check("after a commit");
-    let new_root = w.root();
-    assert_ne!(new_root, old_root);
-    let new_names = digest_names(&fs::read_to_string(w.object_path(&new_root)).unwrap());
-    let lost: Vec<_> = old_names.difference(&new_names).collect();
-    // AMENDED 2026-10-23 for Q-101 (D117 Q2): two value bodies of one branch
-    // meet into one body, so the keys of `b`'s body set for "k" ({ a: 1 },
-    // { b: 2 }) go; no old store keeps that form. Every other name stays,
-    // and the branch still reads what it read.
-    let old_text = fs::read_to_string(w.object_path(&old_root)).unwrap();
-    let body_of_k = |n: &String| old_text.contains(&format!("\"{n}\": {{{{ %pattern: \"k\""));
-    let lost: Vec<_> = lost.into_iter().filter(|n| !body_of_k(n)).collect();
-    assert!(lost.is_empty(), "the unchanged tables were rewritten with other names: {lost:?}");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by name,
+    // so the store receives no bytes at all: every object stays at its epoch-1 address and
+    // the root does not move (was: a commit of `y: 1` written in epoch-1 bytes, the
+    // unchanged tables keeping their names).
+    fs::write(w.ws.join("a.n"), "y: 1\n").unwrap();
+    let (o, rc) = w.oo(&["evolve", "a.n"]);
+    assert!(rc != 0 && o.contains("oo migrate --grant migrate"), "a write to an epoch-1 store was not refused by name: {o}");
+    check("after a refused write");
+    assert_eq!(w.root(), old_root, "a refused write moved the root");
     assert_eq!(squash(&w.eval("_.b \"k\"")), "{ a: 1 b: 2 }");
 }
 

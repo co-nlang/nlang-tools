@@ -375,15 +375,15 @@ fn r3_the_other_half_one_root_as_before() {
     let mut bad = Vec::new();
     let rec = rec_g();
     let cells: Vec<(&str, Vec<String>, Vec<&str>, &str)> = vec![
-        ("calling a pure root function", vec!["g: (s -> s + 1)\nc: { b: 2, f: (y -> g y) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "fe043a4fd0d72a4f"),
-        ("calling a function held in another record", vec!["h: { g: (s -> ~%Env.get s) }\nc: { b: 2, f: (y -> h.g y) }".into(), R.into()], vec!["_.c.d"], "d3adc26980232ddd"),
-        ("handing the root function to a builtin", vec![format!("{GE}\nc: {{ b: 2, f: (y -> ~%List./map ([y], g)) }}"), R.into()], vec!["_.c.d"], "8cd3814f02f5714d"),
-        ("a root function of two arguments", vec!["g: (s -> t -> ~%Env.get s)\nc: { b: 2, f: (y -> g y 1) }".into(), R.into()], vec!["_.c.d"], "06c6b67f8fe5269b"),
-        ("a reader that calls the arrow", vec![rec.clone(), "c: { d: c.f \"HOME\" }".into()], vec!["_.c.b"], "5ed895603befdc53"),
-        ("a constant into the record", vec![rec.clone(), "c: { d: 5 }".into()], vec!["_.c.d"], "d1fe50bc64254723"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 3685e0e87c07 / Q-183: a record of several literals stores the whole record as the frame; was 2c06e0fc84b2
-        ("a reader elsewhere", vec![rec.clone(), "e: c.b + 1".into()], vec!["_.e"], "57fef73df21f2959"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 773359ecd7af
-        ("an unrelated write", vec![rec.clone(), "z: 1".into()], vec!["_.z", "_.c.b"], "7541261024255e67"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was f8d412575fc6
-        ("the arrow written after the reader", vec![format!("{GE}\nc: {{ b: 2, d: c.b + 1 }}"), "c: { f: (y -> g y) }".into()], vec!["_.c.d"], "47e17f2412596902"),
+        ("calling a pure root function", vec!["g: (s -> s + 1)\nc: { b: 2, f: (y -> g y) }".into(), R.into()], vec!["_.c.d", "_.c.f 1"], "177158933708fb03"), // AMENDED 2026-12-18 for Q-185 (the store form): was fe043a4fd0d72a4f
+        ("calling a function held in another record", vec!["h: { g: (s -> ~%Env.get s) }\nc: { b: 2, f: (y -> h.g y) }".into(), R.into()], vec!["_.c.d"], "ef5f450b33668da9"), // AMENDED 2026-12-18 for Q-185 (the store form): was d3adc26980232ddd
+        ("handing the root function to a builtin", vec![format!("{GE}\nc: {{ b: 2, f: (y -> ~%List./map ([y], g)) }}"), R.into()], vec!["_.c.d"], "3bbe5cb355f8a5ce"), // AMENDED 2026-12-18 for Q-185 (the store form): was 8cd3814f02f5714d
+        ("a root function of two arguments", vec!["g: (s -> t -> ~%Env.get s)\nc: { b: 2, f: (y -> g y 1) }".into(), R.into()], vec!["_.c.d"], "62917acc63b3b65b"), // AMENDED 2026-12-18 for Q-185 (the store form): was 06c6b67f8fe5269b
+        ("a reader that calls the arrow", vec![rec.clone(), "c: { d: c.f \"HOME\" }".into()], vec!["_.c.b"], "65e36d7d356d45a3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 5ed895603befdc53
+        ("a constant into the record", vec![rec.clone(), "c: { d: 5 }".into()], vec!["_.c.d"], "697138803f56ab01"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 3685e0e87c07 / Q-183: a record of several literals stores the whole record as the frame; was 2c06e0fc84b2; AMENDED 2026-12-18 for Q-185 (the store form): was d1fe50bc64254723
+        ("a reader elsewhere", vec![rec.clone(), "e: c.b + 1".into()], vec!["_.e"], "00be56681ad17c42"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 773359ecd7af; AMENDED 2026-12-18 for Q-185 (the store form): was 57fef73df21f2959
+        ("an unrelated write", vec![rec.clone(), "z: 1".into()], vec!["_.z", "_.c.b"], "d3c155f4ba2e76c2"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was f8d412575fc6; AMENDED 2026-12-18 for Q-185 (the store form): was 7541261024255e67
+        ("the arrow written after the reader", vec![format!("{GE}\nc: {{ b: 2, d: c.b + 1 }}"), "c: { f: (y -> g y) }".into()], vec!["_.c.d"], "91f1b8848d91c121"), // AMENDED 2026-12-18 for Q-185 (the store form): was 47e17f2412596902
     ];
     for (label, writes, qs, root) in &cells {
         let ws: Vec<&str> = writes.iter().map(|s| s.as_str()).collect();
@@ -433,12 +433,12 @@ fn g1_collisions_and_neighbours_as_they_were() {
 fn g2_roots_of_single_writes_do_not_move() {
     let mut bad = Vec::new();
     let cells: &[(&str, &str)] = &[
-        ("g: (s -> ~%Env.get s)\nc: { b: 2, f: (y -> g y) }", "feddbb8238d23174"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 3f7c83a268c6
-        ("g: (s -> ~%Io./append_file (\"a.log\", s))\nc: { b: 2, f: (y -> g y) }", "d1ae6b4bc9fef19a"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 1e9493e9795d
-        ("e: ~%Env.get \"HOME\"\nc: { b: 2, f: (y -> e) }", "f1e7bb86c5cf54de"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was ca94184a63ab
-        ("g: (s -> s + 1)\nc: { b: 2, f: (y -> g y) }", "17a48b425240b797"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 985bb6164643
+        ("g: (s -> ~%Env.get s)\nc: { b: 2, f: (y -> g y) }", "276a2243cd17e0ea"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 3f7c83a268c6; AMENDED 2026-12-18 for Q-185 (the store form): was feddbb8238d23174
+        ("g: (s -> ~%Io./append_file (\"a.log\", s))\nc: { b: 2, f: (y -> g y) }", "af2e432d1786a305"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 1e9493e9795d; AMENDED 2026-12-18 for Q-185 (the store form): was d1ae6b4bc9fef19a
+        ("e: ~%Env.get \"HOME\"\nc: { b: 2, f: (y -> e) }", "daafef04359f2f38"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was ca94184a63ab; AMENDED 2026-12-18 for Q-185 (the store form): was f1e7bb86c5cf54de
+        ("g: (s -> s + 1)\nc: { b: 2, f: (y -> g y) }", "71269df661d39e96"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 985bb6164643; AMENDED 2026-12-18 for Q-185 (the store form): was 17a48b425240b797
         ("g: (s -> ~%Env.get s)\nf: (y -> g y)", "71372fccea0c5452"),
-        ("c: { b: 2, f: (y -> g y) }", "c2b586fca140c817"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 0050d7d09f91
+        ("c: { b: 2, f: (y -> g y) }", "39e7c3fe51ce2196"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 0050d7d09f91; AMENDED 2026-12-18 for Q-185 (the store form): was c2b586fca140c817
         ("...~%Math", "23679d91e020fe14"),
     ];
     for (i, (src, want)) in cells.iter().enumerate() {

@@ -64,7 +64,7 @@ const ONE: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("random, flat", "q: { a: ~%Math./random (), t: (y -> a) }", "", "",
      "[_.q.t 1 = _.q.a, _.q.t 1 = _.q.t 2]", "[#true ;; %effect: #nondet, #true ;; %effect: #nondet]"),
     ("random, a later meet", "q: { a: ~%Math./random (), k: @int, t: (y -> [a, k]) }", "q: { k: 5 }", "",
-     "[(_.q.t 1).0 = _.q.a, (_.q.t 1).1]", "[#true ;; %effect: #nondet, 5 ;; %effect: #nondet]"),
+     "[(_.q.t 1).0 = _.q.a, (_.q.t 1).1]", "[#true ;; %effect: #nondet, 5]"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("g, a later meet: the met node", "h: { a: g \"x\", k: @int, f: (x -> [a, k]) }", "h: { k: 5 }", "",
      "_.h.f 0", "[#true ;; %effect: #io, 5]"),
     ("g, a pure field pinned: the pinned value", "q: { a: g \"x\", k: 1, t: (y -> [a, k]) }", "", "q: { k: 2 }",
@@ -88,15 +88,15 @@ const SHAPES: &[(&str, &str, &str, &str)] = &[
 
 // g1: what the reference answers (measured).
 const WANT_G1: &[(&str, &str)] = &[
-    ("pure: flat", r#"0 0 | ff17b90aa5354461 | _.q.t 1=2"#),
-    ("pure: a literal sibling", r#"0 0 | 2e6c9b9ae675a5ab | _.q.t 1=2"#),
-    ("pure: a record sibling", r#"0 0 | f68ef4f75912c529 | _.q.t 1=1"#),
-    ("pure: a later meet", r#"0 0 0 0 | 2091795c0666a22e | _.h.f 0=5"#),
-    ("g: flat, at once", r#"0 0 | e8569fc7f637d411 | _.q.t 1=#true ;; %effect: #io"#),
-    ("g: flat, the arrow in a second commit", r#"0 0 0 0 | e8569fc7f637d411 | _.q.t 1=#true ;; %effect: #io"#),
-    ("g: two effect siblings", r#"0 0 | a61011b1570f83a5 | _.q.t 1=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
-    ("g: a later meet", r#"0 0 0 0 | 6c9f9d744051b839 | _.h.f 0=[#true ;; %effect: #io, 5]"#),
-    ("g: two records deep", r#"0 0 | 8f09a6582e1cd6d6 | _.q.r.t 1=#true ;; %effect: #io"#),
+    ("pure: flat", r#"0 0 | ef36fb6c5b111fd2 | _.q.t 1=2"#), // AMENDED 2026-12-18 for Q-185 (the store form): was ff17b90aa5354461
+    ("pure: a literal sibling", r#"0 0 | 388090ada67560c2 | _.q.t 1=2"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2e6c9b9ae675a5ab
+    ("pure: a record sibling", r#"0 0 | b4834eb76cac684f | _.q.t 1=1"#), // AMENDED 2026-12-18 for Q-185 (the store form): was f68ef4f75912c529
+    ("pure: a later meet", r#"0 0 0 0 | efea30d192fc402a | _.h.f 0=5"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2091795c0666a22e
+    ("g: flat, at once", r#"0 0 | 9c25c96a1bd929f8 | _.q.t 1=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was e8569fc7f637d411
+    ("g: flat, the arrow in a second commit", r#"0 0 0 0 | 9c25c96a1bd929f8 | _.q.t 1=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was e8569fc7f637d411
+    ("g: two effect siblings", r#"0 0 | 34c92c3553d59e85 | _.q.t 1=[#true ;; %effect: #io, #true ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (the store form): was a61011b1570f83a5
+    ("g: a later meet", r#"0 0 0 0 | 6619be8ce7d6bc6f | _.h.f 0=[#true ;; %effect: #io, 5]"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 6c9f9d744051b839
+    ("g: two records deep", r#"0 0 | bc85777bf994619d | _.q.r.t 1=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 8f09a6582e1cd6d6
 ];
 
 struct Ws {

@@ -354,17 +354,17 @@ fn r1_a_record_is_written_in_its_fields() {
 fn r2_a_frame_enters_by_its_digest() {
     let mut bad = Vec::new();
     let cells: [(&str, &str, &str, &str, &str); 7] = [
-        ("a field reads a field", "h: { a: 1, b: a + 1 }\n", "_.h.b", "2", "2284caf43b29be83c7b90aee891418b43fcd91b8495819d95f70ff43f54a0e5e"),
-        ("a field reads an outer coordinate", "a0: 5\no: { k: a0, m: k + 1 }\n", "_.o.m", "6", "fc03e3e585364246b608cb2c26e9db32c94c09d9e5d9ace096769edb49f18800"),
-        ("a nested record reads the outer", "g: { a: 2, n: { c: a * 10 } }\n", "_.g.n.c", "20", "a1e136e8b87b76e53a4f17c4e0c6032f22b845fd1810980e1add98eb46608e4e"),
-        ("a list of records", "l: [{ a: 3, b: a + 1 }, { a: 4, b: a + 1 }]\n", "_.l.1.b", "5", "00310e1e6e2b23ff09c61ecfb833e8e1f51b654a1352f5de6172b9fcf22578bb"),
+        ("a field reads a field", "h: { a: 1, b: a + 1 }\n", "_.h.b", "2", "979efb363d1e3db68443a473501e8f74625fe31de43997b895b8bfff4c75b616"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2284caf43b29be83c7b90aee891418b43fcd91b8495819d95f70ff43f54a0e5e
+        ("a field reads an outer coordinate", "a0: 5\no: { k: a0, m: k + 1 }\n", "_.o.m", "6", "282e27449a718f4eac5fd0feb417740600041e8c5714580264ea841337ada0a2"), // AMENDED 2026-12-18 for Q-185 (the store form): was fc03e3e585364246b608cb2c26e9db32c94c09d9e5d9ace096769edb49f18800
+        ("a nested record reads the outer", "g: { a: 2, n: { c: a * 10 } }\n", "_.g.n.c", "20", "bf4121a21c9f1749914057a00edf1ae32ddbb1653a40aed4df6a7da7634af9a4"), // AMENDED 2026-12-18 for Q-185 (the store form): was a1e136e8b87b76e53a4f17c4e0c6032f22b845fd1810980e1add98eb46608e4e
+        ("a list of records", "l: [{ a: 3, b: a + 1 }, { a: 4, b: a + 1 }]\n", "_.l.1.b", "5", "a0bd6cf1180f05668e6d3478ecd35a59fc52e194dae13d71a4f2df3e64765cf9"), // AMENDED 2026-12-18 for Q-185 (the store form): was 00310e1e6e2b23ff09c61ecfb833e8e1f51b654a1352f5de6172b9fcf22578bb
         ("a table body that needs its input", "t: { @{ @int }: $ + 1, _: 0 }\n", "_.t 4", "5", "a62063f562592ec83a118eca735c5e73a10a18c802a471647159ec89309316d6"),
-        ("a local field read", "h: { ~p: 3, q: p * 2 }\n", "_.h.q", "6", "69826ee06463463325cb4dd5c65e4a0901e67bc94f6499f6442a8d9ceb93fd07"),
-        ("an arrow reading a field", "h: { k: 2, f: (x -> x + k) }\n", "_.h.f 1", "3", "923979413249900d2d5c71694a8ba989f98637f2b3bedceb4d68988f5323e930"),
+        ("a local field read", "h: { ~p: 3, q: p * 2 }\n", "_.h.q", "6", "6576ce6cfcb85a6def9a7f755eb85cc360b42a9e6839c1e79687cc0effa01781"), // AMENDED 2026-12-18 for Q-185 (the store form): was 69826ee06463463325cb4dd5c65e4a0901e67bc94f6499f6442a8d9ceb93fd07
+        ("an arrow reading a field", "h: { k: 2, f: (x -> x + k) }\n", "_.h.f 1", "3", "a27080da6a01a184b4f2f3fca851a5d3a7b1e6649d0cc321f7d3a5624c3c05b0"), // AMENDED 2026-12-18 for Q-185 (the store form): was 923979413249900d2d5c71694a8ba989f98637f2b3bedceb4d68988f5323e930
     ];
     let w = Ws::new("decl");
     check(&mut bad, "new store: commit", w.writes(&["x: 0\n"]), "e0 c0");
-    check(&mut bad, "new store declares", declared(&w), "encoding=11");
+    check(&mut bad, "new store declares", declared(&w), "encoding=12"); // AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
     for (label, src, q, reading, root) in cells {
         let w = Ws::new("r2");
         check(&mut bad, &format!("{label}: commit"), w.writes(&[src]), "e0 c0");
@@ -387,23 +387,31 @@ fn r3_an_old_store_keeps_its_rule_until_migrate() {
     for (q, want) in [("_.h.b", "2"), ("_.g.n.c", "20"), ("_.o.m", "6"), ("_.t 4", "5"), ("_.l.1.b", "5"), ("_.hf.w", "2")] {
         check(&mut bad, &format!("as v0.118.0 committed it: {q}"), w.eval(q), want);
     }
-    check(&mut bad, "a later write", w.writes(&["z: 3\nh2: { a: 7, b: a + z }\nh: { c: b * 2 }\n"]), "e0 c0");
-    check(&mut bad, "the root v0.118.0 writes", w.root(), "45f1d436d364f9237184252c7b667c51cf6ab422c9a00c12d0418c2db421cae9");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): before the migrate the later write is refused by name
+    // and moves nothing (was: written by the v0.118.0 rule, root
+    // 2b1c12b3b8d3dd4a4f7f56294e0986b69bc092ed7050e5b3c6d97fd886d5d30a); it is written after it.
+    let late = "z: 3\nh2: { a: 7, b: a + z }\nh: { c: b * 2 }\n";
+    let before = w.root();
+    fs::write(w.ws.join("late.n"), late).unwrap();
+    let (o, rc) = w.oo(&["evolve", "late.n"]);
+    check(&mut bad, "a later write: refused, naming the migrate", format!("{rc} {}", o.contains("oo migrate --grant migrate")), "1 true");
+    check(&mut bad, "the root does not move", (w.root() == before).to_string(), "true");
     check(&mut bad, "still declares", declared(&w), "encoding=10");
-    for (q, want) in [("_.h.c", "4"), ("_.h2.b", "10"), ("_.t 9", "10")] {
-        check(&mut bad, &format!("after the write: {q}"), w.eval(q), want);
+    for (q, want) in [("_.h.c", "_"), ("_.h2.b", "_"), ("_.t 9", "10")] {
+        check(&mut bad, &format!("after the refused write: {q}"), w.eval(q), want);
     }
     let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     check(&mut bad, "migrate", format!("rc={rc}"), "rc=0");
-    check(&mut bad, "migrate names whom it locks out", o.contains("unopenable by oo v0.101.0 through v0.118.0").to_string(), "true");
-    check(&mut bad, "migrated declares", declared(&w), "encoding=11");
-    for (q, want) in [("_.h.c", "4"), ("_.h.b", "2"), ("_.g.n.c", "20"), ("_.hf.w", "2")] {
+    check(&mut bad, "migrate names whom it locks out", o.contains("unopenable by oo v0.101.0 through v0.183.0").to_string(), "true"); // AMENDED 2026-12-18 for Q-185 (ruling 8): the lockout runs to v0.183.0 (encoding 12)
+    check(&mut bad, "migrated declares", declared(&w), "encoding=12"); // AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
+    check(&mut bad, "the later write after migrate", w.writes(&[late]), "e0 c0");
+    for (q, want) in [("_.h.c", "4"), ("_.h.b", "2"), ("_.g.n.c", "20"), ("_.hf.w", "2"), ("_.h2.b", "10")] {
         check(&mut bad, &format!("after migrate: {q}"), w.eval(q), want);
     }
     check(&mut bad, "a write after migrate", w.writes(&["m: { a: 1, b: a + 2 }\n"]), "e0 c0");
     check(&mut bad, "after migrate: _.m.b", w.eval("_.m.b"), "3");
-    check(&mut bad, "the new rule's root", w.root(), "337399c9305686b77fb2b9e00c57b54fab8fc5416334ec8ca0173d358c79bbd3");
-    verdict(bad, 22);
+    check(&mut bad, "the new rule's root", w.root(), "7b542f950110cd500643d222ad167b94611c365dd2d931d6f40bba9cb8dfa889"); // AMENDED 2026-12-18 for Q-185 (ruling 8): the later write is made after the migrate too; was 0de2b48e83338d6a9cac17d307984dbe2d1d9ba400049897aaf0ec375f73ebe3
+    verdict(bad, 24);
 }
 
 /// r4 — A store `oo v0.118.0` wrote takes a table of 800 rows and reads it:
@@ -413,9 +421,13 @@ fn r3_an_old_store_keeps_its_rule_until_migrate() {
 fn r4_an_old_store_reads_a_large_table() {
     let mut bad = Vec::new();
     let w = fixture_ws("big");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written; its old
+    // objects are still read by the old rule.
+    let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
+    assert_eq!(rc, 0, "migrate: {o}");
     let t = format!("t2: {{ {}, _: 0 }}\n", record(800, |i| format!("@{{ {i} }}: {i} * 2")));
     check(&mut bad, "800 rows", w.writes(&[&t]), "e0 c0");
-    check(&mut bad, "still declares", declared(&w), "encoding=10");
+    check(&mut bad, "declares", declared(&w), "encoding=12");
     check(&mut bad, "_.t2 5", w.eval("_.t2 5"), "10");
     check(&mut bad, "_.h.b", w.eval("_.h.b"), "2");
     verdict(bad, 4);

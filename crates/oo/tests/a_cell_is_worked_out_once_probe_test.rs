@@ -281,8 +281,8 @@ fn r4_the_chains_keep_their_roots() {
     let roots: &[(&str, &str, &str)] = &[
         ("name", "_.k59", "3a17745d9f34bf83"),
         ("path", "_.k59", "434567861822ef27"),
-        ("records", "_.p59.a", "c9fbdf4ece27e143"),
-        ("siblings", "_.r.a59", "820c28ad58914caa"),
+        ("records", "_.p59.a", "290f14be53edfb75"), // AMENDED 2026-12-18 for Q-185 (the store form): was c9fbdf4ece27e143
+        ("siblings", "_.r.a59", "04ea6210e3fe4740"), // AMENDED 2026-12-18 for Q-185 (the store form): was 820c28ad58914caa
     ];
     for (kind, q, want) in roots.iter() {
         let w = Ws::new(&format!("r4-{kind}"));

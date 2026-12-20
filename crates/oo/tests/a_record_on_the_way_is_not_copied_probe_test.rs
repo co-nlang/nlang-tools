@@ -281,34 +281,34 @@ const DRAW: &str = "~%Math./random ()";
 fn cells() -> Vec<Cell> {
     vec![
         // One holder changes a record; another holder of it reads it as it was.
-        ("a nested record met into another", vec![vec!["p: { r: { a: 1 } }\nq: p & { r: { b: 2 } }\nk: p.r\nm: q.r\nn: _.p.r.b"]], "e0/c0[]", vec![("_.k", "{ a: 1 }"), ("_.m", "{ a: 1 b: 2 }"), ("_.n", "_"), ("_.p", "{ r: { a: 1 } }")], "1c5d380f4f26c6a3"),
-        ("a nested record spread into another", vec![vec!["p: { r: { a: 1 } }\nq: { ...p.r, b: 2 }\nk: p.r\nm: q"]], "e0/c0[]", vec![("_.k", "{ a: 1 }"), ("_.m", "{ a: 1 b: 2 }")], "7de54bf4b7031104"),
-        ("a sibling met inside its record", vec![vec!["s: { r: { a: 1 }, b: r & { c: 2 }, k: r }"]], "e0/c0[]", vec![("_.s.k", "{ a: 1 }"), ("_.s.b", "{ a: 1 c: 2 }"), ("_.s.r", "{ a: 1 }")], "7b4e8fb649059b58"),
-        ("a record a name reads as, grown later", vec![vec!["p: { r: { a: 1 } }\nq: p"], vec!["q.r.b: 2"]], "e0/c0[] e0/c0[]", vec![("_.q.r", "{ a: 1 b: 2 }"), ("_.p.r", "{ a: 1 }")], "2ddf446163720c2b"),
+        ("a nested record met into another", vec![vec!["p: { r: { a: 1 } }\nq: p & { r: { b: 2 } }\nk: p.r\nm: q.r\nn: _.p.r.b"]], "e0/c0[]", vec![("_.k", "{ a: 1 }"), ("_.m", "{ a: 1 b: 2 }"), ("_.n", "_"), ("_.p", "{ r: { a: 1 } }")], "67d407bdce1a1c99"), // AMENDED 2026-12-18 for Q-185 (the store form): was 1c5d380f4f26c6a3
+        ("a nested record spread into another", vec![vec!["p: { r: { a: 1 } }\nq: { ...p.r, b: 2 }\nk: p.r\nm: q"]], "e0/c0[]", vec![("_.k", "{ a: 1 }"), ("_.m", "{ a: 1 b: 2 }")], "6d33d8136ada148c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7de54bf4b7031104
+        ("a sibling met inside its record", vec![vec!["s: { r: { a: 1 }, b: r & { c: 2 }, k: r }"]], "e0/c0[]", vec![("_.s.k", "{ a: 1 }"), ("_.s.b", "{ a: 1 c: 2 }"), ("_.s.r", "{ a: 1 }")], "69a537821e4e82c5"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7b4e8fb649059b58
+        ("a record a name reads as, grown later", vec![vec!["p: { r: { a: 1 } }\nq: p"], vec!["q.r.b: 2"]], "e0/c0[] e0/c0[]", vec![("_.q.r", "{ a: 1 b: 2 }"), ("_.p.r", "{ a: 1 }")], "015f67d9be13ae64"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2ddf446163720c2b
         ("a record and its copy by a met, grown later", vec![vec!["p: { r: { a: 1 } }\nq: p & { c: 3 }"], vec!["p.r.b: 2"]], "e0/c0[] e0/c0[]", vec![("_.p.r", "{ a: 1 b: 2 }"), ("_.q.r", "{ a: 1 b: 2 }"), ("_.q.c", "3")], "a537505c23347905"),
         // Written twice, grown, read late.
         ("a nested record written twice", vec![vec!["o: { r: { a: 1 } }\no: { r: { b: 2 } }\nk: o.r.a\nm: _.o.r.b"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "2"), ("_.o.r", "{ a: 1 b: 2 }")], "9f9d286e35b962b8"),
         ("a nested record grown in a later commit", vec![vec!["o: { r: { a: 1 } }\nk: o.r.a + 1"], vec!["o.r.b: 2\nm: _.o.r.b + 1"]], "e0/c0[] e0/c0[]", vec![("_.k", "2"), ("_.m", "3"), ("_.o.r", "{ a: 1 b: 2 }")], "a2841e90ed5bdf1f"),
-        ("a nested record written later", vec![vec!["k: o.r.a + 1\nm: _.o.r.a + 2"], vec!["o: { r: { a: 6 } }"]], "e0/c0[] e0/c0[]", vec![("_.k", "7"), ("_.m", "8")], "0e7ae2da78605326"),
+        ("a nested record written later", vec![vec!["k: o.r.a + 1\nm: _.o.r.a + 2"], vec!["o: { r: { a: 6 } }"]], "e0/c0[] e0/c0[]", vec![("_.k", "7"), ("_.m", "8")], "af59d20b14966cb4"), // AMENDED 2026-12-18 for Q-185 (the store form): was 0e7ae2da78605326
         ("a late bottom through a nested path is refused", vec![vec!["k: _.o.r.a & 5"], vec!["o: { r: { a: 6 } }"]], "e0/c0[] e1/c1[no commit]", vec![("_.k", "5"), ("_.o.r.a", "_")], "4095d2f4842b8c4e"),
-        ("an inner record of a met record, two deep", vec![vec!["s: { k: @int, t: { u: { r: k + 1 } } }"], vec!["s: { k: 5 }\nm: _.s.t.u.r\nn: s.t.u.r"]], "e0/c0[] e0/c0[]", vec![("_.m", "6"), ("_.n", "6"), ("_.s.t.u.r", "6")], "7ea01521db74e310"),
+        ("an inner record of a met record, two deep", vec![vec!["s: { k: @int, t: { u: { r: k + 1 } } }"], vec!["s: { k: 5 }\nm: _.s.t.u.r\nn: s.t.u.r"]], "e0/c0[] e0/c0[]", vec![("_.m", "6"), ("_.n", "6"), ("_.s.t.u.r", "6")], "6605b8a616b017a4"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7ea01521db74e310
         // What a nested record holds.
         ("an effect in a nested record", vec![vec!["o: { r: { d: DRAW } }\nk: o.r.d\nm: _.o.r.d"]], "e0/c0[]", vec![("_.k = _.m", "#true ;; %effect: #nondet"), ("_.o.r.d = _.k", "#true ;; %effect: #nondet")], ""),
         ("an effect in a sibling", vec![vec!["s: { r: { d: DRAW }, k: r.d, m: ^.s.r.d }"]], "e0/c0[]", vec![("_.s.k = _.s.m", "#true ;; %effect: #nondet"), ("_.s.r.d = _.s.k", "#true ;; %effect: #nondet")], ""),
-        ("a pure field of a nested record with a draw", vec![vec!["o: { r: { a: 1, d: DRAW } }\nk: _.o.r.a\nm: o.r.a"]], "e0/c0[]", vec![("_.k", "1 ;; %effect: #nondet"), ("_.m", "1 ;; %effect: #nondet")], ""),
-        ("a private field of a nested record", vec![vec!["o: { r: { ~p: 1, a: ~p + 1 } }\nk: o.r.a\nm: _.o.r.a"]], "e0/c0[]", vec![("_.k", "2"), ("_.m", "2"), ("_.o.r.~p", "_|_ ;; %cause: #private_access_violation")], "43a814657ef40cf9"),
-        ("a default of a nested record", vec![vec!["o: { r: { a: 1, _: 9 } }\nk: o.r.b\nm: _.o.r.a"]], "e0/c0[]", vec![("_.k", "_"), ("_.m", "1")], "cd00804db2d23ce6"),
-        ("two carets out of a nested record", vec![vec!["s: { z: 7, r: { a: { x: ^^.z } } }\nk: s.r.a.x"]], "e0/c0[]", vec![("_.k", "7"), ("_.s.r.a.x", "7")], "55441a62cea36907"),
-        ("a reference in a nested record", vec![vec!["o: { r: { x: <<_.z>> } }\nz: 4\nk: o.r.x + 1"]], "e0/c0[]", vec![("_.k", "5"), ("_.o.r.x", "4")], "82b6418ce1dd699b"),
-        ("a ring through nested records", vec![vec!["o: { r: { a: _.p.s.b } }\np: { s: { b: _.o.r.a } }"]], "e0/c0[]", vec![("_.o.r.a", "_ ;; %cause: #static_cycle")], "9209ed71b89c1f8e"),
-        ("a nested record reading itself", vec![vec!["o: { r: { a: 1, b: a + 1, c: _.o.r.b + 1 } }"]], "e0/c0[]", vec![("_.o.r.c", "3")], "85b2836ea634b49a"),
-        ("a bottom in a nested record", vec![vec!["o: { r: { a: 1 & 2 } }\nk: o.r.a"]], "e0/c0[#conflict at k #conflict at o.r.a]", vec![("_.k", "_|_ ;; %cause: #conflict")], "60e582c2ab909d98"),
-        ("lengths in a nested record", vec![vec!["o: { l: [1, 2, 3], r: { a: 1, %len: 9 } }\nk: o.l.%len\nm: _.o.l.2\nn: _.o.r.%len"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "3"), ("_.n", "_")], "4f010e9ec0521fe6"),
-        ("a union of nested records", vec![vec!["u: { r: { a: 1 } } | { r: { a: 2 } }\nk: u.r.a"]], "e0/c0[]", vec![("_.k", "1 | 2")], "b893a3b9fe8fff32"),
-        ("a function closing over a nested record", vec![vec!["o: { r: { a: 4 } }\nf: (x -> o.r.a + x)\nk: f 1"]], "e0/c0[]", vec![("_.k", "5"), ("_.f 2", "6")], "b794c5a8c065a053"),
+        ("a pure field of a nested record with a draw", vec![vec!["o: { r: { a: 1, d: DRAW } }\nk: _.o.r.a\nm: o.r.a"]], "e0/c0[]", vec![("_.k", "1"), ("_.m", "1")], ""), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
+        ("a private field of a nested record", vec![vec!["o: { r: { ~p: 1, a: ~p + 1 } }\nk: o.r.a\nm: _.o.r.a"]], "e0/c0[]", vec![("_.k", "2"), ("_.m", "2"), ("_.o.r.~p", "_|_ ;; %cause: #private_access_violation")], "b04b07dae5aeaf48"), // AMENDED 2026-12-18 for Q-185 (the store form): was 43a814657ef40cf9
+        ("a default of a nested record", vec![vec!["o: { r: { a: 1, _: 9 } }\nk: o.r.b\nm: _.o.r.a"]], "e0/c0[]", vec![("_.k", "_"), ("_.m", "1")], "92a021d04abba659"), // AMENDED 2026-12-18 for Q-185 (the store form): was cd00804db2d23ce6
+        ("two carets out of a nested record", vec![vec!["s: { z: 7, r: { a: { x: ^^.z } } }\nk: s.r.a.x"]], "e0/c0[]", vec![("_.k", "7"), ("_.s.r.a.x", "7")], "6ad0151dda2967cd"), // AMENDED 2026-12-18 for Q-185 (the store form): was 55441a62cea36907
+        ("a reference in a nested record", vec![vec!["o: { r: { x: <<_.z>> } }\nz: 4\nk: o.r.x + 1"]], "e0/c0[]", vec![("_.k", "5"), ("_.o.r.x", "4")], "0b7765dc83697894"), // AMENDED 2026-12-18 for Q-185 (the store form): was 82b6418ce1dd699b
+        ("a ring through nested records", vec![vec!["o: { r: { a: _.p.s.b } }\np: { s: { b: _.o.r.a } }"]], "e0/c0[]", vec![("_.o.r.a", "_ ;; %cause: #static_cycle")], "6df16b8705a4aeb2"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9209ed71b89c1f8e
+        ("a nested record reading itself", vec![vec!["o: { r: { a: 1, b: a + 1, c: _.o.r.b + 1 } }"]], "e0/c0[]", vec![("_.o.r.c", "3")], "bda7edee8b415dd2"), // AMENDED 2026-12-18 for Q-185 (the store form): was 85b2836ea634b49a
+        ("a bottom in a nested record", vec![vec!["o: { r: { a: 1 & 2 } }\nk: o.r.a"]], "e0/c0[#conflict at k #conflict at o.r.a]", vec![("_.k", "_|_ ;; %cause: #conflict")], "49a253e69428af8d"), // AMENDED 2026-12-18 for Q-185 (the store form): was 60e582c2ab909d98
+        ("lengths in a nested record", vec![vec!["o: { l: [1, 2, 3], r: { a: 1, %len: 9 } }\nk: o.l.%len\nm: _.o.l.2\nn: _.o.r.%len"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "3"), ("_.n", "_")], "f00789816436d233"), // AMENDED 2026-12-18 for Q-185 (the store form): was 4f010e9ec0521fe6
+        ("a union of nested records", vec![vec!["u: { r: { a: 1 } } | { r: { a: 2 } }\nk: u.r.a"]], "e0/c0[]", vec![("_.k", "1 | 2")], "6bede1df035a43a7"), // AMENDED 2026-12-18 for Q-185 (the store form): was b893a3b9fe8fff32
+        ("a function closing over a nested record", vec![vec!["o: { r: { a: 4 } }\nf: (x -> o.r.a + x)\nk: f 1"]], "e0/c0[]", vec![("_.k", "5"), ("_.f 2", "6")], "0f81a2bfe3e2deea"), // AMENDED 2026-12-18 for Q-185 (the store form): was b794c5a8c065a053
         ("a nested record a call made", vec![vec!["mk: (s -> { r: { a: s } })\nx: mk 3\nk: x.r.a\nm: _.x.r.a + 1"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "4")], "58cb1fc4054bac9f"),
-        ("a nested record given to a call", vec![vec!["o: { r: { a: 2 } }\nf: (x -> x.a + 1)\nk: f o.r\nm: f _.o.r"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "3")], "b1bdc439aef274c1"),
-        ("a sibling read through the parent and by name", vec![vec!["s: { r: { a: 1, b: 2 }, k: r.a, m: { x: ^.r.b } }"]], "e0/c0[]", vec![("_.s.k", "1"), ("_.s.m.x", "2")], "735a8b5c35579585"),
+        ("a nested record given to a call", vec![vec!["o: { r: { a: 2 } }\nf: (x -> x.a + 1)\nk: f o.r\nm: f _.o.r"]], "e0/c0[]", vec![("_.k", "3"), ("_.m", "3")], "04c25faf062cee1c"), // AMENDED 2026-12-18 for Q-185 (the store form): was b1bdc439aef274c1
+        ("a sibling read through the parent and by name", vec![vec!["s: { r: { a: 1, b: 2 }, k: r.a, m: { x: ^.r.b } }"]], "e0/c0[]", vec![("_.s.k", "1"), ("_.s.m.x", "2")], "335ef24d9b8a9ed5"), // AMENDED 2026-12-18 for Q-185 (the store form): was 735a8b5c35579585
     ]
 }
 
@@ -316,8 +316,8 @@ fn long_cells() -> Vec<(&'static str, String, &'static str, &'static str, &'stat
     let past = std::iter::once("k0: { r: { a: 1 } }".to_string()).chain((1..300).map(|i| format!("k{i}: {{ r: {{ a: _.k{}.r.a }} }}", i - 1))).collect::<Vec<_>>().join("\n");
     let chain = std::iter::once("k0: { r: { a: 1 } }".to_string()).chain((1..120).map(|i| format!("k{i}: {{ r: {{ a: k{}.r.a }} }}", i - 1))).collect::<Vec<_>>().join("\n");
     vec![
-        ("nested records past the depth limit", past, "_.k299.r.a", "1", "afba52e7e1d9df6b"),
-        ("a chain of nested records", chain, "_.k119.r.a", "1", "22706e86cfbe36f6"),
+        ("nested records past the depth limit", past, "_.k299.r.a", "1", "b4d1b088592eaf49"), // AMENDED 2026-12-18 for Q-185 (the store form): was afba52e7e1d9df6b
+        ("a chain of nested records", chain, "_.k119.r.a", "1", "6c45659684af8113"), // AMENDED 2026-12-18 for Q-185 (the store form): was 22706e86cfbe36f6
     ]
 }
 
@@ -384,12 +384,12 @@ fn r2_what_is_read_through_a_record_is_what_it_was() {
 fn r3_files_of_readers_keep_their_roots() {
     let mut bad = Vec::new();
     let roots: &[(&str, &str)] = &[
-        ("fields of a nested record by name", "5157b2d77bf3f30e"),
-        ("fields of a nested record through the root", "546bf67dd665268d"),
-        ("one field of a nested record", "713c96a5909420a5"),
-        ("fields of a record two deep", "8e71fe0cbc9a5fdd"),
-        ("fields of a sibling by name", "3ede8e72149cf5ba"),
-        ("fields of a sibling through the parent", "78103eddacd1e501"),
+        ("fields of a nested record by name", "369447bfe8933dbf"), // AMENDED 2026-12-18 for Q-185 (the store form): was 5157b2d77bf3f30e
+        ("fields of a nested record through the root", "cbe753f1f996679f"), // AMENDED 2026-12-18 for Q-185 (the store form): was 546bf67dd665268d
+        ("one field of a nested record", "6d16ae52d11ddc82"), // AMENDED 2026-12-18 for Q-185 (the store form): was 713c96a5909420a5
+        ("fields of a record two deep", "c01cf56245746294"), // AMENDED 2026-12-18 for Q-185 (the store form): was 8e71fe0cbc9a5fdd
+        ("fields of a sibling by name", "0c98b4977d0a4a86"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3ede8e72149cf5ba
+        ("fields of a sibling through the parent", "901e24b28f035646"), // AMENDED 2026-12-18 for Q-185 (the store form): was 78103eddacd1e501
     ];
     for (kind, want) in roots.iter() {
         let w = Ws::new(&format!("r3-{}", kind.replace(' ', "-")));

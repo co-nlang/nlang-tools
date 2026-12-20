@@ -237,7 +237,7 @@ const SAME: &[(&str, &str, &str)] = &[
 
 // An effect in the spread was read right on v0.157.0 too (原因未查).
 const EFFECTS: &[Case] = &[
-    ("an effect in the spread, not read (as v0.157.0)", "{G}\next: { ...{ a: g \"x\" } } |> { s: 1 }", "_.ext.s", "1 ;; %effect: #io"),
+    ("an effect in the spread, not read (as v0.157.0)", "{G}\next: { ...{ a: g \"x\" } } |> { s: 1 }", "_.ext.s", "1"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("an effect in the spread, read by $ (as v0.157.0)", "{G}\next: { ...{ a: g \"x\" } } |> { s: $.a }", "_.ext.s", "#true ;; %effect: #io"),
     ("an effect in a record, read by $ (as v0.157.0)", "{G}\next: { a: g \"x\" } |> { s: $.a }", "_.ext.s", "#true ;; %effect: #io"),
 ];

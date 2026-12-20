@@ -200,19 +200,19 @@ fn ways(w1: &str, w2: &str, q: &str) -> (Vec<String>, Vec<String>) {
 fn r1_an_arrow_reads_the_met_node_every_way() {
     let mut bad = Vec::new();
     let cases = [
-        ("h: { k: @int, f: (x -> k) }", "h: { k: 5 }", "_.h.f 0", "5", "a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e"),
-        ("h: { k: 1.., f: (x -> k) }", "h: { k: 5 }", "_.h.f 0", "5", "a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e"),
-        ("h: { k: @int, f: (x -> x + k) }", "h: { k: 5 }", "_.h.f 1", "6", "33f63ffb8d671a04122ae2c2fb7e8c926b2cca353cd1b956d652624290467480"),
-        ("h: { k: @int, f: (x -> k), g: f }", "h: { k: 5 }", "_.h.g 0", "5", "c5a6d6be60ad572ecac2addb2d972157bdcf3a7c0708a73fe3df217d71af9cb9"),
-        ("h: { k: @int, f: (x -> { v: k }) }", "h: { k: 5 }", "_.h.f 0", "{ v: 5 }", "bd8fda7665e61a8367bb7df32fb6bfe0798fb5716c36cf70f8283b0e9e968ad1"),
-        ("h: { k: @int, f: (x -> ^.k) }", "h: { k: 5 }", "_.h.f 0", "5", "f206ad66bcbddcf58f4b5638806671ef9b0542dcd87be3854353b69cbbfe8b94"),
-        ("h: { a: { k: @int }, f: (x -> a.k) }", "h: { a: { k: 5 } }", "_.h.f 0", "5", "9f6bcfd7a3a7dbba498ea68a85a01a6d940338fab71cc25fb323fc078cd7b520"),
-        ("h: { ~k: @int, f: (x -> k) }", "h: { ~k: 5 }", "_.h.f 0", "5", "843497e6860b5546e5bda1e88d74cce869a4dfdb79a15eac8cb3d229bf560c80"),
-        ("h: { k: @int, /f: (x -> k) }", "h: { k: 5 }", "_.h./f 0", "5", "9c5053f135cf79f0c6e73d5aecf6fb13cd6ef3a15269fc3d53afa0d7fe770b81"),
-        ("h: { k: @int, ~f: (x -> k), r: f 0 }", "h: { k: 5 }", "_.h.r", "5", "271009ad5799f234a8dfb97bc5421281f3b9d81d096080495c2092fc565e99b6"),
-        ("h: { k: @int, f: (x -> k), r: f 0 }", "h: { k: 5 }", "_.h.r", "5", "3d5e0e401c8ad7e001c49e08f57ceae7d16ad34213a39aef7e06ff19bf9a3ea9"),
-        ("h: { k: @int, f: (x -> (y -> k)) }", "h: { k: 5 }", "(_.h.f 0) 0", "5", "df6b7102cc0f4311099082b8707f4b813a307d4faca06ab3fe4e4316835cefad"),
-        ("h: { k: @int, f: (x -> k) }", "h.k: 5", "_.h.f 0", "5", "a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e"),
+        ("h: { k: @int, f: (x -> k) }", "h: { k: 5 }", "_.h.f 0", "5", "aab7c1efd6058c84d401f5d337de6d21f796e466a47d4f7defea30d192fc402a"), // AMENDED 2026-12-18 for Q-185 (the store form): was a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e
+        ("h: { k: 1.., f: (x -> k) }", "h: { k: 5 }", "_.h.f 0", "5", "aab7c1efd6058c84d401f5d337de6d21f796e466a47d4f7defea30d192fc402a"), // AMENDED 2026-12-18 for Q-185 (the store form): was a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e
+        ("h: { k: @int, f: (x -> x + k) }", "h: { k: 5 }", "_.h.f 1", "6", "484a9e6d07b2d4294be67722c9a17ecb2c6f350e1ef360c7127cc5bab5d8ab75"), // AMENDED 2026-12-18 for Q-185 (the store form): was 33f63ffb8d671a04122ae2c2fb7e8c926b2cca353cd1b956d652624290467480
+        ("h: { k: @int, f: (x -> k), g: f }", "h: { k: 5 }", "_.h.g 0", "5", "9ba9e6b09ecf520171d3dbdce4c9b4f2c8111dfda708bf54623a776bc7599c96"), // AMENDED 2026-12-18 for Q-185 (the store form): was c5a6d6be60ad572ecac2addb2d972157bdcf3a7c0708a73fe3df217d71af9cb9
+        ("h: { k: @int, f: (x -> { v: k }) }", "h: { k: 5 }", "_.h.f 0", "{ v: 5 }", "ac000f855629e35a5c9372479883dfabe76cf2c7f788d5a0f1d4d28aca153998"), // AMENDED 2026-12-18 for Q-185 (the store form): was bd8fda7665e61a8367bb7df32fb6bfe0798fb5716c36cf70f8283b0e9e968ad1
+        ("h: { k: @int, f: (x -> ^.k) }", "h: { k: 5 }", "_.h.f 0", "5", "f83bea7e2c31ae671692081ebd222e266dbef88f94d28de5f1c94b963b46d0f8"), // AMENDED 2026-12-18 for Q-185 (the store form): was f206ad66bcbddcf58f4b5638806671ef9b0542dcd87be3854353b69cbbfe8b94
+        ("h: { a: { k: @int }, f: (x -> a.k) }", "h: { a: { k: 5 } }", "_.h.f 0", "5", "abd14d68afeef345ad9a25bb0a0bca5deefcd0910b66949430931aaccea90e54"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9f6bcfd7a3a7dbba498ea68a85a01a6d940338fab71cc25fb323fc078cd7b520
+        ("h: { ~k: @int, f: (x -> k) }", "h: { ~k: 5 }", "_.h.f 0", "5", "3a7498233c112cbbe7869bc282c3c74799fcd6d84eace7f797f4447859ce8e33"), // AMENDED 2026-12-18 for Q-185 (the store form): was 843497e6860b5546e5bda1e88d74cce869a4dfdb79a15eac8cb3d229bf560c80
+        ("h: { k: @int, /f: (x -> k) }", "h: { k: 5 }", "_.h./f 0", "5", "2d921f0ab0a949285ff4f105aaea7f95cfbef8b096d2e6abfd1699397b28f08b"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9c5053f135cf79f0c6e73d5aecf6fb13cd6ef3a15269fc3d53afa0d7fe770b81
+        ("h: { k: @int, ~f: (x -> k), r: f 0 }", "h: { k: 5 }", "_.h.r", "5", "50bb25282d517fdae58e6fa0476d27c59bf3ca46a0d1c7e10cf4e94218530eb1"), // AMENDED 2026-12-18 for Q-185 (the store form): was 271009ad5799f234a8dfb97bc5421281f3b9d81d096080495c2092fc565e99b6
+        ("h: { k: @int, f: (x -> k), r: f 0 }", "h: { k: 5 }", "_.h.r", "5", "37f42b6edc2a964dfe3b33ce5e93264719f4eac867a62c25fe9eef907d3a1e18"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3d5e0e401c8ad7e001c49e08f57ceae7d16ad34213a39aef7e06ff19bf9a3ea9
+        ("h: { k: @int, f: (x -> (y -> k)) }", "h: { k: 5 }", "(_.h.f 0) 0", "5", "6592cae70735430d6ee74ca465949ef91d44cb93834945c4bf9fd3bf0cbc8bdb"), // AMENDED 2026-12-18 for Q-185 (the store form): was df6b7102cc0f4311099082b8707f4b813a307d4faca06ab3fe4e4316835cefad
+        ("h: { k: @int, f: (x -> k) }", "h.k: 5", "_.h.f 0", "5", "aab7c1efd6058c84d401f5d337de6d21f796e466a47d4f7defea30d192fc402a"), // AMENDED 2026-12-18 for Q-185 (the store form): was a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e
         ("h: { k: @int, f: (x -> k) }", "h: { k: 5, f: (x -> 5) }", "_.h.f 0", "5", "584f3c4cef777204a8f1775cc83c7e69d3e255764eb44fcd25a15b3a94cad091"),
     ];
     let mut n = 0;
@@ -346,10 +346,10 @@ fn g2_roots_without_this_form_do_not_move() {
         ("x: 0", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
         ("f: (x -> x + 1)", "258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f"),
         ("h: { f: (x -> x + 1) }", "587570c12af93617cc54d00105f31ed7191d0ea70b8058dfdf61746a158617d2"),
-        ("h: { k: @int, f: (x -> x + 1) }", "43904019ffc243d837b95996d89a36f20e1d09b6c3f03e1f9a784087fe6bf862"),
-        ("n: @int\nh: { f: (x -> n) }", "79035fd931ba365ba5103e738d59e5b2df422eadbe9b846cede320838caac079"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 5819748df4c5
-        ("h: { k: @int, r: k }", "609a2afbc64d274b0ca840576660f7b0afff568443cbed4ffb30e78419073c04"),
-        ("h: { s: { k: @int, f: (x -> k) } }", "e8fa2a8ac203515190e3e881a06c2ecde204465c7bf9bd590f472f8cd666de55"),
+        ("h: { k: @int, f: (x -> x + 1) }", "677d815a75026833a53837ff13ff9a2ff5473c4782d24e32a1602e96e14e7f53"), // AMENDED 2026-12-18 for Q-185 (the store form): was 43904019ffc243d837b95996d89a36f20e1d09b6c3f03e1f9a784087fe6bf862
+        ("n: @int\nh: { f: (x -> n) }", "3051a5d02ff54e358cf2b33113f8233d8a4fa451cbcf11753ffb5efe11074218"), // Q-182 (D141): an arrow reading a name its record does not hold is kept as written; was 5819748df4c5; AMENDED 2026-12-18 for Q-185 (the store form): was 79035fd931ba365ba5103e738d59e5b2df422eadbe9b846cede320838caac079
+        ("h: { k: @int, r: k }", "bb87b7650a930ab0961438b78dc128d21800cfd41b8c2c5bbe8e590df67c05d5"), // AMENDED 2026-12-18 for Q-185 (the store form): was 609a2afbc64d274b0ca840576660f7b0afff568443cbed4ffb30e78419073c04
+        ("h: { s: { k: @int, f: (x -> k) } }", "fd2bf0b31ec2766d7c82456fd9ce403717840d3ae2d3e1d1115d79d39db023fe"), // AMENDED 2026-12-18 for Q-185 (the store form): was e8fa2a8ac203515190e3e881a06c2ecde204465c7bf9bd590f472f8cd666de55
         ("k: @int\nf: (x -> k)", "b4f912b83349d7beb7cab5225f49057640b04d613592ef8982bdd32965952716"),
     ];
     for (src, root) in cases {

@@ -319,7 +319,7 @@ fn r3_the_r1_files_keep_their_roots() {
         ("one other key & 4000", "5ce08fe3c37b7f16"),
         ("two literals, 1000 & 1000", "d5493af81b992ea1"),
         ("three sides of 700", "f210fbdfc6983e86"),
-        ("a meet in a record", "604824e2337841bb"),
+        ("a meet in a record", "2b873ec013f8cf96"), // AMENDED 2026-12-18 for Q-185 (the store form): was 604824e2337841bb
         ("3000 fields written _", "974371376c350f36"),
         ("|> into a record literal of 1000", "b7a2f480c39b9d3f"),
         ("a conflict beside 1000 & 1000", "b215506b1d1d4825"),

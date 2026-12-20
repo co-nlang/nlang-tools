@@ -51,11 +51,12 @@ fn two_unexpanded_spread_results_share_a_digest_the_hash_cannot_see() {
         1,
         "right operand arrives with one deferred spread"
     );
-    assert_eq!(
+    // AMENDED 2026-12-18 for Q-185 (P2e): a pending spread is a stored field, so it enters the
+    // CAID (identity axis 10, REAL_03 §6.7); the two digests differ.
+    assert_ne!(
         a.content_hash(),
         b.content_hash(),
-        "pending_spreads does not enter the CAID — this is why a digest \
-         early-out cannot be trusted while the field is live"
+        "pending_spreads enters the CAID (axis 10)"
     );
 }
 

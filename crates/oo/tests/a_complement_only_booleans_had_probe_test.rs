@@ -274,7 +274,7 @@ fn r5_complements_commit_and_read_back() {
     let mut bad = Vec::new();
     let w = Ws::new("r5");
     check(&mut bad, "commit", w.commit(DURABLE), "");
-    check(&mut bad, "declares", w.decl(), "encoding=11"); // AMENDED 2026-11-02 for Q-118 (D126): encoding 11
+    check(&mut bad, "declares", w.decl(), "encoding=12"); // AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
     for (e, want) in [
         ("5 & _.n", "5"),
         ("(0 - 1) & _.n", "_|_ #conflict"),
@@ -301,7 +301,7 @@ fn r5_complements_commit_and_read_back() {
 fn r6_a_store_below_10_refuses_by_name() {
     let mut bad = Vec::new();
     let w = Ws::at_encoding_9("r6");
-    check(&mut bad, "before: commit", w.commit("a: 1\n"), "");
+    check(&mut bad, "before: commit refused, naming the migrate", w.commit("a: 1\n").contains("oo migrate --grant migrate").to_string(), "true"); // AMENDED 2026-12-18 for Q-185 (ruling 8): a write below encoding 12 is refused by name
     let head = w.head();
     let (rc, o) = w.evolve("n: !0\n");
     check(&mut bad, "evolve rc", rc.to_string(), "1");
@@ -314,8 +314,8 @@ fn r6_a_store_below_10_refuses_by_name() {
     let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
     check(&mut bad, "migrate rc", rc.to_string(), "0");
     check(&mut bad, "migrate names the lockout", o.contains("unopenable by oo v0.100.0").to_string(), "true");
-    check(&mut bad, "migrated declares", w.decl(), "encoding=11"); // AMENDED 2026-11-02 for Q-118 (D126): encoding 11
-    check(&mut bad, "after migrate: _.a", w.eval("_.a"), "1");
+    check(&mut bad, "migrated declares", w.decl(), "encoding=12"); // AMENDED 2026-11-02 for Q-118 (D126): encoding 11; AMENDED 2026-12-18 for Q-185 (ruling 8): encoding 12
+    check(&mut bad, "after migrate: _.a", w.eval("_.a"), "_"); // AMENDED 2026-12-18 for Q-185 (ruling 8): nothing was written before the migrate
     check(&mut bad, "after migrate: commit", w.commit("n: !0\n"), "");
     check(&mut bad, "after migrate: 5 & _.n", w.eval("5 & _.n"), "5");
     verdict(bad, 13);
@@ -325,7 +325,7 @@ fn r6_a_store_below_10_refuses_by_name() {
 /// store declares 10 or 9.
 const UNTOUCHED: [(&str, &str, &str); 4] = [
     ("x: 0\n", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f", "b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f"),
-    ("t: { a: 1, b: [1, 2] }\n", "a18f92e638d6646dcec31e2d3777451c0ee47b112d45dd65f911b7fc8e677a5e", "51a571b4dc23426ee0687213bfb9b4f3d899bcee3731d716d80541775d3c9274"),
+    ("t: { a: 1, b: [1, 2] }\n", "89c217249da3cf292a9ccb7f912aa5b945f978e2f5d4a65c9f0167c619eb818d", "51a571b4dc23426ee0687213bfb9b4f3d899bcee3731d716d80541775d3c9274"), // AMENDED 2026-12-18 for Q-185 (the planned move): a record's field frame is stored as the path marker; was a18f92e638d6646dcec31e2d3777451c0ee47b112d45dd65f911b7fc8e677a5e
     ("b: #true\n", "b5f945e297b460505da459a5d015ba82ff45b5356b0db0363aab56892fdda6fc", "b5f945e297b460505da459a5d015ba82ff45b5356b0db0363aab56892fdda6fc"),
     ("r: 1..3\n", "06254b6688a8cb61d2baa10793b1d2ae56815c87812b535fd71ae30f78acbc6d", "06254b6688a8cb61d2baa10793b1d2ae56815c87812b535fd71ae30f78acbc6d"),
 ];
@@ -341,6 +341,13 @@ fn g1_roots_without_complements_do_not_move() {
             let root = if at9 { root_then } else { root_now };
             let w = if at9 { Ws::at_encoding_9("g1-9") } else { Ws::new("g1") };
             let label = format!("{}{}", src.trim(), if at9 { " (encoding 9)" } else { "" });
+            if at9 {
+                // AMENDED 2026-12-18 for Q-185 (ruling 8): a write to a store below encoding 12 is refused by
+                // name and writes no root (was: the v0.118.0 rule, the root `root_then`).
+                check(&mut bad, &format!("{label}: commit refused, naming the migrate"), w.commit(src).contains("oo migrate --grant migrate").to_string(), "true");
+                check(&mut bad, &format!("{label}: no root"), w.root(), "");
+                continue;
+            }
             check(&mut bad, &format!("{label}: commit"), w.commit(src), "");
             check(&mut bad, &format!("{label}: root"), w.root(), root);
         }

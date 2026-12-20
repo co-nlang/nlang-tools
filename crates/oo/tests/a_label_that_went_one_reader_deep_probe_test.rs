@@ -434,17 +434,17 @@ fn five_ways(readers: &str) -> Vec<(String, String)> {
 const CELLS: [(&str, &str); 13] = [
     ("a: [b]\nb: [c]\nc: [p]", "141dcf15f9320be277421d7829d64b1b6ddbd8eca8d6a0ee90bd245cce64f83a"),
     ("a: [b]\nb: [c]\nc: [d]\nd: [p]", "b13306ef1f9e0a9f789eda164baba9c5a3954ca9faba1ad83d01d8345513aa24"),
-    ("a: { x: b }\nb: { y: p }", "cfe2bb4602b095bac40c030204f2a4bd9d020e9b8d1a1082d7aa5a4fc97378a6"),
-    ("a: { x: b }\nb: { y: c }\nc: { z: p }", "8b534738e6cb95bd24286d862cc260e0228080ef2705a4e275b27cec273d6247"),
-    ("a: { x: b }\nb: [c]\nc: { z: p }", "3c9aabe10313571e17aea2f92fe25e803e8c4b7a3c448c5df301048f416ae455"),
-    ("a: [b]\nb: { y: c }\nc: [p]", "e05e95a5703ac1381d061f78c9fd3c2d3e09bc91f22d5a8cb42c4b1b8188d245"),
+    ("a: { x: b }\nb: { y: p }", "196c76c6a22bf3eae26d5c3a61f770236b2a750929fbb06b1e3e35f5930f4bae"), // AMENDED 2026-12-18 for Q-185 (the store form): was cfe2bb4602b095bac40c030204f2a4bd9d020e9b8d1a1082d7aa5a4fc97378a6
+    ("a: { x: b }\nb: { y: c }\nc: { z: p }", "270545b4cdd59ed42f786bf45adeef4a6e766489d3a6fe21a7b0880b242b3e80"), // AMENDED 2026-12-18 for Q-185 (the store form): was 8b534738e6cb95bd24286d862cc260e0228080ef2705a4e275b27cec273d6247
+    ("a: { x: b }\nb: [c]\nc: { z: p }", "4db10218623b5257b54755835afa29b9af28219d49a40fa7ab1966578d05b504"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3c9aabe10313571e17aea2f92fe25e803e8c4b7a3c448c5df301048f416ae455
+    ("a: [b]\nb: { y: c }\nc: [p]", "3fd7dd3b0f4657ca70fb4d4f8218376641f1786919c999b23bce46caf7d666ad"), // AMENDED 2026-12-18 for Q-185 (the store form): was e05e95a5703ac1381d061f78c9fd3c2d3e09bc91f22d5a8cb42c4b1b8188d245
     ("m: [~a]\n~a: [b]\nb: [~c]\n~c: [p]", "a5b8dd18483357267a2f701e9284c6b8c912796b0504ce1295a27887f76fae40"),
     ("a: [@T]\n@T: [c]\nc: [p]", "a0577734b919373d2eb026d4023bfc2fdc890c29ec69e188b0ea83fe577022bf"),
     ("a: [/r]\n/r: [c]\nc: [p]", "db6864d116a0a11b1949bb0d56aef09007af47e54a6761f1f8e9e5c0213c2c76"),
     ("a: b + \"\"\nb: c + \"\"\nc: [p]", "4e33cd4fb6d4e68ff58371203cc09e14500e853ba441604f9734141ce092dabc"),
     ("a: [_.b]\nb: [_.c]\nc: [_.p]", "e6e08298728836c9603902b8db0eed466fb1459800e8cd78675025f4896ae0f9"),
     ("a: [b | 1]\nb: [c | 1]\nc: [p | 1]", "1131fb18e21e912c1b017916f01532fecbc687fa1881b380650bbd16da01799a"),
-    ("a: [b.v]\nb: { v: c }\nc: [p]", "20c3591095239aa42d44180af3994d3d0c2de38a2845c041d0920502ff1c8fbd"),
+    ("a: [b.v]\nb: { v: c }\nc: [p]", "52e10c9d90154855142f3304157b0f09a615eb83cccb182a43fbfb5a002052cf"), // AMENDED 2026-12-18 for Q-185 (the store form): was 20c3591095239aa42d44180af3994d3d0c2de38a2845c041d0920502ff1c8fbd
 ];
 
 /// r1 — Every reader of a name that arrives later has its label, however
@@ -542,12 +542,12 @@ fn g1_what_was_right_stays() {
     let cases = [
         ("a: [p]", P, "95bdcf364ef222bd17612242f6f1a7d1b8d26f2de7c160b354134a7de5e712e4", "#io"),
         ("a: [b]\nb: [p]", P, "c9f958e98a33b0de5b32983567d4b1f28805b2b82418175734b1548fdc7be996", "#io"),
-        ("a: { x: p }", P, "695f67191a3b56079357ba241e37a9da87bba2db13a06665e5e37844ab020c66", "#io"),
+        ("a: { x: p }", P, "0a38d2b131af55e0d6679ddaee85f4b330cb2d7bcee803f529c464f00a786406", "#io"), // AMENDED 2026-12-18 for Q-185 (the store form): was 695f67191a3b56079357ba241e37a9da87bba2db13a06665e5e37844ab020c66
         ("a: (x -> b x)\nb: (x -> c x)", "c: (x -> ~%Env.get x)", "6fe052ffc699496a34638095ef7b56fd0bb0a0d05d73faf7a0b07ee3d15f5332", "#io"),
         ("a: [b]\nb: [c]\nc: [p]", "p: 7", "39fb4282b904c85ac8bc8a640ed7747b72c963eb8986d4b2d81d859c1702568a", "#pure"),
         // A cocoon in the chain keeps its own label (GUIDE_03 §4.2.1 Shield).
-        ("a: [b]\nb: {{ v: c }}\nc: [p]", P, "5335da056fabbde8c17fb6670f791829275a67330a151a69a5cbd6e076998671", "#io"),
-        ("a: [b]\nb: { w: {{ v: c }} }\nc: [p]", P, "3ec9bd5f19814a4d7793a43e32c0ddd9de0495403e713c4a5d0c343cbec8052a", "#io"),
+        ("a: [b]\nb: {{ v: c }}\nc: [p]", P, "5335da056fabbde8c17fb6670f791829275a67330a151a69a5cbd6e076998671", "#pure"), // AMENDED 2026-12-18 for Q-185 (ruling 6): the cocoon's own label is #pure (§4.2.1 shield); #io leaked through its wall
+        ("a: [b]\nb: { w: {{ v: c }} }\nc: [p]", P, "43b4e4211f34a879744f9796a3e53d941aafac56d2660c169c8d0a4fff5467db", "#pure"), // AMENDED 2026-12-18 for Q-185 (ruling 6): the cocoon's own label is #pure (§4.2.1 shield); #io leaked through its wall
     ];
     for (readers, name, root, label) in cases {
         let rev = {
@@ -570,21 +570,21 @@ fn g1_what_was_right_stays() {
 /// R-1 — each shape with `p: 7` written first: its root (v0.127.0's).
 const PINS: [(&str, &str); 17] = [
     ("a: [p]", "9311baeaae5c22b5ed8816894b0cd2a2d9caaa384f8713ac4136d3f0e74cf1bb"),
-    ("a: { x: p }", "72d75ffd0655cc8a2e7dbc1e15657dc34fd8a187979a881dab84a7c8aca47362"),
+    ("a: { x: p }", "8f1032a502523eaf07696cc0c8fdebae9d039b475cf137c3eab26e38165bff9b"), // AMENDED 2026-12-18 for Q-185 (the store form): was 72d75ffd0655cc8a2e7dbc1e15657dc34fd8a187979a881dab84a7c8aca47362
     ("a: [b]\nb: [c]\nc: [p]", "39fb4282b904c85ac8bc8a640ed7747b72c963eb8986d4b2d81d859c1702568a"),
     ("a: [b]\nb: [c]\nc: [d]\nd: [p]", "c692eb0d3d2b8d4e64ccfa05e2a46b222b13d2b5d987731753cdb62cf506afc6"),
-    ("a: { x: b }\nb: { y: p }", "2ca5dae66cb23bb80de8556929166278d4cddd22243d99cd714db6cf115a8ced"),
-    ("a: { x: b }\nb: { y: c }\nc: { z: p }", "86e94568b771add118eb18a31343b410c9d66370963d5ceb941f1f1a8fede3b0"),
-    ("a: { x: b }\nb: [c]\nc: { z: p }", "643c90bc42abd640ed836cb22fe2d31d50596a3dbc8d1b26559e71ef8c40c252"),
-    ("a: [b]\nb: { y: c }\nc: [p]", "c41d847fce03beecbd7fb90583f0b6e1c38fb3e93c3dbbee765b4eb08b1e1d2f"),
+    ("a: { x: b }\nb: { y: p }", "bf3ae704766995c4d7360f3de71084b11d0497b34a58f5ccd0b104b8d03e4b5c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2ca5dae66cb23bb80de8556929166278d4cddd22243d99cd714db6cf115a8ced
+    ("a: { x: b }\nb: { y: c }\nc: { z: p }", "a9aaae8f61dd635487561c8655efd096f7a90e2c6e1b46c539c741f2efbff796"), // AMENDED 2026-12-18 for Q-185 (the store form): was 86e94568b771add118eb18a31343b410c9d66370963d5ceb941f1f1a8fede3b0
+    ("a: { x: b }\nb: [c]\nc: { z: p }", "e8dc320b6bfa9e0bd46184f442dfc799046778b95de50f7462065d5370747869"), // AMENDED 2026-12-18 for Q-185 (the store form): was 643c90bc42abd640ed836cb22fe2d31d50596a3dbc8d1b26559e71ef8c40c252
+    ("a: [b]\nb: { y: c }\nc: [p]", "d9433ff0a39f06a05f5176a6dfa062d7eb7a2f11680f387821aae63d933a19f1"), // AMENDED 2026-12-18 for Q-185 (the store form): was c41d847fce03beecbd7fb90583f0b6e1c38fb3e93c3dbbee765b4eb08b1e1d2f
     ("~a: [b]\nb: [~c]\n~c: [p]\nm: [~a]", "c41b1c1f433e2c7fa24a6ecf179e89b30992b2913ba0cce96a43c33d487a3976"),
     ("a: [@T]\n@T: [c]\nc: [p]", "faaeecb489160cd35cb1e18561f9c231442bf261aa378fd039666074cf0af4d1"),
     ("a: [/r]\n/r: [c]\nc: [p]", "eca126577d15c94b48cddcbbb07f55b94db7edf696ffa3031fcef5f5b10c7095"),
     ("a: [_.b]\nb: [_.c]\nc: [_.p]", "4e86ac9263f241c71bb4daafa3f3b9804abc0e00af99db432003159ccdb314fa"),
     ("a: [b | 1]\nb: [c | 1]\nc: [p | 1]", "22afa8c8ef4115b351201b80e349d470337219791151d7db13738fcd6791e592"),
-    ("a: [b.v]\nb: { v: c }\nc: [p]", "aaaba44d29c52c4b0f34da7dec4154be3c329c084ae5400b1cc43ee40d2d3333"),
-    ("a: { x: { y: p } }", "a1d29c50f5ddd910dc8f501727ae6df5227c1116ab9176fd4660c14263547236"),
-    ("a: [{ x: p }]", "7ab7424e83d33dffceaf412f87247a0878306ca0c7fd0066f3dcb9fa0cdb477c"),
+    ("a: [b.v]\nb: { v: c }\nc: [p]", "d45642b18dfe27f45e20dbe82b26a8ed8fabef359bcebb13e51ac3b4003f50e2"), // AMENDED 2026-12-18 for Q-185 (the store form): was aaaba44d29c52c4b0f34da7dec4154be3c329c084ae5400b1cc43ee40d2d3333
+    ("a: { x: { y: p } }", "a3c41030c5e1d3251070863c5ebf91c0f7889356edb169e73e2af73e22bb2ec0"), // AMENDED 2026-12-18 for Q-185 (the store form): was a1d29c50f5ddd910dc8f501727ae6df5227c1116ab9176fd4660c14263547236
+    ("a: [{ x: p }]", "697e114031590bba59c4493c08a278113a46646ebb96d1a8755fd2236a40bf79"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader in a record in a list is stored as the reader; was 7ab7424e83d33dffceaf412f87247a0878306ca0c7fd0066f3dcb9fa0cdb477c
     ("m: [@T]\n@T: { x: p }", "70123300f51b41977a2840cc53158a08611ac624873a6d5f9aa1ed67ebe06ae9"),
 ];
 
@@ -596,9 +596,9 @@ const PINS: [(&str, &str); 17] = [
 /// defect. These are the pure roots (v0.128.0 and v0.129.0 store them
 /// written pure); a cocoon's own label is `#pure` (L2-84).
 const KEPT: [(&str, &str, &str); 3] = [
-    ("k: {{ v: ~%Env.get \"Q129_K\" }}\na: { ...k\n y: p }", "821a21be04fb786afcd7ab9dfd11a53e4cfcb943a1838ac8d5b5cb2aadd0bc66", "#pure"),
-    ("k: { v: ~%Env.get \"Q129_K\" }\na: { ...k\n y: p }", "55adb533df5c9f257fda3d2ffdf4700903e64e6d92960de306d40fcdbb68ca39", "#io"),
-    ("a: { v: ~%Env.get \"Q129_K\"\n y: p }", "9d7737187c7d9ef49901986563bf6f124ace50819c32a03101a96f36cf67d93d", "#io"),
+    ("k: {{ v: ~%Env.get \"Q129_K\" }}\na: { ...k\n y: p }", "ba5e9023aeee356dadfeb72371ead427cf7b905d5d6f2ceac9e934a62089e212", "#pure"), // AMENDED 2026-12-18 for Q-185 (the store form): was 821a21be04fb786afcd7ab9dfd11a53e4cfcb943a1838ac8d5b5cb2aadd0bc66
+    ("k: { v: ~%Env.get \"Q129_K\" }\na: { ...k\n y: p }", "90bce321c5266e4789b18f9b290f46de7a5d26c28d14fa843281590340a70dfd", "#io"), // AMENDED 2026-12-18 for Q-185 (the store form): was 55adb533df5c9f257fda3d2ffdf4700903e64e6d92960de306d40fcdbb68ca39
+    ("a: { v: ~%Env.get \"Q129_K\"\n y: p }", "c965b15feb7a36f449ba8f94d683fd9f548fddb3f15285ec2bf2aad9afd348a7", "#io"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9d7737187c7d9ef49901986563bf6f124ace50819c32a03101a96f36cf67d93d
 ];
 
 /// `readers` and the name that does IO, the readers first (in one evolve, or

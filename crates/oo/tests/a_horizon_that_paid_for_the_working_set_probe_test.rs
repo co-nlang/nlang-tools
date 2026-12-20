@@ -493,7 +493,7 @@ fn g1_what_was_right_stays() {
         // first (D130 lets it depend on the order); a write that lands in the
         // order its reads settle stores the name-first root in both.
         (vec![format!("k0: h + 0\nk1: h + 1\nk2: h + 2\n{deep}")], vec!["_.k2"], "4f95335df1d97d96a8bf245ac8224bdbcd649a4ee6e9cc947b1f0d0b4f00831a #blur #max_depth_exceeded"),
-        (vec![format!("{deep}k0: {{ v: h, i: 0 }}\nk1: {{ v: h, i: 1 }}")], vec!["_.k1.i", "_.k1.v"], "7b416effe64f1bfee95ee682dfa166f50c6094a2639a46e8f458f455ea434182 1 | #blur #max_depth_exceeded"),
+        (vec![format!("{deep}k0: {{ v: h, i: 0 }}\nk1: {{ v: h, i: 1 }}")], vec!["_.k1.i", "_.k1.v"], "707c12cfbddd4d9f32c032f3d8560e11b495385a97aa4613c29ad220a09b7d04 1 | #blur #max_depth_exceeded"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7b416effe64f1bfee95ee682dfa166f50c6094a2639a46e8f458f455ea434182
         (vec![format!("{deep}~k0: h + 0\nm: [~k0]")], vec!["_.m.0"], "a6035ffb9670bcd61467160131581887a65919c60ae2dbc21fb96a98d7ea3a61 #blur #max_depth_exceeded"),
         (vec![chain.to_string()], vec!["_.k0", "_.k129"], "e55bac15beecddece5c5e5f38728c0cb7de8f7e9311062028e25de4857506968 #blur #max_depth_exceeded | 1"),
         (vec![fuel], vec!["_.k1"], "1f94b45d1d4090f590214c401645509fa00c8cece0c307384cb5fed370855009 #blur #fuel_exhausted"),

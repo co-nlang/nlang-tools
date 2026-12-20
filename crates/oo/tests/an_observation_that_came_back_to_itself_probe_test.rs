@@ -356,14 +356,14 @@ fn g1_what_does_not_come_back_keeps_its_root() {
     for (shape, want) in [
         ("a: [b]\nb: [a]", "75359a00cb04c651ffc237d8a38fbea41e76c021c368b564d5629e95e6468b78"),
         ("a: b + 1\nb: a + 1", "9d10e2b35aef49a12b7b413a186b63987db644fba1ce3846319849d6d0c0edf8"),
-        ("a: { x: b }\nb: { y: a }", "628ca75d9dd3e671ab984df798f6eafa258cbda5f39040d17073280a674c5d20"),
+        ("a: { x: b }\nb: { y: a }", "f4f343e8e4f606d2f357cb5b6df880ff280d04a9b2cfa347d805e9ee83bab70c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 628ca75d9dd3e671ab984df798f6eafa258cbda5f39040d17073280a674c5d20
         ("a: [b, 1]\nb: [a, 2]", "041689feed8a897be3ddaf2cc061bca309ee2fdefb1231bec56f3b3234b5a9b1"),
         ("a: [a]\nm: [a]", "a4990a40edda0ff3967fea5a28e68dddff6c8d16bb2ce3e2a1d741058a29575e"),
         ("a: b\nb: a", "9e5fdfb1d7250293edf11ad0ae7c61198d460fed18c0bbb411cc21103fe217ee"),
         ("a: [b, p]\nb: [a]\np: @P@", "072f5bdc25a7cd9c22f2eccc88ffd7c7eb61407dbdacf0fbae27d81ee11cc4c5"),
-        ("a: { x: b.y, q: p }\nb: { y: 1, z: a }\np: @P@", "70447fb35d3006467861276807687dc6dcf7fef749d6f6cf7514b5098b793b42"),
-        ("a: { x: b }\nb: { y: a }\nm: { e: p }\np: @P@", "67f4dd3dbe2fafb9e179c104411f08c1caed5de8e930d2e2b34397791201deae"),
-        ("a: { x: b, q: p }\nb: { y: a }\np: 7", "b2a9697915ee3cd0de09e37dcabdc9b92e1bf6e0392eff84a1a8e033500949b3"),
+        ("a: { x: b.y, q: p }\nb: { y: 1, z: a }\np: @P@", "2f601ad541f4d856f30ced8cef48d78e4e02999d3e69b8117acec0b0595811a3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 70447fb35d3006467861276807687dc6dcf7fef749d6f6cf7514b5098b793b42
+        ("a: { x: b }\nb: { y: a }\nm: { e: p }\np: @P@", "fcef10640fcaaa20d082d6fc2e81d9d7dbdd991fb15af1648ef183e7629eb01c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 67f4dd3dbe2fafb9e179c104411f08c1caed5de8e930d2e2b34397791201deae
+        ("a: { x: b, q: p }\nb: { y: a }\np: 7", "690872e3da16f5ca3cb4d3ed05c15e5e01bc931c00e6072ad8f09b010d0398a4"), // AMENDED 2026-12-18 for Q-185 (the store form): was b2a9697915ee3cd0de09e37dcabdc9b92e1bf6e0392eff84a1a8e033500949b3
     ] {
         let shape = shape.replace("p: @P@", P);
         for src in [shape.clone(), reversed(&shape)] {

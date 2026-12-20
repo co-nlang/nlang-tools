@@ -41,7 +41,7 @@ const R: &str = "r: mk \"x\"\nf: (x -> x)";
 const RN: &str = "mkr: (s -> { a: ~%Math./random (), t: s })\nr: mkr \"x\"\nf: (x -> x)";
 const T: &str = "#true ;; %effect: #io";
 const T2: &str = "[#true ;; %effect: #io, #true ;; %effect: #io]";
-const TB: &str = "[#true ;; %effect: #io, 1 ;; %effect: #io]";
+const TB: &str = "[#true ;; %effect: #io, 1]"; // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
 const N: &str = "#true ;; %effect: #nondet";
 
 // A step is a file. It evolves and then commits ("e<rc>:<bytes>/c<rc>:<bytes>"),

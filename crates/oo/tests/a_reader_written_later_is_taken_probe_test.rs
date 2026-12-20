@@ -53,7 +53,7 @@ const TAKEN: &[Case] = &[
     ("a list field reads it", &["q: { a: g \"x\" }", "q: { m: [a] }"], "_.q.m", "0 0 0 0", 1, "[#true ;; %effect: #io]"),
     ("two effect fields, one read", &["q: { a: g \"x\", b: g \"y\" }", "q: { m: b }"], "_.q.m", "0 0 0 0", 2, "#true ;; %effect: #io"),
     ("a name at the root", &["q: { a: g \"x\" }\nz: 5", "q: { m: z }"], "_.q.m", "0 0 0 0", 1, "5"),
-    ("an absolute path", &["q: { a: g \"x\" }\nz: 5", "q: { m: _.z }"], "_.q.m", "0 0 0 0", 1, "5 ;; %effect: #io"),
+    ("an absolute path", &["q: { a: g \"x\" }\nz: 5", "q: { m: _.z }"], "_.q.m", "0 0 0 0", 1, "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("a reference", &["q: { a: g \"x\" }\nz: 5", "q: { m: <<z>> }"], "_.q.m", "0 0 0 0", 1, "5"),
     ("the effect field by its absolute path", &["q: { a: g \"x\" }", "q: { m: _.q.a }"], "_.q.m", "0 0 0 0", 1, "#true ;; %effect: #io"),
     ("written by a dotted key", &["q: { a: g \"x\" }", "q.m: a"], "_.q.m", "0 0 0 0", 1, "#true ;; %effect: #io"),
@@ -63,13 +63,13 @@ const TAKEN: &[Case] = &[
     ("the record a call made", &["mk: (s -> { a: g s })\nq: mk \"x\"", "q: { m: a }"], "_.q.m", "0 0 0 0", 1, "#true ;; %effect: #io"),
     ("read through an alias of the record", &["q: { a: g \"x\" }\nr: q", "q: { m: a }"], "[_.q.m, _.r.m]", "0 0 0 0", 1, "[#true ;; %effect: #io, #true ;; %effect: #io]"),
     ("a third write reads the second", &["q: { a: g \"x\" }", "q: { m: a }", "q: { n: m }"], "[_.q.m, _.q.n]", "0 0 0 0 0 0", 1, "[#true ;; %effect: #io, #true ;; %effect: #io]"),
-    ("then the effect field pinned (D131: the reader keeps the answer)", &["q: { a: g \"x\" }", "q: { m: a }", "PIN q.a: 7"], "_.q", "0 0 0 0 0 0", 1, "{ %effect: #io a: 7 m: #true ;; %effect: #io } ;; %effect: #io"),
-    ("then a clash on the pure field (refused)", &["q: { a: g \"x\", b: 1 }", "q: { m: a }", "q: { b: 2 }"], "_.q.b", "0 0 0 0 1 1", 1, "1 ;; %effect: #io"),
+    ("then the effect field pinned (D131: the reader keeps the answer)", &["q: { a: g \"x\" }", "q: { m: a }", "PIN q.a: 7"], "_.q", "0 0 0 0 0 0", 1, "{ a: 7 m: 7 }"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader is code, it follows the pin; the record holds no effect once it is pinned
+    ("then a clash on the pure field (refused)", &["q: { a: g \"x\", b: 1 }", "q: { m: a }", "q: { b: 2 }"], "_.q.b", "0 0 0 0 1 1", 1, "1"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("then a clash on the reader (refused)", &["q: { a: g \"x\" }", "q: { m: a }", "q: { m: #false }"], "_.q.m", "0 0 0 0 1 1", 1, "#true ;; %effect: #io"),
-    ("a later field that reads nothing (as v0.145.0)", &["q: { a: g \"x\" }", "q: { m: 5 }"], "_.q.m", "0 0 0 0", 1, "5 ;; %effect: #io"),
+    ("a later field that reads nothing (as v0.145.0)", &["q: { a: g \"x\" }", "q: { m: 5 }"], "_.q.m", "0 0 0 0", 1, "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("a later arrow (as v0.145.0)", &["q: { a: g \"x\" }", "q: { t: (y -> a) }"], "_.q.t 1", "0 0 0 0", 1, "#true ;; %effect: #io"),
     ("a later reader outside the record (as v0.145.0)", &["q: { a: g \"x\" }", "k: q.a"], "_.k", "0 0 0 0", 1, "#true ;; %effect: #io"),
-    ("a later meet of a type (as v0.145.0)", &["h: { a: g \"x\", k: @int }", "h: { k: 5 }"], "_.h.k", "0 0 0 0", 1, "5 ;; %effect: #io"),
+    ("a later meet of a type (as v0.145.0)", &["h: { a: g \"x\", k: @int }", "h: { k: 5 }"], "_.h.k", "0 0 0 0", 1, "5"), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("the record written at once (as v0.145.0)", &["q: { a: g \"x\", m: a }"], "_.q.m", "0 0", 1, "#true ;; %effect: #io"),
     ("pure: a sibling written later (as v0.145.0)", &["q: { a: 1 + 1 }", "q: { m: a }"], "_.q.m", "0 0 0 0", 0, "2"),
     ("pure: a name at the root written later (as v0.145.0)", &["q: { a: 1 + 1 }\nz: 5", "q: { m: z }"], "_.q.m", "0 0 0 0", 0, "5"),
@@ -118,21 +118,21 @@ const SHAPES: &[(&str, &[&str], &str)] = &[
 
 // g1: what the reference answers (measured).
 const WANT_G1: &[(&str, &str)] = &[
-    ("written later", r#"0 0 0 0 | 2b75904947525a21 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("written at once", r#"0 0 | 2b75904947525a21 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("two later writes", r#"0 0 0 0 0 0 | a24fef1885b19eca | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io n: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("both later fields in one write", r#"0 0 0 0 | a24fef1885b19eca | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io n: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("all written at once", r#"0 0 | a24fef1885b19eca | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io n: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("the two writes in one file", r#"0 0 | 2b75904947525a21 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("the two writes in one file, the reader first", r#"0 0 | 2b75904947525a21 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("then pinned", r#"0 0 0 0 0 0 | a210eee07f78ea08 | _.q={ %effect: #io a: 7 b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("written at once, then pinned", r#"0 0 0 0 | a210eee07f78ea08 | _.q={ %effect: #io a: 7 b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("the two writes in one file, then pinned", r#"0 0 0 0 | a210eee07f78ea08 | _.q={ %effect: #io a: 7 b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#),
-    ("the record in a list, written later", r#"0 0 0 0 | 35e9779084c19b85 | _.l=[{ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io]"#),
-    ("the record in a list, written at once", r#"0 0 | 35e9779084c19b85 | _.l=[{ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io]"#),
-    ("pure, written later", r#"0 0 0 0 | 68353127f2de7959 | _.q={ a: 2 b: 1 m: 2 }"#),
-    ("pure, the two writes in one file", r#"0 0 | 68353127f2de7959 | _.q={ a: 2 b: 1 m: 2 }"#),
-    ("pure, a name at the root written later", r#"0 0 0 0 | cd8db6d78c49bd5b | _.q={ a: 2 m: 5 }"#),
+    ("written later", r#"0 0 0 0 | 323f9b84b95768bd | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2b75904947525a21
+    ("written at once", r#"0 0 | 323f9b84b95768bd | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2b75904947525a21
+    ("two later writes", r#"0 0 0 0 0 0 | 9b42687749a04d65 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io n: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was a24fef1885b19eca
+    ("both later fields in one write", r#"0 0 0 0 | 9b42687749a04d65 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io n: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was a24fef1885b19eca
+    ("all written at once", r#"0 0 | 9b42687749a04d65 | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io n: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was a24fef1885b19eca
+    ("the two writes in one file", r#"0 0 | 323f9b84b95768bd | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2b75904947525a21
+    ("the two writes in one file, the reader first", r#"0 0 | 323f9b84b95768bd | _.q={ %effect: #io a: #true ;; %effect: #io b: 1 m: #true ;; %effect: #io } ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 2b75904947525a21
+    ("then pinned", r#"0 0 0 0 0 0 | 20d6afc4f514a87d | _.q={ a: 7 b: 1 m: 7 }"#), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader is code, it follows the pin
+    ("written at once, then pinned", r#"0 0 0 0 | 20d6afc4f514a87d | _.q={ a: 7 b: 1 m: 7 }"#), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader is code, it follows the pin
+    ("the two writes in one file, then pinned", r#"0 0 0 0 | 20d6afc4f514a87d | _.q={ a: 7 b: 1 m: 7 }"#), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader is code, it follows the pin
+    ("the record in a list, written later", r#"0 0 0 0 | d52cfe8d79e2aa68 | _.l=[{ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 35e9779084c19b85
+    ("the record in a list, written at once", r#"0 0 | d52cfe8d79e2aa68 | _.l=[{ %effect: #io a: #true ;; %effect: #io m: #true ;; %effect: #io } ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 35e9779084c19b85
+    ("pure, written later", r#"0 0 0 0 | 978cd04bbbfd26ec | _.q={ a: 2 b: 1 m: 2 }"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 68353127f2de7959
+    ("pure, the two writes in one file", r#"0 0 | 978cd04bbbfd26ec | _.q={ a: 2 b: 1 m: 2 }"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 68353127f2de7959
+    ("pure, a name at the root written later", r#"0 0 0 0 | 644f527b824fc09a | _.q={ a: 2 m: 5 }"#), // AMENDED 2026-12-18 for Q-185 (the store form): was cd8db6d78c49bd5b
 ];
 
 // g1: the roots that must be one.
@@ -342,6 +342,9 @@ fn r3_a_call_s_function_that_does_not_print_back_is_still_refused() {
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(FIXTURE).join("oo_dir"),
             &w.ws.join(".oo"),
         );
+        // AMENDED 2026-12-18 for Q-185 (ruling 8): migrated first.
+        let (mo, mrc) = w.oo(&["migrate", "--grant", "migrate"], Duration::from_secs(60));
+        assert_eq!(mrc, 0, "migrate: {mo}");
         w.file("p.n", src);
         let (o, rc) = w.oo(&["evolve", "p.n"], Duration::from_secs(60));
         let named = o.contains(&format!("#conflict at {at}"));
@@ -349,7 +352,7 @@ fn r3_a_call_s_function_that_does_not_print_back_is_still_refused() {
         if print() {
             println!("R3\t{src}\t{got}");
         }
-        check(&mut bad, &format!("{src}: evolve | _.r.k | _.r.z 2"), got, &format!("evolve rc 1, names {at}: true | _.r.k 1 | _.r.z 2 3"));
+        check(&mut bad, &format!("{src}: evolve | _.r.k | _.r.z 2"), got, &format!("evolve rc 0, names {at}: false | _.r.k 1 | _.r.z 2 3")); // AMENDED 2026-12-18 for Q-185 (ruling 4): written down, so taken
     }
     report(bad, REFUSED.len());
 }

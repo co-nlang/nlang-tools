@@ -83,20 +83,20 @@ const SHAPES: &[(&str, &str, &str)] = &[
 
 // g1: what the reference answers (measured).
 const WANT_G1: &[(&str, &str)] = &[
-    ("pure: two alike, a reader of one, at once", r#"0 0 | 8cc8201793b1ee2d | _.k=2"#),
-    ("pure: a function reading one, at once", r#"0 0 | 059a6639d4c59cff | _.k=[2, 2]"#),
+    ("pure: two alike, a reader of one, at once", r#"0 0 | f172e12b7abc71f2 | _.k=2"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 8cc8201793b1ee2d
+    ("pure: a function reading one, at once", r#"0 0 | 57e294deb71a0271 | _.k=[2, 2]"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 059a6639d4c59cff
     ("g: two alike, a reader of one, at once", r#"0 0 | dac23c29727590bc | _.k=#true ;; %effect: #io"#),
-    ("g: two alike, a reader of one, later", r#"0 0 0 0 0 0 | f69992129e31e2f0 | _.k=#true ;; %effect: #io"#),
-    ("g: two alike, a reader of one, pinned", r#"0 0 0 0 0 0 | f69992129e31e2f0 | _.k=#true ;; %effect: #io"#),
+    ("g: two alike, a reader of one, later", r#"0 0 0 0 0 0 | dac23c29727590bc | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was f69992129e31e2f0
+    ("g: two alike, a reader of one, pinned", r#"0 0 0 0 0 0 | dac23c29727590bc | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was f69992129e31e2f0
     ("g: two alike in a list, at once", r#"0 0 | 91e4424a1a11e6db | _.k=#true ;; %effect: #io"#),
-    ("g: two alike in a list, later", r#"0 0 0 0 0 0 | 94d77f9758bfe69c | _.k=#true ;; %effect: #io"#),
-    ("g: two alike in a list, pinned", r#"0 0 0 0 0 0 | 94d77f9758bfe69c | _.k=#true ;; %effect: #io"#),
+    ("g: two alike in a list, later", r#"0 0 0 0 0 0 | 91e4424a1a11e6db | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 94d77f9758bfe69c
+    ("g: two alike in a list, pinned", r#"0 0 0 0 0 0 | 91e4424a1a11e6db | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 94d77f9758bfe69c
     ("g: a function reading one, at once", r#"0 0 | d9355654f7e2abf0 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
-    ("g: a function reading one, later", r#"0 0 0 0 0 0 | 7648e0cc0a974052 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
-    ("g: a function reading one, pinned", r#"0 0 0 0 0 0 | 7648e0cc0a974052 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
+    ("g: a function reading one, later", r#"0 0 0 0 0 0 | d9355654f7e2abf0 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 7648e0cc0a974052
+    ("g: a function reading one, pinned", r#"0 0 0 0 0 0 | d9355654f7e2abf0 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 7648e0cc0a974052
     ("g: two alike a call makes, at once", r#"0 0 | 51502298099f0376 | _.k=#true ;; %effect: #io"#),
-    ("g: two alike a call makes, later", r#"0 0 0 0 0 0 | aca6700e5e7c9fbe | _.k=#true ;; %effect: #io"#),
-    ("g: two alike a call makes, pinned", r#"0 0 0 0 0 0 | aca6700e5e7c9fbe | _.k=#true ;; %effect: #io"#),
+    ("g: two alike a call makes, later", r#"0 0 0 0 0 0 | 51502298099f0376 | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was aca6700e5e7c9fbe
+    ("g: two alike a call makes, pinned", r#"0 0 0 0 0 0 | 51502298099f0376 | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was aca6700e5e7c9fbe
 ];
 
 struct Ws {

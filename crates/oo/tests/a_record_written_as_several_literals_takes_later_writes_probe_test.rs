@@ -336,8 +336,8 @@ fn g1_what_does_not_move() {
     // Single writes' roots.
     let cells: &[(&str, &str)] = &[
         ("c: { b: 2, f: (y -> y + 1) }", "da243c14d2c2e759"),
-        ("c: { b: 2, g: (s -> s + 1), f: (y -> g y) }", "d18b28d208ea2cea"),
-        ("c: { b: 2 }\nc: { h: (y -> y + b) }\nc: { z: 7 }", "98d90dc3f7e26ed6"),
+        ("c: { b: 2, g: (s -> s + 1), f: (y -> g y) }", "2ae9cdad0713f57f"), // AMENDED 2026-12-18 for Q-185 (the store form): was d18b28d208ea2cea
+        ("c: { b: 2 }\nc: { h: (y -> y + b) }\nc: { z: 7 }", "d6a71d7e119d7870"), // AMENDED 2026-12-18 for Q-185 (the store form): was 98d90dc3f7e26ed6
     ];
     for (i, (src, want)) in cells.iter().enumerate() {
         let w = Ws::new(&format!("g1-{i}"));
@@ -356,8 +356,8 @@ fn g1_what_does_not_move() {
 fn g2_the_scheduled_root_moves() {
     let mut bad = Vec::new();
     let cells: &[(&str, &str)] = &[
-        ("c: { b: 2, t: { @{ @str }: ~%Env.get $ } }\nc: { d: c.b + 1 }", "525e064c6162c3f2"),
-        ("c: { b: 2, h: ~%Env.get \"HOME\" }\nc: { d: c.b + 1 }", "a797e12b7e7301fd"),
+        ("c: { b: 2, t: { @{ @str }: ~%Env.get $ } }\nc: { d: c.b + 1 }", "eb18e7fbeec3bacd"), // AMENDED 2026-12-18 for Q-185 (the store form): was 525e064c6162c3f2
+        ("c: { b: 2, h: ~%Env.get \"HOME\" }\nc: { d: c.b + 1 }", "eab2b8718c3445c6"), // AMENDED 2026-12-18 for Q-185 (the store form): was a797e12b7e7301fd
     ];
     for (i, (src, want)) in cells.iter().enumerate() {
         let w = Ws::new(&format!("g2-{i}"));

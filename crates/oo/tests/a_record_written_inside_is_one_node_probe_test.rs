@@ -92,24 +92,24 @@ const SHAPES: &[(&str, &str, &str)] = &[
 
 // g1: what v0.141.0 answers (measured on its tag build).
 const WANT_G1: &[(&str, &str)] = &[
-    ("pure: a field of a nested record, at once", r#"0 0 | f96a1bf6adb9311b | _.k=2"#),
-    ("pure: a sibling, at once", r#"0 0 | a605e69e16063913 | _.m={ a: 2 b: 2 }"#),
-    ("pure: in a list, at once", r#"0 0 | 4f74a148b1a2e462 | _.k=2"#),
+    ("pure: a field of a nested record, at once", r#"0 0 | 0e76706123ac9ab4 | _.k=2"#), // AMENDED 2026-12-18 for Q-185 (the store form): was f96a1bf6adb9311b
+    ("pure: a sibling, at once", r#"0 0 | 0d9472576a9177dd | _.m={ a: 2 b: 2 }"#), // AMENDED 2026-12-18 for Q-185 (the store form): was a605e69e16063913
+    ("pure: in a list, at once", r#"0 0 | 79833ab60d6afcfa | _.k=2"#), // AMENDED 2026-12-18 for Q-185 (the store form): was 4f74a148b1a2e462
     ("g: a field of a nested record, at once", r#"0 0 | da6d2e33e8aef155 | _.k=#true ;; %effect: #io"#),
-    ("g: a field of a nested record, later", r#"0 0 0 0 0 0 | a764a170f1c491d1 | _.k=#true ;; %effect: #io"#),
-    ("g: a field of a nested record, pinned", r#"0 0 0 0 0 0 | a764a170f1c491d1 | _.k=#true ;; %effect: #io"#),
+    ("g: a field of a nested record, later", r#"0 0 0 0 0 0 | da6d2e33e8aef155 | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was a764a170f1c491d1
+    ("g: a field of a nested record, pinned", r#"0 0 0 0 0 0 | da6d2e33e8aef155 | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was a764a170f1c491d1
     ("g: an alias, then its field, at once", r#"0 0 | d82f6f7bce0e34c9 | _.m=#true ;; %effect: #io"#),
-    ("g: an alias, then its field, later", r#"0 0 0 0 0 0 | a28ead8f555c3509 | _.m=#true ;; %effect: #io"#),
-    ("g: an alias, then its field, pinned", r#"0 0 0 0 0 0 | a28ead8f555c3509 | _.m=#true ;; %effect: #io"#),
+    ("g: an alias, then its field, later", r#"0 0 0 0 0 0 | d82f6f7bce0e34c9 | _.m=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 73836cc275844ec4
+    ("g: an alias, then its field, pinned", r#"0 0 0 0 0 0 | d82f6f7bce0e34c9 | _.m=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 73836cc275844ec4
     ("g: a function, at once", r#"0 0 | 573c31849b2bc28b | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
-    ("g: a function, later", r#"0 0 0 0 0 0 | 6041495d1d90cbf2 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
-    ("g: a function, pinned", r#"0 0 0 0 0 0 | 6041495d1d90cbf2 | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#),
+    ("g: a function, later", r#"0 0 0 0 0 0 | 573c31849b2bc28b | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 6041495d1d90cbf2
+    ("g: a function, pinned", r#"0 0 0 0 0 0 | 573c31849b2bc28b | _.k=[#true ;; %effect: #io, #true ;; %effect: #io]"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 6041495d1d90cbf2
     ("g: in a list, at once", r#"0 0 | 3e4d4096698915aa | _.k=#true ;; %effect: #io"#),
-    ("g: in a list, later", r#"0 0 0 0 0 0 | 00c6311cedb0bc89 | _.k=#true ;; %effect: #io"#),
-    ("g: in a list, pinned", r#"0 0 0 0 0 0 | 00c6311cedb0bc89 | _.k=#true ;; %effect: #io"#),
+    ("g: in a list, later", r#"0 0 0 0 0 0 | 3e4d4096698915aa | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 00c6311cedb0bc89
+    ("g: in a list, pinned", r#"0 0 0 0 0 0 | 3e4d4096698915aa | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 00c6311cedb0bc89
     ("g: a call makes it, at once", r#"0 0 | 205efc8ccab05a5a | _.k=#true ;; %effect: #io"#),
-    ("g: a call makes it, later", r#"0 0 0 0 0 0 | 5bd5faae4d6b4d01 | _.k=#true ;; %effect: #io"#),
-    ("g: a call makes it, pinned", r#"0 0 0 0 0 0 | 5bd5faae4d6b4d01 | _.k=#true ;; %effect: #io"#),
+    ("g: a call makes it, later", r#"0 0 0 0 0 0 | 205efc8ccab05a5a | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 5bd5faae4d6b4d01
+    ("g: a call makes it, pinned", r#"0 0 0 0 0 0 | 205efc8ccab05a5a | _.k=#true ;; %effect: #io"#), // AMENDED 2026-12-18 for Q-185 (user 甲): committed before g, the root of the same writes in one file; was 5bd5faae4d6b4d01
 ];
 
 struct Ws {

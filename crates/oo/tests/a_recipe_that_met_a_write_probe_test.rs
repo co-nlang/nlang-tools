@@ -366,7 +366,7 @@ fn g2_what_meets_no_recipe_keeps_its_root() {
         ("t: { a: $.b + 1 }\nw: t\n", "6677b2c7cfc5769d80c6cc004551afa129745f93a3b981b8684cb8ec71692b16"),
         // AMENDED 2026-10-19 for Q-093 (D112): a root spread of a universe name is a row of the root.
         ("s: { j: 5 }\n...s\n", "126f178575b732d567189d84b5253b45e16f44474909ffef0395f0a876d36f3a"),
-        ("c: { b: 2 }\nr: { x: { ...c } }\n", "a9b8b08675e339275e558c44039b8d31f0ab9f5d3f3ab8104a19cfb67987497e"),
+        ("c: { b: 2 }\nr: { x: { ...c } }\n", "c57667162dfc92d34198427789816756a1756dd9d39b56deaaf77fa96bcd7ca2"), // AMENDED 2026-12-18 for Q-185 (the store form): was a9b8b08675e339275e558c44039b8d31f0ab9f5d3f3ab8104a19cfb67987497e
         ("r: { a: 1, ...{ j: 5 } }\n", "862fc7a498b63dacaea04be09dea0b290817aa6c33e7a51ddf0933436fe749f8"),
         ("r: { b: 2 }\nr: { z: 9 }\n", "14c2852d5d03ffb5d807dbae8b78011bce511ee6c38332e7818508c6ab4b7e61"),
         ("c: { b: 2 }\nr: c\nr: c\n", "282e6c79fc12ff4732e2bfdb720aa6713f3ca206966dbbd275db0e8ba598d6b7"),
@@ -949,8 +949,8 @@ fn g7_a_literal_holding_a_call_s_function_keeps_its_root() {
     check(&mut bad, "_.r.z 2", w.eval("_.r.z 2"), "3");
     check(&mut bad, "_.q.z 2", w.eval("_.q.z 2"), "3");
     let cases = [
-        ("s: { r: (x -> { z: (y -> x + y) }) 1 }\n", "9b79bc6170171b35b49bd164ce665603f626c9f1ceab0d1c6d0231b60a370802"),
-        ("s: { a: ((x -> (y -> x)) 1) 2 }\n", "3369e85b4f85e86fb939d8d678d3fbf47a9478dc727e01e07a8b6b0750437bb4"),
+        ("s: { r: (x -> { z: (y -> x + y) }) 1 }\n", "f148722fb2c25f8f633f76765d929b3d979cfae4a436260f257822633551517e"), // AMENDED 2026-12-18 for Q-185 (the store form): was 9b79bc6170171b35b49bd164ce665603f626c9f1ceab0d1c6d0231b60a370802
+        ("s: { a: ((x -> (y -> x)) 1) 2 }\n", "8894f1dabb3c1acf4a13359a913f987056d75d229423e459c66c81e12b011962"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3369e85b4f85e86fb939d8d678d3fbf47a9478dc727e01e07a8b6b0750437bb4
         ("s: { f: (y -> y) }\n", "a4ce9d337444cbc26c40976e7d8b10f64bd92b7efa94846a601d2ac4f64652e3"),
     ];
     for (i, (src, want)) in cases.iter().enumerate() {
@@ -1004,6 +1004,14 @@ fn fixture_ws(tag: &str, name: &str) -> Ws {
     w
 }
 
+/// AMENDED 2026-12-18 for Q-185 (ruling 8): a store below encoding 12 is migrated before it is written.
+fn migrated_fixture_ws(tag: &str, name: &str) -> Ws {
+    let w = fixture_ws(tag, name);
+    let (o, rc) = w.oo(&["migrate", "--grant", "migrate"]);
+    assert_eq!(rc, 0, "migrate {name}: {o}");
+    w
+}
+
 fn copy_fixture(from: &std::path::Path, to: &std::path::Path) {
     fs::create_dir_all(to).unwrap();
     for e in fs::read_dir(from).unwrap().flatten() {
@@ -1029,6 +1037,9 @@ fn r18_a_record_an_older_engine_kept_as_its_answer_takes_a_write() {
     for (at, want) in [("_.api.f 1", "2"), ("_.api.g 9", "9"), ("_.r.z 2", "3"), ("_.r.k", "1"), ("_.s.w 4", "4"), ("_.s.k", "1")] {
         check(&mut bad, &format!("as committed: {at}"), w.eval(at), want);
     }
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): before the migrate a write is refused by name; the writes below are made after it.
+    let (rc, o) = w.evolve("q: 1\n");
+    check(&mut bad, "before the migrate: a write is refused, naming the migrate", format!("{rc} {}", o.contains("oo migrate --grant migrate")), "1 true");
     let cases: [(&str, &[(&str, &str)]); 5] = [
         ("api.h: (z -> z * 2)\n", &[("_.api.h 3", "6"), ("_.api.f 1", "2")]),
         ("api: { h: (z -> z * 2), k: 1 }\n", &[("_.api.h 3", "6"), ("_.api.k", "1")]),
@@ -1037,7 +1048,7 @@ fn r18_a_record_an_older_engine_kept_as_its_answer_takes_a_write() {
         ("q: 1\n", &[("_.q", "1")]),
     ];
     for (i, (src, reads)) in cases.iter().enumerate() {
-        let w = fixture_ws(&format!("r18-{i}"), FX);
+        let w = migrated_fixture_ws(&format!("r18-{i}"), FX);
         let (rc, o) = w.evolve(src);
         let (o2, rc2) = w.oo(&["commit", "-m", "b"]);
         if rc != 0 || rc2 != 0 {
@@ -1047,7 +1058,7 @@ fn r18_a_record_an_older_engine_kept_as_its_answer_takes_a_write() {
             check(&mut bad, &format!("{src:?}: {at}"), w.eval(at), want);
         }
     }
-    let w = fixture_ws("r18a", FX);
+    let w = migrated_fixture_ws("r18a", FX);
     let before = w.root();
     let (rc, o) = w.evolve("api.f: (x -> x + 1)\n");
     let (o2, _) = w.oo(&["commit", "-m", "again"]);
@@ -1055,11 +1066,16 @@ fn r18_a_record_an_older_engine_kept_as_its_answer_takes_a_write() {
         bad.push(format!("  api.f written again: refused\n    {o} {o2}"));
     }
     check(&mut bad, "api.f written again: root", w.root(), &before);
-    let w = fixture_ws("r18c", FX);
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): written after the migrate, `r: c` is taken as a
+    // store this engine wrote from the same source takes it (`acc/q184/r18c.sh`); was refused at
+    // evolve at r (R2-M3), and v0.183.0 still refused it after its own migrate.
+    let w = migrated_fixture_ws("r18c", FX);
     let (rc, o) = w.evolve("r: c\n");
-    if rc == 0 || !o.contains("at r") {
-        bad.push(format!("  r: c (a recipe): want refused at evolve at r\n    rc {rc}: {o}"));
+    let (o2, rc2) = w.oo(&["commit", "-m", "c"]);
+    check(&mut bad, "r: c after the migrate: evolve, commit", format!("{rc} {rc2}"), "0 0");
+    if rc != 0 || rc2 != 0 {
+        bad.push(format!("    {o} {o2}"));
     }
-    check(&mut bad, "r: c refused: _.r.k", w.eval("_.r.k"), "1");
-    verdict(bad, 6 + 9 + 1 + 1 + 1 + 1);
+    check(&mut bad, "r: c taken: [_.r.k, _.r.b, _.r.z 2]", w.eval("[_.r.k, _.r.b, _.r.z 2]"), "[1, 2, 3]");
+    verdict(bad, 6 + 1 + 9 + 1 + 1 + 1 + 1);
 }

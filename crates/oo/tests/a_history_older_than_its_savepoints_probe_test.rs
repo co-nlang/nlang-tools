@@ -371,6 +371,7 @@ fn r3_every_context_command_refuses_on_both_old_stores() {
 #[test]
 fn r4_commit_does_not_start_a_new_history_over_an_old_one() {
     let w = Ws::from_fixture("r4", F2);
+    w.ok(&["migrate", "--grant", "migrate"]); // AMENDED 2026-12-18 for Q-185 (ruling 8): the old store is migrated before it is written
     w.ok(&["evolve", "c.n"]);
     w.lose_head();
     let (o, rc) = w.oo(&["commit", "-m", "c"]);

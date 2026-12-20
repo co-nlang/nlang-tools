@@ -270,7 +270,7 @@ fn r2_what_a_reference_reads_is_what_it_read() {
         ("a ring of references", vec![vec!["a: <<_.c>>\nc: <<_.a>>"]], "e0/c0[]", vec![("_.a", "_")], "8630f39a0c13579e"),
         ("the root", vec![vec!["z: 1\nk: <<_.>>"]], "e0/c0[]", vec![("_.k.z", "1")], "62330c1854206903"),
         ("a prefixed name", vec![vec!["/p: 3\na: <<_./p>>"]], "e0/c0[]", vec![("_.a", "3")], "dae118e54b667eac"),
-        ("read by a spread", vec![vec!["s: { x: 1 }\nt: <<_.s>>\nr: { ...t, y: 2 }"]], "e0/c0[]", vec![("_.r.x", "1"), ("_.r.y", "2")], "548b5c0f987776bb"),
+        ("read by a spread", vec![vec!["s: { x: 1 }\nt: <<_.s>>\nr: { ...t, y: 2 }"]], "e0/c0[]", vec![("_.r.x", "1"), ("_.r.y", "2")], "23844cec7347c4e7"), // AMENDED 2026-12-18 for Q-185 (the store form): was 548b5c0f987776bb
     ];
     let mut bad = Vec::new();
     let mut n = 0;

@@ -2712,7 +2712,12 @@ fn migrate_cost(declaration: &str, from_enc: u32, to_enc: u32) -> String {
     let complements = to_enc >= 10 && from_enc < 10;
     // Encoding 11 (D126) is refused by every tagged engine through v0.118.0.
     let frame_digests = to_enc >= 11 && from_enc < 11;
-    let newest = if frame_digests {
+    // Encoding 12 (Q-185, one stored form) is refused by every tagged engine
+    // through v0.183.0.
+    let store_form = to_enc >= 12 && from_enc < 12;
+    let newest = if store_form {
+        "v0.183.0"
+    } else if frame_digests {
         "v0.118.0"
     } else if complements {
         "v0.100.0"
@@ -2806,10 +2811,17 @@ fn migrate_cost(declaration: &str, from_enc: u32, to_enc: u32) -> String {
     } else {
         String::new()
     };
+    // Q-185: v0.119.0 through v0.183.0 open encoding=11 and do not open
+    // encoding=12; name them when the range above runs past them.
+    let store_form_clause = if store_form && engine_ord(oldest) < engine_ord("v0.119.0") {
+        " oo v0.119.0 through v0.183.0 open encoding=11 and do not open encoding=12.".to_string()
+    } else {
+        String::new()
+    };
     format!(
         "Migrating this store from {from} to layout={target} will make it unopenable \
          by {who}.{layout5_clause}{rows_clause}{frames_clause}{hidden_clause}\
-         {complement_clause}{frame_digest_clause}{encoding_note}"
+         {complement_clause}{frame_digest_clause}{store_form_clause}{encoding_note}"
     )
 }
 

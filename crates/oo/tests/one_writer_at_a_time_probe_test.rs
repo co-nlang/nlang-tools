@@ -208,7 +208,12 @@ fn r3_rollback_waits_for_the_section() {
 /// new file and lands while the old one is still held.
 #[test]
 fn r4_migrate_does_not_open_the_section() {
-    let w = Ws::from_fixture("r4", "layout7_repo");
+    // AMENDED 2026-12-18 for Q-185 (ruling 8): a store below encoding 12 takes no write, so nothing can
+    // be staged in the layout7_repo fixture (encoding 5). The store is this engine's own with
+    // its layout declared 7: migrate still replaces `.oo/format`, which is what this guards.
+    let w = Ws::new("r4");
+    w.committed("a.n", "a: 1\n");
+    fs::write(w.ws.join(".oo/format"), "layout=7\n").unwrap();
     fs::write(w.ws.join("x.n"), "x: 1\n").unwrap();
     w.ok(&["evolve", "x.n"]);
     let before = w.head();

@@ -288,27 +288,27 @@ fn cells() -> Vec<Cell> {
         ("a call whose answer is a function over its argument", vec![vec!["g: (p -> (q -> p.x + q))\nh: g { x: 10 }\nk: h 1"]], "e0/c0[]", vec![("_.k", "11"), ("_.h 2", "12")], "7184d1fafdd0b291"),
         ("a call whose answer holds a function reading $", vec![vec!["g: (p -> { f: (q -> $.x + q) })\no: g { x: 10 }\nk: o.f 1"]], "e0/c0[]", vec![("_.k", "_"), ("_.o.f 2", "_")], "7d690ca43b5251bc"),
         // Effects.
-        ("a draw in a call's record", vec![vec!["g: (p -> { d: DRAW, a: p.x })\no: g { x: 1 }\nk: o.d\nm: _.o.d"]], "e0/c0[]", vec![("_.o.a", "1 ;; %effect: #nondet"), ("_.k = _.m", "#true ;; %effect: #nondet")], ""),
+        ("a draw in a call's record", vec![vec!["g: (p -> { d: DRAW, a: p.x })\no: g { x: 1 }\nk: o.d\nm: _.o.d"]], "e0/c0[]", vec![("_.o.a", "1"), ("_.k = _.m", "#true ;; %effect: #nondet")], ""), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
         ("a draw in the argument, two calls", vec![vec!["r: { d: DRAW }\ng: (p -> { e: p.d })\no1: g r\no2: g r"]], "e0/c0[]", vec![("_.o1.e = _.o2.e", "#true ;; %effect: #nondet"), ("_.r.d = _.o1.e", "#true ;; %effect: #nondet")], ""),
         ("a draw in a call's record, two calls", vec![vec!["g: (p -> { d: DRAW })\no1: g { x: 1 }\no2: g { x: 1 }"]], "e0/c0[]", vec![("_.o1.d = _.o2.d", "#false ;; %effect: #nondet")], ""),
         // Pipes and tables.
         ("a pipe into a function reading $", vec![vec!["o: { x: 3 } |> (p -> { a: $.x + p.x })"]], "e0/c0[]", vec![("_.o.a", "6")], "1119bae3b1723772"),
-        ("a pipe into a record reading $", vec![vec!["o: { x: 3 } |> { a: $.x }"]], "e0/c0[]", vec![("_.o", "{ a: 3 x: 3 }")], "c250889735886dee"), // Q-183: a record of several literals stores the whole record as the frame; was ccf244b438bf
+        ("a pipe into a record reading $", vec![vec!["o: { x: 3 } |> { a: $.x }"]], "e0/c0[]", vec![("_.o", "{ a: 3 x: 3 }")], "8ef351c9858e32bd"), // Q-183: a record of several literals stores the whole record as the frame; was ccf244b438bf; AMENDED 2026-12-18 for Q-185 (the store form): was c250889735886dee
         ("a table branch reading $", vec![vec!["t: { @{ 1.. }: { a: $ + 1 } }\nk: t 5"]], "e0/c0[]", vec![("_.k", "{ a: 6 }")], "c09048da19f59d0e"),
         ("a table branch that is a function", vec![vec!["t: { @{ 4.. }: (x -> { a: x + 1 }) }\nk: t 5"]], "e0/c0[]", vec![("_.k", "{ a: 6 }")], "3d7356dfb700c1a0"),
         // What the argument holds.
-        ("an argument with a private field", vec![vec!["g: (p -> { a: p.x })\nr: { ~h: 1, x: ~h + 1 }\no: g r"]], "e0/c0[]", vec![("_.o.a", "2"), ("_.r.~h", "_|_ ;; %cause: #private_access_violation")], "dc02db3b2b4370a2"),
+        ("an argument with a private field", vec![vec!["g: (p -> { a: p.x })\nr: { ~h: 1, x: ~h + 1 }\no: g r"]], "e0/c0[]", vec![("_.o.a", "2"), ("_.r.~h", "_|_ ;; %cause: #private_access_violation")], "521572eed078e997"), // AMENDED 2026-12-18 for Q-185 (the store form): was dc02db3b2b4370a2
         ("an argument with a default", vec![vec!["g: (p -> { a: p.y, b: p.x })\nr: { x: 1, _: 9 }\no: g r"]], "e0/c0[]", vec![("_.o.a", "_"), ("_.o.b", "1")], "d48e1f26b5e1c294"),
         ("a union as the argument", vec![vec!["g: (p -> { a: p.x })\no: g ({ x: 1 } | { x: 2 })"]], "e0/c0[]", vec![("_.o.a", "1 | 2")], "1ea27c90bcdb5c54"),
         ("a bottom as the argument", vec![vec!["g: (p -> { a: p })\no: g (1 & 2)"]], "e0/c0[#conflict at o]", vec![("_.o.a", "_|_ ;; %cause: #conflict")], "8e7654bf8d5fc2b2"),
-        ("an argument holding a reference", vec![vec!["z: 4\nr: { x: <<_.z>> }\ng: (p -> { a: p.x + 1 })\no: g r"]], "e0/c0[]", vec![("_.o.a", "5")], "71e3923c91daae4b"),
+        ("an argument holding a reference", vec![vec!["z: 4\nr: { x: <<_.z>> }\ng: (p -> { a: p.x + 1 })\no: g r"]], "e0/c0[]", vec![("_.o.a", "5")], "478e57df5f54164c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 71e3923c91daae4b
         // Written later.
         ("an argument written later", vec![vec!["g: (p -> { a: p.x })\no: g r"], vec!["r: { x: 4 }"]], "e0/c0[] e0/c0[]", vec![("_.o.a", "4")], "9249702563c8703c"),
         ("an argument grown later", vec![vec!["r: { x: 1 }\ng: (p -> { a: p.y })\no: g r"], vec!["r.y: 2"]], "e0/c0[] e0/c0[]", vec![("_.o.a", "2"), ("_.r", "{ x: 1 y: 2 }")], "466e43f326d1d5ba"),
         ("a call's record read in a later commit", vec![vec!["g: (p -> { a: p.x })\no: g { x: 6 }"], vec!["m: _.o.a + 1\nn: o.a + 2"]], "e0/c0[] e0/c0[]", vec![("_.m", "7"), ("_.n", "8")], "9d9b30374c68634d"),
         ("a call's record grown later", vec![vec!["g: (p -> { a: p.x })\no: g { x: 6 }"], vec!["o.b: 7"]], "e0/c0[] e0/c0[]", vec![("_.o", "{ a: 6 b: 7 }")], "f3246dff3c50cf0b"),
         // Where the call is.
-        ("a call in a record frame", vec![vec!["s: { r: { x: 1 }, g: (p -> { a: p.x }), o: g r }"]], "e0/c0[]", vec![("_.s.o.a", "1")], "d7ed968ba22c2c03"),
+        ("a call in a record frame", vec![vec!["s: { r: { x: 1 }, g: (p -> { a: p.x }), o: g r }"]], "e0/c0[]", vec![("_.s.o.a", "1")], "2889ee8f85a31e24"), // AMENDED 2026-12-18 for Q-185 (the store form): was d7ed968ba22c2c03
         ("a curried call", vec![vec!["g: (p -> (q -> { a: p.x + q }))\no: g { x: 1 } 2"]], "e0/c0[]", vec![("_.o.a", "3")], "458007b02c6bcad0"),
         ("a call inside a call's record", vec![vec!["h: (q -> q.x + 1)\ng: (p -> { a: h p, b: h $ })\no: g { x: 1 }"]], "e0/c0[]", vec![("_.o.a", "2"), ("_.o.b", "2")], "7ece63e59b1cb663"),
         ("a call handing $ on", vec![vec!["h: (q -> { a: q.x, b: $.x })\ng: (p -> h $)\no: g { x: 3 }"]], "e0/c0[]", vec![("_.o", "{ a: 3 b: 3 }")], "bd6f9e151ed60350"),

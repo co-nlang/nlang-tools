@@ -281,9 +281,13 @@ fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
 }
 
 /// A workspace holding the store v0.93.0 wrote.
+/// AMENDED 2026-12-18 for Q-185 (ruling 8): migrated first; a write into a store declaring less than
+/// encoding 12 is refused by name until `oo migrate`.
 fn v093(tag: &str) -> Ws {
     let w = Ws::new(tag);
     copy_dir(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v093_dotted_functions_repo/oo_dir"), &w.ws.join(".oo"));
+    let (o, rc, _) = w.oo(&["migrate", "--grant", "migrate"]);
+    assert_eq!(rc, 0, "migrate: {o}");
     w
 }
 
@@ -356,7 +360,7 @@ fn g2_collisions_as_they_were() {
         let w = v093("g2-r");
         let (o, er, _) = w.evolve(src);
         let named = o.contains("#conflict at r");
-        check(&mut bad, &format!("v0.93.0 store, `r` holds a call's function: {src}"), format!("e{er} names r: {named} | {}", w.read("_.r.z 2")), "e1 names r: true | 3");
+        check(&mut bad, &format!("v0.93.0 store, `r` holds a call's function: {src}"), format!("e{er} names r: {named} | {}", w.read("_.r.z 2")), "e0 names r: false | 3"); // AMENDED 2026-12-18 for Q-185 (ruling 4): written down, so taken
     }
     // An arrow that does an effect (I-383): refused, or as written at once.
     let eff: &[&str] = &["c: { b: 2, f: (y -> ~%Env.get \"HOME\") }", "c: { d: c.b + 1 }"];

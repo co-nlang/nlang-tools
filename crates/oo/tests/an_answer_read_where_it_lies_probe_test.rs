@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 
 // g1: what v0.136.0 answers (measured on its tag build).
 const WANT_G1: &[(&str, &str)] = &[
-    ("a stored chain, then x: 1", r#"e0 | c0 [k0.0.0.0.z k1.0.0.z k2.0.z k3.z] 1985a60fdbbfc370 | e0 c0 e11e4ace42d2b7f2 | _.k0=[[[{ %effect: #io e: "alpha" ;; %effect: #io z: _|_ ;; %cause: #conflict } ;; %effect: #io]]] | _.k3.e="alpha" ;; %effect: #io | _.x=1 ;; %effect: #io | bytes 0"#),
+    ("a stored chain, then x: 1", r#"e0 | c0 [k0.0.0.0.z k1.0.0.z k2.0.z k3.z] 1985a60fdbbfc370 | e0 c0 e11e4ace42d2b7f2 | _.k0=[[[{ %effect: #io e: "alpha" ;; %effect: #io z: _|_ ;; %cause: #conflict } ;; %effect: #io]]] | _.k3.e="alpha" ;; %effect: #io | _.x=1 | bytes 0"#), // AMENDED 2026-12-18 for Q-185 (ruling 6): a field read carries its own effect
     ("a stored chain with a bottom, named", "e0 | c0 [k0.0.0.0.z k1.0.0.z k2.0.z k3.z] 1985a60fdbbfc370 | bytes 0"),
     ("a chain of recipes with a bottom, named", "e0 | c0 [k3.z] f5ea73bbbf06c572 | bytes 0"),
     ("an effect at the end of a stored chain", "e0 | c0 [] 7be9c74164a397c1 | e0 c0 f29f3fedce36c41f | _.k0=[[[{ %effect: #io e: #true ;; %effect: #io } ;; %effect: #io]]] | _.k3.e=#true ;; %effect: #io | bytes 1"),

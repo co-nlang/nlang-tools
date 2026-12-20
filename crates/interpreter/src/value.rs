@@ -1596,7 +1596,27 @@ fn as_written(mut c: ComboVal) -> ComboVal {
     c
 }
 
+/// D46: an atom written lazily, with nothing it reads, is the atom.
+fn atom_as_written(v: Value) -> Value {
+    match &v {
+        Value::Thunk { expr, context: None, effect, .. } if effect.is_pure() => match &expr.kind {
+            nlang_parser::ast::ExprKind::Atom(AtomKind::Top | AtomKind::Bottom) => v,
+            nlang_parser::ast::ExprKind::Atom(AtomKind::MultilineStr(s)) => {
+                Value::Atom(AtomKind::Str(s.clone()), EffectTag::Pure, None)
+            }
+            nlang_parser::ast::ExprKind::Atom(k) => Value::Atom(k.clone(), EffectTag::Pure, None),
+            _ => v,
+        },
+        _ => v,
+    }
+}
+
 pub fn pending_meet(l: Value, r: Value) -> Value {
+    // P2g (store form): each side as written (D46), and the two sides in one
+    // order whichever came first: the same writes in another order or
+    // grouping are the same meet.
+    let (l, r) = (atom_as_written(l), atom_as_written(r));
+    let (l, r) = if r.content_hash().to_string() < l.content_hash().to_string() { (r, l) } else { (l, r) };
     let effect = l.effect().union(r.effect());
     let mut frame = ComboVal::default();
     frame.local.insert(MEET_L.to_string(), l);
@@ -1741,6 +1761,7 @@ pub fn own_its_frames(c: &mut ComboVal) {
                             .or_insert_with(|| (std::sync::Arc::clone(f), reads_as(c, f)))
                             .1
                 });
+
                 for (at, f) in closure.iter_mut().enumerate() {
                     if is_meet_frame(f) {
                         let m = std::sync::Arc::make_mut(f);
@@ -1949,9 +1970,183 @@ fn frames_take_the_record(c: &mut ComboVal, node: &ComboVal) {
     }
 }
 
+/// Store form P2a (meta/oo/store_form.md): a closure frame that stands for a
+/// node names it by path. A name is read in the node at that path of the
+/// universe it is forced in (D118: the node after the meets), not in a copy.
+pub const AT_KEY: &str = "__nlang_at";
+
+pub fn path_frame(path: &[String]) -> Arc<ComboVal> {
+    let mut c = ComboVal::default();
+    c.system.insert(AT_KEY.to_string(), Value::Atom(AtomKind::Str(path.join(".")), EffectTag::Pure, None));
+    Arc::new(c)
+}
+
+pub fn frame_path(f: &ComboVal) -> Option<Vec<String>> {
+    if !f.data.is_empty() || f.system.len() != 1 {
+        return None;
+    }
+    match f.system.get(AT_KEY) {
+        Some(Value::Atom(AtomKind::Str(s), _, _)) => {
+            Some(if s.is_empty() { Vec::new() } else { s.split('.').map(|x| x.to_string()).collect() })
+        }
+        _ => None,
+    }
+}
+
+/// P2a: at the commit projection of the node at `at`, a field's closure
+/// whose last frame is the node (or one literal of it) names its frames by
+/// path: the last is `at`, each one before it the record one level out.
+pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
+    let mut done: std::collections::HashMap<Vec<usize>, Option<Vec<Arc<ComboVal>>>> = std::collections::HashMap::new();
+    for axis in [&mut c.data, &mut c.local, &mut c.rules, &mut c.types, &mut c.meta, &mut c.system] {
+        for (_, v) in axis.iter_mut() {
+            let Value::Thunk { closure, .. } = v else { continue };
+            let n = closure.len();
+            if n == 0 || n > at.len() {
+                continue;
+            }
+            let key: Vec<usize> = closure.iter().map(|f| Arc::as_ptr(f) as usize).collect();
+            let out = done
+                .entry(key)
+                .or_insert_with(|| {
+                    let last = &closure[n - 1];
+                    if is_meet_frame(last) || frame_path(last).is_some() {
+                        return None;
+                    }
+                    // P2g: the node's own literal by D118 identity stands for it too,
+                    // after a write (a pin) changed what the node holds.
+                    let same_node = last.node_id != 0
+                        && (last.node_id == node.node_id || node.merged_from.contains(&last.node_id));
+                    if !(same_node || reads_as(node, last) || part_of(node, last)) {
+                        return None;
+                    }
+                    Some((0..n).map(|i| path_frame(&at[..at.len() - (n - 1 - i)])).collect())
+                })
+                .clone();
+            if let Some(fs) = out {
+                *closure = fs;
+            }
+        }
+    }
+}
+
+/// P2g (store form): a member is written as a commit writes a root: in each
+/// record, innermost first, a field's frame that stands for the record (its
+/// node, D118) is written as the path marker (`frames_to_paths`).
+pub fn member_frames_to_paths(c: &mut ComboVal) {
+    fn is_function(x: &ComboVal) -> bool {
+        x.meta.get("morphism").is_some() || x.get_field("%closure").is_some()
+    }
+    fn go(c: &mut ComboVal, at: &mut Vec<String>) {
+        let node = c.clone();
+        for (k, v) in c.data.iter_mut() {
+            if let Value::Combo(x) = v {
+                if !is_function(x) {
+                    at.push(k.clone());
+                    go(x, at);
+                    at.pop();
+                }
+            }
+        }
+        if !at.is_empty() {
+            frames_to_paths(c, &node, at);
+        }
+    }
+    go(c, &mut Vec::new());
+}
+
+/// P2a' (store form, 甲): a record read back holds, for each path marker a
+/// closure keeps for it, the record itself as the frame: the marker at
+/// `closure[n - 1 - d]` of a thunk `d` records below stands for this record.
+/// A function value's own frames are its own. The frame
+/// is the record as it is here, its own fields' markers still in it (they
+/// read the node at that path where they are forced). Returns whether any
+/// marker was replaced.
+pub fn frames_from_paths_here(c: &mut ComboVal) -> bool {
+    fn is_function(x: &ComboVal) -> bool {
+        x.meta.get("morphism").is_some() || x.get_field("%closure").is_some()
+    }
+    fn visit(v: &mut Value, d: usize, snap: Option<&Arc<ComboVal>>, hit: &mut bool) {
+        match v {
+            Value::Thunk { closure, .. } => {
+                let n = closure.len();
+                if n > d && frame_path(&closure[n - 1 - d]).is_some() {
+                    *hit = true;
+                    if let Some(s) = snap {
+                        closure[n - 1 - d] = Arc::clone(s);
+                    }
+                }
+            }
+            Value::Combo(x) if !is_function(x) => {
+                for axis in [&mut x.data, &mut x.local, &mut x.rules, &mut x.types, &mut x.meta, &mut x.system] {
+                    for (_, w) in axis.iter_mut() {
+                        visit(w, d + 1, snap, hit);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn walk(c: &mut ComboVal, snap: Option<&Arc<ComboVal>>, hit: &mut bool) {
+        for axis in [&mut c.data, &mut c.local, &mut c.rules, &mut c.types, &mut c.meta, &mut c.system] {
+            for (_, w) in axis.iter_mut() {
+                visit(w, 0, snap, hit);
+            }
+        }
+    }
+    let mut hit = false;
+    walk(c, None, &mut hit);
+    if !hit {
+        return false;
+    }
+    // The record before its fields were sealed: a field's own closure
+    // ends with the frames outside the record.
+    let mut before = c.clone();
+    for axis in [&mut before.data, &mut before.local, &mut before.rules, &mut before.types, &mut before.meta, &mut before.system] {
+        for (_, w) in axis.iter_mut() {
+            if let Value::Thunk { closure, .. } = w {
+                if closure.last().is_some_and(|f| frame_path(f).is_some()) {
+                    closure.pop();
+                }
+            }
+        }
+    }
+    let snap = Arc::new(before);
+    walk(c, Some(&snap), &mut hit);
+    true
+}
+
+/// P2a': the in-memory root a commit leaves is what reading it back gives:
+/// every record, innermost first, takes its markers as frames and then owns
+/// them (D118), as `decode` does.
+pub fn frames_from_paths(c: &mut ComboVal) {
+    fn inner(v: &mut Value) {
+        match v {
+            Value::Combo(x) if !(x.meta.get("morphism").is_some() || x.get_field("%closure").is_some()) => {
+                frames_from_paths(x);
+            }
+            _ => {}
+        }
+    }
+    for axis in [&mut c.data, &mut c.local, &mut c.rules, &mut c.types, &mut c.meta, &mut c.system] {
+        for (_, w) in axis.iter_mut() {
+            inner(w);
+        }
+    }
+    if frames_from_paths_here(c) {
+        own_its_frames(c);
+    }
+}
+
 /// Q-183: `f` is one literal of `c`: it has keys, and every key it has on
 /// every axis is `c`'s, written alike. (A frame that reads as `c` is asked
 /// first.) An empty frame is no literal of anything.
+/// P2c (store form): `f` stands for the record `c` -- one literal of it, or
+/// written as it.
+pub fn frame_of_record(c: &ComboVal, f: &ComboVal) -> bool {
+    !is_meet_frame(f) && (reads_as(c, f) || part_of(c, f))
+}
+
 fn part_of(c: &ComboVal, f: &ComboVal) -> bool {
     let pairs = [
         (&c.data, &f.data),

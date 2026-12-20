@@ -481,12 +481,12 @@ fn g1_what_was_written_stays_written() {
     let chain = (0..10).map(|i| format!("k{i}: k{} + 1", i + 1)).collect::<Vec<_>>().join("\n") + "\nk10: 0";
     let cases: Vec<(&str, Vec<&str>, Vec<&str>, &str)> = vec![
         ("forward one", vec!["k: p + 1\np: 1"], vec!["_.k"], "e0 c0 | 52526f246bf4b7655d714b34ce1b5748a4e1f222acb93aca733db9762c3f023f | 2"),
-        ("fan", vec!["a: [p, 1]\nb: { q: p.v }\n~l: p.v\nc: ~l + 1\np: { v: 2 }"], vec!["_.a", "_.b.q", "_.c"], "e0 c0 | 84253e8ccd8ee60c64d14990c7e3727784d99e8e6d561774ccef05dbb680fbf7 | [{ v: 2 }, 1] || 2 || 3"),
+        ("fan", vec!["a: [p, 1]\nb: { q: p.v }\n~l: p.v\nc: ~l + 1\np: { v: 2 }"], vec!["_.a", "_.b.q", "_.c"], "e0 c0 | 47fcff4f74f7e797d69493989a8da3fe1ababb6aa07c5abaa6a2e69e4f84bc12 | [{ v: 2 }, 1] || 2 || 3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 84253e8ccd8ee60c64d14990c7e3727784d99e8e6d561774ccef05dbb680fbf7
         ("chain of ten", vec![chain.as_str()], vec!["_.k0"], "e0 c0 | bf4b5960d07a07e32bf28c320632e37ac44685a3bc017685065eb1f148916465 | 10"),
         ("two calls", vec!["k: p + 1", "p: 1"], vec!["_.k"], "e0 e0 c0 | 52526f246bf4b7655d714b34ce1b5748a4e1f222acb93aca733db9762c3f023f | 2"),
         ("rewritten in a call", vec!["k: p + 1\np: 1", "p: 2"], vec!["_.k", "_.p"], "e0 e1 c0 | 52526f246bf4b7655d714b34ce1b5748a4e1f222acb93aca733db9762c3f023f | 2 || 1"),
         ("a cycle", vec!["a: b + 1\nb: c\nc: a"], vec!["_.a"], "e0 c0 | c110efdc5fa9a85faf55bbc8db5a28316f498ea6aaa57f711d6117f5c63db97f | _|_ ;; %cause: #divergent"),
-        ("a path before it", vec!["k: q.a.b\nq: { a: { b: 5 } }"], vec!["_.k"], "e0 c0 | a9c82c712c699112548558e852e3fcc365c7ed7117c3ab1ccf9755a7e3110546 | 5"),
+        ("a path before it", vec!["k: q.a.b\nq: { a: { b: 5 } }"], vec!["_.k"], "e0 c0 | db2936e250d3bb6a71549c7997f9a9b8edbed3fbdb613cbda152d8310b467f0a | 5"), // AMENDED 2026-12-18 for Q-185 (the store form): was a9c82c712c699112548558e852e3fcc365c7ed7117c3ab1ccf9755a7e3110546
         ("a local before it", vec!["k: ~p * 2\n~p: 5"], vec!["_.k"], "e0 c0 | 07ac3985d3da3ed8d2e7623e3dcfb255638d7a61413734c40fe2effb1364f950 | 10"),
         ("a function after", vec!["k: f 2\nf: (x -> x + 1)"], vec!["_.k"], "e0 c0 | d75bba9d2517778e7072805e81bedac305c532ccdd6ba623ad16f7a16517c649 | 3"),
         ("the name twice", vec!["k: p + 1\np: 1\np: 2"], vec!["_.k"], "e1 c1 |  | _"),
@@ -562,9 +562,9 @@ fn r3_a_reader_through_the_root_is_a_reader() {
     let cells = [
         ("a: [_.p]\nm: [a]", "7240c9d456b242b9338134c2b3ec21a8b4d273217b59887a54d26b6abc682e56"),
         ("a: [_.p | 1]\nm: [a]", "9b64df03f3b649a0f5857e4769bb43dc28c0a14d4b0c1646496f72f49082278e"),
-        ("a: [{ y: _.p }]\nm: [a]", "f8888f5424367492ccdd344933844826dfe0058a391d8aed117c08afb8fcebd2"),
+        ("a: [{ y: _.p }]\nm: [a]", "62dcaeac691ec1977aa58072a36c6fe45d7e113abc7dfa80f0fa7ecf01a373e3"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader in a record in a list is stored as the reader; was f8888f5424367492ccdd344933844826dfe0058a391d8aed117c08afb8fcebd2
         ("@T: [_.p]\nm: [@T]", "4d6517a58b9629721425856bbebb7150f2f5126ffae916830285a4678a0f45f5"),
-        ("a: [{ p: 2, y: _.p }]\nm: [a]", "25842506003ac72ceed4a2edbc0471091db1a0df5897da5119204b8953337d96"),
+        ("a: [{ p: 2, y: _.p }]\nm: [a]", "cb355c18590183a3d9ecce8d8809c680fbf98de1fbf214855ffe2856457dc6c4"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader in a record in a list is stored as the reader; was 25842506003ac72ceed4a2edbc0471091db1a0df5897da5119204b8953337d96
     ];
     for (src, want) in cells {
         for (label, text) in [("the reader first", format!("{src}\n{p}")), ("the name first", format!("{p}\n{src}"))] {
