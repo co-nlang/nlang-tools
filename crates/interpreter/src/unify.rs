@@ -671,7 +671,20 @@ impl Ouroboros {
 
     pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
         // P2a (store form): code read in its node binds no call's names.
-        if matches!(v, Value::Combo(_)) && node_scoped(v) {
+        // Q-186 (I-408): judged with the frames that stand for the record as
+        // the path they are written as: the record in the working set and the
+        // same record read back from HEAD print back alike.
+        let as_stored = match v {
+            // Not a record with spreads still pending: node_scoped does not
+            // look at them (a call's record spread in, a_recipe_that_met_a_write r16).
+            Value::Combo(c) if c.pending_spreads.is_empty() => {
+                let mut c2 = c.clone();
+                crate::value::frames_to_paths(&mut c2, c, &[String::from("~")]);
+                Some(Value::Combo(c2))
+            }
+            _ => None,
+        };
+        if as_stored.as_ref().is_some_and(node_scoped) {
             if let Ok(e) = nlang_parser::parse_stored_expr(&v.to_nlang(0)) {
                 return Some(e);
             }
@@ -784,7 +797,20 @@ impl Ouroboros {
         // horizon absorbed the write (`r: /f 5000` then `r: 7` answered
         // `already in HEAD`; `r: 7` then `r: /f 5000` lost the 7), or a side
         // that could not print back made the meet a refusal.
-        if (ha || hb) && a.content_hash() != b.content_hash() {
+        // Q-186 (I-408): a meet already waiting for the node is a set of
+        // conjuncts; a write meeting it takes the same normal form, so the
+        // same writes in any order are one root. Only when every conjunct is
+        // pure: two applications written alike are two (Q-126 clause 3).
+        let waiting = |v: &Value| {
+            matches!(v, Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)))
+        };
+        let pure_set = (waiting(&a) || waiting(&b)) && {
+            let mut all = Vec::new();
+            meet_sides(&a, &mut all);
+            meet_sides(&b, &mut all);
+            all.iter().all(|v| v.effect().is_pure())
+        };
+        if (ha || hb || pure_set) && a.content_hash() != b.content_hash() {
             // R-1: the same writes in any order are one root. The sides of
             // the meets this coordinate kept before are this meet's sides;
             // each once, in canonical order. What reads as a horizon comes
@@ -803,7 +829,10 @@ impl Ouroboros {
             let mut keyed: Vec<(bool, String, Value)> = Vec::new();
             let mut decided: Option<Value> = None;
             for v in sides {
-                let (read, horizon, v) = self.reads_world_or_horizon_full(&v);
+                let (read, horizon, forced) = self.reads_world_or_horizon_full(&v);
+                // Q-186 (I-408): with no horizon, a conjunct is met as written,
+                // as the same two writes meet when they come first.
+                let v = if ha || hb { forced } else { v };
                 if read || horizon {
                     keyed.push((!horizon, v.content_hash().to_string(), v));
                 } else {

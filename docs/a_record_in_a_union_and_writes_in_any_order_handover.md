@@ -120,16 +120,87 @@
 
 ### 8.1 射程逐項對照
 
+引擎從參考 `97b1e21` 抄兩個檔。下面是抄過來的程式在做的事。變異 mA–mM 沒有重跑。收回的 p1–p15 沒有加回去。
+
+*   **聯集裡的記錄**（`I-407`）。提交投影走進 `Value::Union` 時把 `IN_UNION` 加一（6230），離開再減（6235）。在聯集裡不呼叫 `frames_to_paths`（6219）。路徑名的是聯集那個座標，不是分支裡的記錄，所以那個記錄的框不寫成 `{ ~%__nlang_at: "r" }`。`project_meet_sides` 在 `IN_UNION` 非 0 時也不跑（5911）。
+
+*   **待交會值的正規形**（`I-408`，`meet_coordinate_`）。任一邊是 meet 框、而且攤平後每一項都是純的，走既有的 D127 R-1 正規形（807、813）：攤平、不讀宇宙的交會成一個值、讀宇宙的排序去重。沒有視界時，不讀宇宙的項用寫下的值交會，不用 `reads_world_or_horizon_full` 強制過的那個（835）。有一項帶效應就不進這條，兩次寫得一樣的施用不會被去重少做。
+
+*   **meet 框裡的記錄項**。投影在路徑上、且不在聯集裡時，`project_meet_sides`（5931）把 meet 框裡純的記錄項照「單獨提交在這條路徑」再投影一次；框裡又是 meet 的，同樣往下走。
+
+*   **印不印得回去**。`answer_syntax`（672）對沒有待展開項的記錄，先用 `frames_to_paths` 把代表它自己的框寫成路徑（682，路徑是 `~`），再交給既有的 `node_scoped`。判斷用換過框的那份，印回去仍是原來的 `to_nlang`。有待展開項的記錄不換框。`syntax_of` 沒有改；參考改過、量不出差、已收回。
+
+*   **展開一次**（`I-409`）。`scope_view`（6599）在框還有待展開項時，以（框指標、根指標、暫存指標、`memo_modes`）為鍵查 `SCOPE_VIEWS`（6617）。命中就回那次展開的記錄。未中才 `expand_combo_pending`，並把框、根、暫存的 `Arc` 一起留下，指標在這次觀測裡不會被重用（6638）。帶效應的展開也記。表超過 256 筆就整表清掉再放入（6640）。
+
+*   **快取什麼時候沒有**。`forget_kept_records`（681）清 `SCOPE_VIEWS`（692），與 Q-126 的視界一起。`clear_force_memo`（1799）在載入（1578）、提交開始（3799）、換成另一個 HEAD（4220）、squash 結束（4327）、refine（4648）呼叫它。投影一根的開頭也呼叫（5891）。
+
+*   **沒有改的入口**。成員寫入仍是 `member_frames_to_paths`（`injections.rs` 343）：寫進去的是那個記錄自己，不是「聯集座標上的分支」。`node_at`（6653）仍是路徑框讀節點，不展開 `...a`。`VIEWS_READ` 仍是 Q-126 的讀過的視界，這次只在同一支清除函式裡多清展開表。`syntax_of` 仍用舊的判斷。
+
 ### 8.2 順手改動（逐項指名）
+
+只這兩個檔，blob 與參考 `97b1e21` 相同。沒有跑 rustfmt。沒有改探針、規格、文法、夾具、`Cargo.toml`。oo 仍是 0.185.0。
+
+*   `crates/interpreter/src/lib.rs` `5e2e57ee7afb048b62147dd5dcea7d1828ed0bfe`。聯集計數、meet 框的投影、展開表。
+*   `crates/interpreter/src/unify.rs` `652aa5de6a30cfe8453edf8fcbf6db3d669f9e56`。`answer_syntax` 換框再判斷；純的待交會值走正規形，且沒有視界時不拿強制過的值。
+
+兩個檔合計與 `faeb25d..97b1e21` 的引擎差相同：104 行增、5 行刪。
 
 ### 8.3 工單哪裡是錯的
 
+工單「驗收關」是驗收方在參考上量的。下面是這次在 `gali-pc-26`、快照 `oo v0.185.0-1739-g8e6e0d5` 上量到的、與那一節不同的地方。全樹的通過數、`mcmp`、掃描份數、量尺與工單相同。
+
+*   `tcmp` 2 列，都變快：202（4.29→0.74，`shared fns N=2000` 的演化）、866（1.09→0.76，`record over a reference 2000` 的提交）。工單寫 1 列，202 是 5.11→0.89。沒有變慢超過 25％ 的列。
+*   `candclass`：只差根 5、步驟 15、讀數 1、其他 0。工單寫步驟 13、讀數差 1 列，沒有把只差根的 5 列分開寫。這 5 列是 440、467、631、632、649，讀數都是 `#nondet`，根不同。讀數那 1 列是 413，兩邊都是兩次 `#true ;; %effect: #nondet`，根不同。步驟 15 列：3 列版本字串、2 列表格的秒數、1 列亂數（756）、9 列只差提交雜湊，讀數相同。
+*   三支成本探針 19.62／13.96／13.37 秒。工單的參考是 20.01／13.84／13.23，v0.185.0 交付時 19.67／13.94／13.27。本探針單獨 7.39 秒，全樹裡 7.58 秒。工單的參考是 7.51 秒。
+*   r3 的提交秒數探針在通過時不印。另用這支快照、與探針同一份 N=2000 原文量：純的展開提交 0.41 秒，對照 0.53 秒；帶寫檔欄位 0.46 秒，對照 0.52 秒。兩邊都在 2 倍加 1 秒以內。v0.185.0 校準是 18.7／39.2 秒對 0.53 秒。
+
+四十份掃描差的 5 份與工單點名的同一批，見 8.4。沒有第 6 份。
+
 ### 8.4 工單指名要你回答的問題
+
+Q1。入口的分類在 8.1。改了的是提交投影（聯集、meet 框裡的純記錄項）、`meet_coordinate_`、`answer_syntax`、`scope_view` 的展開表，以及清除那張表的 `forget_kept_records`。成員寫入、`node_at`、`syntax_of` 沒有改，理由在 8.1。
+
+Q2。正規形只在每一項都是純的時候做。r2 第 4 形是字面 `{ k: 1 }`、帶寫檔欄位的記錄、別名 `c`。寫檔那一項不是純的，`pure_set` 為假，不攤平、不去重。三種寫法仍同根、1 位元組，是因為 meet 框裡純的記錄項在投影時照單獨提交來寫，而且 `answer_syntax` 換框之後工作集與讀回判得一樣，書寫順序不再改存法。去重若擴到帶效應的項，兩次寫得一樣的施用會少做一次（Q-126 第 3 條）。這一形的效應是一個欄位、做一次，不是兩次施用。探針裡沒有一形需要把帶效應的項放進正規形。這次沒有重跑 mC、mE。
+
+Q3。展開表在 `forget_kept_records` 清掉。一個行程裡下一次提交、載入、refine、換成另一個 HEAD、或開始投影另一根，表是空的，上一次的展開不會被下一次拿去用。表裡留的是展開後的記錄，不是「這個效應已經做過」的計數；做過的效應仍由 Q-126 的 `OBSERVED` 記，清除時留下 `did` 的那些，既有的「一個欄位一次觀測做一次」不變。mK 不清表而探針仍綠，是因為那一形在一次觀測裡量完，repl 一行也是一次觀測，而且那一形不讀宇宙、不做效應，舊的表碰不到下一次。這次仍照參考在每次上述邊界清掉。帶效應的展開也進表；只收純的那一版，參考量過仍是幾十秒，已收回。
+
+Q4。身分紅線與 v0.185.0 逐行相同（版本行除外）：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`，`q: { a: 1 + 1 }` `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，`encoding=12`。IO 鏈兩邊 `N=2000 rc=0 root=577a47a8feb1021a`。`cand181` 裡根不同而讀數相同的，是上面的 5 列 `#nondet` 與 413，不是 §2 以外的新根。
+
+成本與 r3 的秒數在 8.3。`cand181` 兩份各 1112 行，同時跑。`mcmp` 0 列。`tcmp` 2 列，見 8.3。由收變拒 0，由拒變收 0。印了 `bytes N` 的 117 列，`N` 兩邊相同。
+
+四十份掃描對 `acc/tmp/*_acc185.txt`，去掉 `\d+\.\d+s` 之後逐行比。40 份裡 35 份相同。5 份差：
+
+*   `q103` 的 outside：`r: ({ s: p } & { p: 5 }) | { s: 0 }` 從 `s: _`、根 `420fe6709aa9747e` 變成 `s: 5`、根 `3c1be65ef2a5a617`。聯集讀回，§2 的根移動。
+*   `q118`：展開 N=8000，v0.185.0 提交 rc 124、沒有讀數；這次 rc 0，讀 `8000`，根 `a1de8eaab3e6ef1d`。§1 的展開成本。
+*   `hunt5`：`n1` 六種順序收成一顆 `549752d6`，兩種原先讀 `_` 的讀成 `3` 與 `2`；`n2` 一顆 `3316b8cc`；`n3` 一顆 `549752d6`，原先讀 `_` 的同樣讀對。`inv94` 的點號寫是同一顆 `3316b8cc`，讀數 `_.r.b => 2` 不變。三方交會，§2。
+*   `q117` 兩格（effect then reader、effect reader same file）：中間雜湊與根不同，行尾的讀數仍是 `2`。工單把這兩格歸在歷次的 nondet。這次沒有用 v0.185.0 再跑這兩格。
+
+量尺：`--closed-only`，1024 個程式、26848 個排程。`classify0` 封閉程式的最嚴重標籤全是 0，G′ 合併拒收 8，dangling 0。`compare0.py` 對 `/home/gali/nlang-baselines/acc/q184/o_all_q185r1.jsonl`：`programs in both 1024; worse 0`。轉移：1016 same→same、8 refused→refused。
 
 ### 8.5 探針
 
+沒有改探針。`a_record_in_a_union_and_writes_in_any_order_probe_test.rs` blob 仍是 `b0ae41e34d47748e7a2843cdadfc46e4d0131f48`（訂單 `8e6e0d5`，探針提交 `022203c`）。同一提交裡 `a_record_on_the_way_is_not_copied` 的改釘留在那個提交，這次不再動。沒有 `#[ignore]`。
+
+單獨跑：`cargo test --release --offline -p oo --test a_record_in_a_union_and_writes_in_any_order_probe_test -- --test-threads=8`，3 通過、0 失敗，7.39 秒。全樹裡同一套 3 通過、0 失敗、7.58 秒。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始 937G、已用 158G、空 733G；結束已用 158G、空 732G。鏈 2026-12-20T21:56:46+08:00 起，全樹 21:57:33–22:10:29，警告 22:10:29，conformance 22:10:47，紅線與 IO 22:11:03，cand 22:12:06，量尺 22:25:06，掃描 22:38:20，結束 `DONE` 22:42:07。`ulimit -v 16000000`。一次只有一個 cargo 用這份 `target/`。v0.185.0 的 `cargo check` 用驗證工作樹自己的 `target/`。
+
+訂單 `8e6e0d5da93fc0f33b7bfcc291055c27b1dcaec3`。`git describe` 在乾淨訂單上是 `v0.185.0-1739-g8e6e0d5`。快照在索引還乾淨時烤上這個字，沒有 `+`，然後才把兩個檔放回索引。快照 `/home/gali/tmp/q186/oo`，inode `36852308`，sha256 `925cbadc6bd674eb0cf638a362a50fe622b52856d5583c656e1eb97d4179f230`，印 `oo v0.185.0-1739-g8e6e0d5`。極點 `/home/gali/nlang-baselines/v0.185.0-verify/target/release/oo`，inode `35160676`，sha256 `25a16de555beee7aa4e96a4880cfed55fac0d65d1086b546799ec22d579222e5`，印 `oo v0.185.0`。結束時再對過，仍是這組。參考 worktree `/home/gali/nlang-baselines/q186-ref` 仍是 `97b1e21f470925f5458e9d6120f8cf9d07497b0f`，乾淨，沒有 stash、reset、checkout。沒有推。沒有改父倉庫。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast` rc 0。`sum_tree`：345757 位元組、8171 行、results 377、failed_result_lines 0、running 374、doc 3、通過 3232、失敗 0、忽略 0。效應次數：`a_field_read_again_is_done_once` 3／2.61 秒，`a_record_written_four_times` 4／7.14 秒，`an_effect_in_a_spread_is_done_once` 3／2.82 秒，`two_effects_written_alike` 7／2.24 秒。Q-185 探針 8 通過、6.60 秒。三支線性成本：`a_coordinate_that_redoes_the_rest` 4 通過 19.62 秒，`a_label_that_went_one_reader_deep` 5 通過 13.96 秒，`a_name_read_before_it_was_written` 4 通過 13.37 秒。
+
+`cargo check --release --offline -p oo -p nlang-interpreter -p nlang-parser` 與 `--target x86_64-pc-windows-gnu` 都是 0 error。對極點自己的 target：Linux 41／41，multiset 相同、順序相同，`warning:` 21／21，error 0。Windows 43／43，`warning:` 22／22，error 0。摘要兩邊相同：Linux interpreter 18 條警告、`cargo fix` 13，oo 1；Windows interpreter 19、`cargo fix` 14，oo 1。
+
+conformance 三個新的空目錄：plain、`OO_Q170_SHADOW=1`、`=2`，各 213／213，rc 0，前後 `ls -A` 都是 0。三份紀錄裡沒有 `shadow` 字樣。
+
+身分紅線、IO、`cand181`、掃描、量尺見 8.4。r3 見 8.3。
+
 ### 8.7 你認為需要改規格之處
+
+這張不另開規格句。依據已是 `SPEC_10` §2.3.1 的 Q-105 款：任何分組、任何書寫順序同讀數、同根。三處是 v0.185.0 沒守住的地方。規格正文這次沒有改。
+
+仍不在射程、量測也沒有修的：`I-410`（讀環境的欄位被展開，一個檔與每筆都提交的根不同）、`I-334`、`I-404`、`I-406`、`I-069`、`I-402`。量尺的 8 個 G′ 合併拒收兩邊都拒。
 
 ## 9. 驗收（驗收方填）
