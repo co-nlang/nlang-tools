@@ -173,6 +173,15 @@ thread_local! {
     /// Q-185: the record whose fields the commit projection is projecting.
     static PROJ_NODE: std::cell::RefCell<Option<std::sync::Arc<ComboVal>>> = const { std::cell::RefCell::new(None) };
     /// P2a (store form): the node a path frame stands for, per universe read.
+    /// Q-186 (I-407): how many unions the commit projection is inside. A record
+    /// in a union is not the node its path names, so its frames are not path frames.
+    static IN_UNION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Q-186 (I-409): a frame's pending spreads expanded, per frame, universe and
+    /// evaluation modes, for one observation (Q-126 clause 2: a written field is one
+    /// value): cleared with the Q-126 memo. The frame is held so its address is not
+    /// reused while it is a key.
+    #[allow(clippy::type_complexity)]
+    static SCOPE_VIEWS: std::cell::RefCell<std::collections::HashMap<(usize, usize, usize, u16), (std::sync::Arc<ComboVal>, std::sync::Arc<ComboVal>, std::sync::Arc<ComboVal>, Option<std::sync::Arc<ComboVal>>)>> = std::cell::RefCell::new(std::collections::HashMap::new());
     static NODE_AT: std::cell::RefCell<std::collections::HashMap<(String, usize, usize), (std::sync::Arc<ComboVal>, std::sync::Arc<ComboVal>, Option<std::sync::Arc<ComboVal>>)>> = std::cell::RefCell::new(std::collections::HashMap::new());
     /// Q-131: while a commit projects its root, each record's coordinate in
     /// it, and the records on the path being forced.
@@ -680,6 +689,7 @@ fn q170_check(new: &Value, old: &Value, segments: &[String]) {
 /// they hold it). What an effect gave stays.
 fn forget_kept_records() {
     VIEWS_READ.with(|m| m.borrow_mut().clear());
+    SCOPE_VIEWS.with(|m| m.borrow_mut().clear());
     OBSERVED.with(|m| {
         let mut m = m.borrow_mut();
         for o in m.values_mut() {
@@ -5896,6 +5906,13 @@ impl Ouroboros {
             PROJECTING.with(|p| p.borrow_mut().push((n, at)));
         }
         let out = self.project_for_commit_at(val, parent, ctx);
+        // Q-186 (I-408): the record sides of a meet waiting for the node, as
+        // committed alone and read back.
+        let out = if IN_UNION.with(|c| c.get()) == 0 && !PROJ_PATH.with(|p| p.borrow().is_empty()) {
+            self.project_meet_sides(out, ctx)
+        } else {
+            out
+        };
         if node.is_some() {
             PROJECTING.with(|p| p.borrow_mut().pop());
         }
@@ -5906,6 +5923,34 @@ impl Ouroboros {
         CELL_SEEN.with(|m| m.borrow_mut().clear());
         }
         out
+    }
+
+    /// Q-186 (I-408): a meet waiting for the node, stored at the path being
+    /// projected: each pure record side is written as that record committed
+    /// alone at this path is (and read back), a side that is such a meet likewise.
+    fn project_meet_sides(&self, v: Value, ctx: &mut EvalContext) -> Value {
+        match v {
+            Value::Thunk { expr, mut closure, context, effect }
+                if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) =>
+            {
+                let mut f = (*closure[0]).clone();
+                let keys: Vec<String> = f.local.keys().cloned().collect();
+                for k in keys {
+                    let side = f.local.shift_remove(&k).unwrap_or(Value::Top);
+                    let side = match side {
+                        Value::Combo(c) if Value::Combo(c.clone()).effect().is_pure() => {
+                            self.project_for_commit(Value::Combo(c), None, ctx)
+                        }
+                        other => self.project_meet_sides(other, ctx),
+                    };
+                    f.local.insert(k, side);
+                }
+                *f.cache_id.write().unwrap() = None;
+                closure[0] = std::sync::Arc::new(f);
+                Value::Thunk { expr, closure, context, effect }
+            }
+            other => other,
+        }
     }
 
     /// P2e (store form): a value the literal arm could not build is forced
@@ -6171,7 +6216,9 @@ impl Ouroboros {
                         // before Q-144 / Q-183 would rewrite them.
                         let at = PROJ_PATH.with(|p| p.borrow().clone());
                         PROJ_NODE.with(|n| *n.borrow_mut() = outer_node);
-                        crate::value::frames_to_paths(&mut new_c, &node, &at);
+                        if IN_UNION.with(|c| c.get()) == 0 {
+                            crate::value::frames_to_paths(&mut new_c, &node, &at);
+                        }
                         crate::value::frames_take_answers(&mut new_c, &node);
                         Value::Combo(new_c)
                     }
@@ -6179,10 +6226,13 @@ impl Ouroboros {
                 }
             }
             Value::Union(branches) => {
+                // Q-186 (I-407): the path names the union, not a record in it.
+                IN_UNION.with(|c| c.set(c.get() + 1));
                 let mut out = Vec::with_capacity(branches.len());
                 for b in branches {
                     out.push(self.project_for_commit(b, None, ctx));
                 }
+                IN_UNION.with(|c| c.set(c.get() - 1));
                 Value::Union(out)
             }
             Value::Range { start, end, step } => Value::Range {
@@ -6564,6 +6614,15 @@ impl Ouroboros {
         if busy {
             return frame;
         }
+        let key = (
+            id,
+            std::sync::Arc::as_ptr(&ctx.root) as usize,
+            ctx.staged.as_ref().map(|s| std::sync::Arc::as_ptr(s) as usize).unwrap_or(0),
+            memo_modes(),
+        );
+        if let Some(hit) = SCOPE_VIEWS.with(|m| m.borrow().get(&key).map(|e| e.0.clone())) {
+            return hit;
+        }
         EXPANDING_FRAMES.with(|s| s.borrow_mut().push(id));
         let out = self.expand_combo_pending((*frame).clone(), ctx);
         EXPANDING_FRAMES.with(|s| {
@@ -6573,7 +6632,18 @@ impl Ouroboros {
             }
         });
         match out {
-            Value::Combo(c) => std::sync::Arc::new(c),
+            Value::Combo(c) => {
+                let out = std::sync::Arc::new(c);
+                let (root, staged) = (ctx.root.clone(), ctx.staged.clone());
+                SCOPE_VIEWS.with(|m| {
+                    let mut m = m.borrow_mut();
+                    if m.len() > 256 {
+                        m.clear();
+                    }
+                    m.insert(key, (out.clone(), frame.clone(), root, staged));
+                });
+                out
+            }
             _ => frame,
         }
     }
