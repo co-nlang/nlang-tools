@@ -3240,10 +3240,18 @@ impl Universe {
                     !Self::pin_moves(engine, root, standard, &injection.combo, &injection.pin_coords)
                 }
                 _ => {
-                    engine
-                        .unify_universe_in_write(root.clone(), injection.combo.clone())
-                        .content_hash()
-                        == at_head
+                    let met = engine.unify_universe_in_write(root.clone(), injection.combo.clone());
+                    met.content_hash() == at_head
+                        // Q-187: or what the commit would store is HEAD's (only
+                        // when HEAD has every key the member writes).
+                        || match (&head, met) {
+                            (Some((hroot, standard)), Value::Combo(m)) if !writes_a_new_key(&root, &injection.combo) => {
+                                let a = Self::stored_as(engine, hroot, standard, m);
+                                let b = Self::stored_as(engine, hroot, standard, root.clone());
+                                a.is_some() && a == b
+                            }
+                            _ => false,
+                        }
                 }
             };
             if held {
@@ -3306,6 +3314,30 @@ impl Universe {
             }
         }
         Ok(engine.store.get_head(base_dir)?)
+    }
+
+    /// Q-187: the root a commit of `m` would store, judged as bookkeeping
+    /// (as `pin_moves` observes); `None` when storing it would do an effect.
+    fn stored_as(engine: &Ouroboros, head_root: &ComboVal, standard: &ComboVal, m: ComboVal) -> Option<ContentHash> {
+        let mut ctx = crate::EvalContext::new(m.clone()).with_standard_root(standard.clone());
+        ctx.memo_enabled = false;
+        ctx.preserve_refs = true;
+        let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
+        let judging = crate::JUDGING.with(|c| c.replace(true));
+        let out = crate::bookkeeping(|| engine.project_for_commit(Value::Combo(m), Some(&Value::Combo(head_root.clone())), &mut ctx));
+        crate::JUDGING.with(|c| c.set(judging));
+        let would = crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped;
+        crate::EFFECTS_SKIPPED.with(|c| c.set(skipped));
+        if would {
+            return None;
+        }
+        match out {
+            Value::Combo(r) => match crate::dispatch::canonical_bodies(Value::Combo(r)) {
+                v @ Value::Combo(_) => Some(v.content_hash()),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// HEAD's commit root and the standard root it was committed with.
@@ -5974,4 +6006,16 @@ pub fn reads_tops(field: &Field) -> std::collections::HashSet<String> {
         .into_iter()
         .map(|n| n.trim_start_matches('/').to_string())
         .collect()
+}
+
+/// Q-187: whether `w` writes a key `root` does not have, at any depth of records.
+fn writes_a_new_key(root: &ComboVal, w: &ComboVal) -> bool {
+    w.data.iter().any(|(k, v)| match root.data.get(k) {
+        None => true,
+        Some(Value::Combo(r)) => match v {
+            Value::Combo(c) => writes_a_new_key(r, c),
+            _ => false,
+        },
+        Some(_) => false,
+    })
 }

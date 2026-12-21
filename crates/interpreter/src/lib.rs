@@ -109,6 +109,10 @@ thread_local! {
     /// 0 below a coordinate. A coordinate that reads the universe keeps the
     /// meet of its writes' syntax, read where it is read.
     pub(crate) static DEFER_RECIPES: std::cell::Cell<u8> = std::cell::Cell::new(0);
+    /// Q-187: while a root is projected, each record of it and each record met
+    /// into one, by node id: the path it is written at.
+    pub(crate) static MET_HOMES: std::cell::RefCell<std::collections::HashMap<u64, Vec<String>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
     /// D113: set while the universe's own writes meet. Their meets are
     /// bookkeeping and spend no fuel; a definition forced on the way is an
     /// observation and is metered (`force_recursive` clears this).
@@ -5868,6 +5872,13 @@ impl Ouroboros {
         parent: Option<&Value>,
         ctx: &mut EvalContext,
     ) -> Value {
+        // Q-187 (I-408, I-334): a field's conjuncts in one normal form.
+        let val = if IN_UNION.with(|c| c.get()) == 0 && !PROJ_PATH.with(|p| p.borrow().is_empty()) {
+            let at = PROJ_PATH.with(|p| p.borrow().clone());
+            self.canon_conjuncts(val, &at, ctx).0
+        } else {
+            val
+        };
         // Q-131: a record being projected, at its coordinate.
         let node = match &val {
             Value::Combo(c) if c.node_id != 0 => Some(c.node_id),
@@ -5892,6 +5903,24 @@ impl Ouroboros {
                 let mut homes = HashMap::new();
                 walk(c, &mut Vec::new(), &mut homes);
                 HOMES.with(|h| *h.borrow_mut() = homes);
+                // Q-187: and the records met into each.
+                fn walk_met(c: &ComboVal, at: &mut Vec<String>, homes: &mut HashMap<u64, Vec<String>>) {
+                    for id in std::iter::once(c.node_id).chain(c.merged_from.iter().copied()) {
+                        if id != 0 {
+                            homes.entry(id).or_insert_with(|| at.clone());
+                        }
+                    }
+                    for (k, v) in c.data.iter() {
+                        if let Value::Combo(cc) = v {
+                            at.push(k.clone());
+                            walk_met(cc, at, homes);
+                            at.pop();
+                        }
+                    }
+                }
+                let mut met = HashMap::new();
+                walk_met(c, &mut Vec::new(), &mut met);
+                MET_HOMES.with(|h| *h.borrow_mut() = met);
             }
             // Q-138: what a coordinate reads is kept for this root only.
             COORDS.with(|m| m.borrow_mut().clear());
@@ -5918,6 +5947,7 @@ impl Ouroboros {
         }
         if top {
             HOMES.with(|h| h.borrow_mut().clear());
+            MET_HOMES.with(|h| h.borrow_mut().clear());
             PROJECTING_ROOT.with(|c| c.set(false));
             COORDS.with(|m| m.borrow_mut().clear());
         CELL_SEEN.with(|m| m.borrow_mut().clear());

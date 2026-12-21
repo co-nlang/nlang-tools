@@ -138,16 +138,102 @@ v0.186.0 分開的 7 形：`3 lit,reader,path`、`3 lit,app,reader`、`3 lit,dot
 
 ### 8.1 射程逐項對照
 
+引擎從參考 `884502b` 抄四個檔。下面是抄過來的程式在做的事。變異 mA–mP 沒有重跑。收回的 r1–r29 沒有加回去。mC、mD 兩道都留著，見 Q3。
+
+*   **提交投影的正規形**（`I-408` 剩下的根、`I-334` 的記錄那一句）。`project_for_commit`（5869）在路徑不空、且 `IN_UNION` 為 0 時，先走 `canon_conjuncts`（5876、函式 539）。值是 meet 框或一句 `&` 才攤平（`split_conjuncts` 2810）。全是記錄項就存合成的記錄；否則存一句 `&` 語法，合成的記錄先照單獨提交在這條路徑投影（694，bookkeeping），封閉純而答原子的欄位換成原子（`closed_fields_answered` 753），再 `answer_syntax`（705）。印不回就退回 meet 框，依雜湊排序（719）。讀名字的項在閉包沒有框綁住那個名字、或綁住的框是上層節點（`MET_HOMES` 114，根投影時走一遍，5907）時，寫成上層節點的路徑框（`code_conjunct` 2858）；框綁的是欄位自己的鍵就放棄（2879），這是 `I-412`，沒有另做。已決定、非記錄、其中有原子的，交會成一個值（617，D127 R-1）；沒有原子就照寫下的存。
+
+*   **meet 框的兩側**。`project_meet_sides`（5961）沒有改。正規形之後仍會走到（5940）：印不回而留下的 meet 框，純的記錄項還是照單獨提交再投影。正規形收成記錄或一句 `&` 語法時，這一側沒有 meet 框，原樣通過。
+
+*   **宇宙交會的三條路照舊**。`meet_coordinate_`（1058）的 D127 正規形（1080、1086）、留語法（1306 一帶的 `keeps_its_syntax`）、Q-147 效應那條（1131、1601）沒有改。P2b 多一臂（1240）：封閉、純、不讀名字、建置時沒有略過效應、算出記錄的施用，也當成記錄側。字面記錄仍走原來的臂。
+
+*   **直接建 meet 框的四處沒有改**。一筆字面裡同鍵讀名字：`eval.rs` `merge_field_into`（1017）。兩個記錄逐欄位：`universe.rs` `meet_record`（5627）。從 meet 框剝掉一個節點再掛回去：`universe.rs`（5950）。根與暫存疊在同一條路徑：`lib.rs`（6716）。它們存的仍是 meet 框；同一個欄位的形是提交投影攤平之後才定的。`eval.rs` 4014 是效應來源的讀者組起來，不是這四處；那種值不純或帶效應配方，正規形會放棄。
+
+*   **`answer_syntax`（945）沒有改**。Q-186 換框再判斷仍在。正規形印回時用它，存下的表達式仍是原來的 `to_nlang`。有待展開項的記錄仍不換框。
+
+*   **D84 (i)**。`proposals_at`（3215）在記憶體裡的交會與 HEAD 不同、而這筆寫入的每個鍵 HEAD 都有（`writes_a_new_key` 6012 為假）時，比兩邊「提交會存的根」（`stored_as` 3321，bookkeeping；會做效應就當比不成）。這是再寫一次不產生新提交的那一處（r4）。`head_if_it_holds`（3279）沒有改：參考在提交端也比存的根（mS），插樁看得到、量不出差，已收回。
+
+*   **原子字面的成本**。`atom_as_written` 改成 `pub(crate)`（`value.rs` 1600）。正規形裡原子字面直接是那個原子（583），不建 `eval_context`。D84 的比較只在 HEAD 已有每個鍵時做。
+
 ### 8.2 順手改動（逐項指名）
+
+只這四個檔，blob 與參考 `884502b` 相同。沒有跑 rustfmt。沒有改探針、規格、文法、夾具、`Cargo.toml`。oo 仍是 0.186.0。
+
+*   `crates/interpreter/src/lib.rs` `39cee9c9be586d161a347f9f002591feb0493f19`。`MET_HOMES`，以及投影入口先做正規形。
+*   `crates/interpreter/src/unify.rs` `9e85ed723f15b4f9893014bf5920290153736556`。`canon_conjuncts` 與 P2b 的施用臂。
+*   `crates/interpreter/src/universe.rs` `bcb392a4767caaba18a189ab6fd6567f358cec16`。`proposals_at` 比存的根，`stored_as`。
+*   `crates/interpreter/src/value.rs` `ebc5356cb2ec18563f3fb23dbf95503f55b1b931`。`atom_as_written` 對同 crate 可見。
+
+四個檔合計與 `dca6c04..884502b` 的引擎差相同：496 行增、6 行刪。
 
 ### 8.3 工單哪裡是錯的
 
+工單「驗收關」是驗收方在參考上量的。下面是這次在 `gali-pc-26`、快照 `oo v0.186.0-1745-g88e3f20` 上量到的、與那一節不同的地方。全樹的通過數、`mcmp`、`tcmp`、掃描份數、量尺與工單相同。
+
+*   本探針單獨 5 通過、37.39 秒，全樹裡 5 通過、37.65 秒。工單的參考是 37.86 秒。
+*   三支成本探針 19.52／13.87／13.30 秒。工單的參考是 19.43／13.81／13.49。
+*   `candclass` 步驟 17 列，工單寫 16 列。多的一列是 816：`k: 7 & 5`，兩邊讀數都是 `_.k => _|_ ;; %cause: #conflict`，只差提交雜湊。其餘與工單同一批：版本字串 148、156、171；計時表 369、370；亂數 756；提交雜湊 812、813、814、815、817、820、821、822、823（讀數相同）；825 的 ⊥ 訊息由 `7 vs 5` 變成 `5 vs 7`（§2）。
+*   `candclass` 把 72、73 放在讀數差，是因為那兩列在根之前就有方括號，分類器把根算進方括號。兩邊行尾都是 `{ k: 3 r: 9 }`，只差根（`4d745b6bcb41` → `5504dc5f8c8c`）。與工單「72、73 只差根」相同。
+
 ### 8.4 工單指名要你回答的問題
+
+Q1。分類在 8.1。改了的是提交投影的正規形、P2b 的一臂、`proposals_at` 的存根比較、原子字面不建求值情境。交會時的三條路、`project_meet_sides`、`answer_syntax`、直接建 meet 框的四處、`head_if_it_holds` 沒有改。根上的投影路徑是空的，正規形不在那裡做；兩個聯集寫成一句 `&` 在演化時就分配、分開寫仍是語法，這是 §6 留在 `I-334` 的那一形，參考收回過，這次也沒做。
+
+Q2。下列情形 `canon_conjuncts` 把原值退回，不寫新的形，所以效應次數與位元組數保持寫下的那一份：
+
+*   整份不純，或不是 meet（547）。
+*   兩項寫得一樣、又讀名字，而且不是一條裸路徑（561）。裸路徑不施用，合成一個；讀名字的不去重，兩次寫得一樣的施用仍是兩次（Q-126 第 3 條）。
+*   有一項不純，或 `holds_an_effect_recipe`（570）。
+*   是視界（577）。
+*   建置這一項時略過了效應（587）。
+*   建成的記錄還有待展開，或本身帶效應配方（592）。
+*   聯集逐格強制時略過了效應（603）。
+*   合成的記錄印回前的投影略過了效應（695）。
+*   讀者的框綁著它讀的名字，而那個框不是上層節點；綁的是欄位自己的鍵也在這裡放棄（`code_conjunct` 2874、2879）。
+
+§6 那三個帶效應的形是同一組放棄：寫檔的施用不是純的、建置會略過效應；原地 lambda 帶效應配方或不純；兩個寫得一樣的原地 lambda 讀名字，561 不去重，所以位元組數仍隨分組是 1 或 2。這次沒有為它們加正規形，也沒有在探針外再量那三形。探針 r5 綠，正規形沒有拿走讀者、兩次施用、或 pin 之後的拒收。
+
+Q3。兩道都留著。mC 是 587：建置時略過效應就退回原值，不把那一項收成記錄或原子。mD 是 570：`holds_an_effect_recipe` 的項同樣退回，不在正規形裡強制它（強制時效應讀 `_`，Q-147 的註記）。印回那一道（695）是合成記錄自己的投影，擋的是已經收進來的記錄，不是這兩道的替代。參考的插樁是兩者在矩陣裡觸發 6 次、8 次，隨後又被 695 退回，所以拿掉任一道探針仍綠。這次沒有重跑 mC、mD，也沒有另給一形；留下兩道是為了在印回之前就不強制、不收成記錄。
+
+Q4。身分紅線與 v0.186.0 逐行相同（版本行除外）：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，`q: { a: 1 + 1 }` `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`，`f: (x -> x + 1)` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，`k: { a: 1, _: 9 }` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，layout 9，`encoding=12`。IO 鏈兩邊 `N=2000 rc=0 root=577a47a8feb1021a`。
+
+成本秒數在 8.3。`cand181` 兩份各 1112 行，同時跑。`mcmp` 0 列。`tcmp` 0 列。由收變拒 0，由拒變收 0。印了 `bytes` 的 117 列，沒有由拒變收。`candclass`：只差根 8、步驟 17、讀數 4、其他 0。只差根的 8 列：42（`s:{r:c}` 再寫 `s:{r:{k:1}}`，讀數 `{ b: 2 k: 1 }`）、440、467、631、632、649（讀數都是 `#true ;; %effect: #nondet`）、517（`I-334` 一句 `&`，讀數 `5`）、1096（一格呼叫箭頭，讀數仍是 `_|_ ;; %cause: #conflict`）。讀數 4 列：72、73 實為只差根，見 8.3；413 兩邊都是 `#true ;; %effect: #nondet`，根不同；922 由 `#blur #fuel_exhausted` 變成 `2999`，§2 同一個鍵寫兩次不再付兩次。步驟 17 列見 8.3。這些根都在 §2：同一欄位幾筆寫入、或一句 `&`，讀數不變、存的根換了；922 與 825 是工單點名的兩列。1096 的讀數沒有換。
+
+四十份掃描對 `acc/tmp/*_acc186.txt`，去掉 `\d+\.\d+s` 之後逐行比。40 份裡 33 份相同。7 份差，讀數都相同，只差根，或是歷次的 nondet：
+
+*   `q99/recon` 兩格：`r: 5 & @T` 讀 `5`，根 `b16011d3` → `c0d62146`；`@IntBox` 那一格讀數仍是 `[42, { value: _|_ ;; %cause: #conflict }]`，根 `0ef2c295` → `7dc9c0a1`。一句 `&`，§2。
+*   `q103/outside` 兩格：`r: { p: @int, s: p + 1 }` 再寫 `r: { p: 5, s: @int }`，讀 `{ p: 5 s: 6 }`，根 `54313ec61fe3de2e` → `7168f82172d6ef15`；`r: q & { ~s: _, peek: ~s }`，讀 `{ a: 2 peek: 1 }`，根 `c7dcfa7f2fcffcc1` → `4275d0c6a29f5f58`。§2。
+*   `q104/univ`：分開寫 `h: { r: <<k>> }`、`h: { k: 5 }` 的根本來就是 `80e9833040d178d6`；一句 `&` 從 `ef8b6f8fbdc1ae5b` 收成同一顆。讀數都是 `_.h.r → 5`。§2，`I-334`。
+*   `q106/recon`：`h: { k: @int, r: k & 7 }` 再寫 `h: { k: 5 }`，讀數仍是衝突與 `7`，E2／E3 的根 `4b3c789c` → `ee125f29`。§2。
+*   `q118/outside` 模式交會三格：N=2000 兩格讀 `1999`，根 `698e2d69a85762f6` → `64aeb9fbba090613`；N=8000 讀 `7999`，根 `e36069ce5fe9f222` → `7068b0f3f4140eea`。§2。
+*   `hunt5`：讀數沒有換。`n1` 六種順序與 `n3` 六種點號寫收成一顆 `5cdb85fc`（v0.186.0 是 `549752d6`）。`n2&` 是 `3316b8cc`。`n5` 先寫 `c` 與一句 `&` 收成一顆 `d4520c3d`。`n6` `8319e298`、`n7` `46a508ba`、`n8` `84950557`、`n9` `63a06f42`、`n10` `657cfff9`，各形自己的兩種寫法仍是同一顆。工單寫 `n2&` 與點號寫收成 `3316b8cc`；這次 `n2&` 是那一顆，`n1`／`n3` 是另一顆 `5cdb85fc`。
+*   `q117` 兩格（effect then reader、effect reader same file）：中間雜湊與根不同，行尾的讀數仍是 `2`。工單把這兩格歸在歷次的 nondet。這次沒有用 v0.186.0 再跑這兩格。
+
+量尺：`--closed-only`，1024 個程式、26848 個排程。`classify0` 封閉程式的最嚴重標籤全是 0，G′ 合併拒收 8，dangling 0。`compare0.py` 對 `/home/gali/nlang-baselines/acc/q186/o_all_q186ref.jsonl`：`programs in both 1024; worse 0`。轉移：1016 same→same、8 refused→refused。
 
 ### 8.5 探針
 
+沒有改探針。`a_field_s_writes_have_one_normal_form_probe_test.rs` blob 仍是 `c981e9bc46037d172c67664b4c6d25217f8e26f6`（訂單 `88e3f20`，探針提交 `4ddc440`）。同一個探針提交裡 8 個舊探針檔的 28 顆釘與那一句 ⊥ 訊息留在那個提交，這次不再動。沒有 `#[ignore]`。
+
+單獨跑：`cargo test --release --offline -p oo --test a_field_s_writes_have_one_normal_form_probe_test -- --test-threads=8`，5 通過、0 失敗，37.39 秒。全樹裡同一套 5 通過、0 失敗、37.65 秒。
+
 ### 8.6 數字
 
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始與結束都是 937G、已用 162G、空 728G。鏈 2026-12-21T19:29:35+08:00 起，探針 19:30:12，全樹 19:30:51–19:44:28，警告 19:44:28，conformance 19:44:46，紅線與 IO 19:45:03，cand 19:46:06，量尺 19:59:03，掃描 20:12:20，結束 `DONE` 20:16:11。`ulimit -v 16000000`。一次只有一個 cargo 用這份 `target/`。v0.186.0 的 `cargo check` 用驗證工作樹自己的 `target/`。`cand181` 是兩個行程同時跑。
+
+訂單 `88e3f2091e3960c791f4bfca4be0c4201545586e`。`git describe` 在乾淨訂單上是 `v0.186.0-1745-g88e3f20`。快照在索引還乾淨時烤上這個字，沒有 `+`，然後才把四個檔放回索引。快照 `/home/gali/tmp/q187/oo`，inode `36867257`，sha256 `2207a488fecadd9c548a1221e5d53369059271d92654e15d4bc62bbea48d2d6d`，印 `oo v0.186.0-1745-g88e3f20`。極點 `/home/gali/nlang-baselines/v0.186.0-verify/target/release/oo`，inode `36864327`，sha256 `7d62414ee7fa958a86d3c521e49d6e9100e1e5b7ac0a7985e9c4f2a3a348331e`，印 `oo v0.186.0`。結束時再對過，仍是這組。參考 worktree `/home/gali/nlang-baselines/q187-ref` 仍是 `884502bec223f2941c8b15b0084e136f29e6a74f`，乾淨，沒有 stash、reset、checkout。沒有推。沒有改父倉庫。
+
+全樹 `cargo test --release --offline --workspace --no-fail-fast` rc 0。`sum_tree`：346279 位元組、8182 行、results 378、failed_result_lines 0、running 375、doc 3、通過 3237、失敗 0、忽略 0。效應次數：`a_field_read_again_is_done_once` 3／2.61 秒，`a_record_written_four_times` 4／7.08 秒，`an_effect_in_a_spread_is_done_once` 3／2.85 秒，`a_spread_written_twice` 4／3.15 秒，`two_effects_written_alike` 7／2.26 秒。Q-186 探針 3 通過、7.85 秒。Q-185 探針 8 通過、6.68 秒。三支線性成本：`a_coordinate_that_redoes_the_rest` 4 通過 19.52 秒，`a_label_that_went_one_reader_deep` 5 通過 13.87 秒，`a_name_read_before_it_was_written` 4 通過 13.30 秒。
+
+`cargo check --release --offline -p oo -p nlang-interpreter -p nlang-parser` 與 `--target x86_64-pc-windows-gnu` 都是 0 error。對極點自己的 target：Linux 41／41，multiset 相同、順序相同，`warning:` 21／21，error 0。Windows 43／43，`warning:` 22／22，error 0。摘要兩邊相同：Linux interpreter 18 條警告、`cargo fix` 13，oo 1；Windows interpreter 19、`cargo fix` 14，oo 1。
+
+conformance 三個新的空目錄：plain、`OO_Q170_SHADOW=1`、`=2`，各 220／220，rc 0，前後 `ls -A` 都是 0。三份紀錄裡沒有 `shadow` 字樣。
+
+身分紅線、IO、`cand181`、掃描、量尺見 8.4。
+
 ### 8.7 你認為需要改規格之處
+
+這張不另開規格句。依據已是 `SPEC_10` §2.3.1 的 Q-105 款，以及 `meta/oo/store_form.md` §1：一個定義是一組合取項，正準排序，記錄對記錄逐鍵合併。規格正文這次沒有改。
+
+仍不在射程：`I-412`（欄位讀一個與自己同名的外層名字，分開寫）、`I-334` 裡兩個聯集寫成一句 `&` 對分開寫、`I-413`（帶效應的合取項，正規形按 Q2 放棄）、`I-410`、`I-404`、`I-406`、`I-069`、`I-402`、`I-411`。量尺的 8 個 G′ 合併拒收兩邊都拒。
 
 ## 9. 驗收（驗收方填）

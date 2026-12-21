@@ -1597,7 +1597,7 @@ fn as_written(mut c: ComboVal) -> ComboVal {
 }
 
 /// D46: an atom written lazily, with nothing it reads, is the atom.
-fn atom_as_written(v: Value) -> Value {
+pub(crate) fn atom_as_written(v: Value) -> Value {
     match &v {
         Value::Thunk { expr, context: None, effect, .. } if effect.is_pure() => match &expr.kind {
             nlang_parser::ast::ExprKind::Atom(AtomKind::Top | AtomKind::Bottom) => v,
