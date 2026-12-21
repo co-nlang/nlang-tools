@@ -224,7 +224,7 @@ fn r1_what_no_reader_reads_as_bottom_is_not_reported() {
 #[test]
 fn r2_a_true_bottom_is_still_reported() {
     let c: Vec<Cell> = vec![
-        ("a reference met with another value", vec!["b: 7\nk: <<_.b>> & 5"], "e0/c0[#conflict at k]", "[\"k #conflict\"]", vec![("_.k", "_|_ ;; %cause: #conflict ;; Incompatible types: 7 vs 5")]),
+        ("a reference met with another value", vec!["b: 7\nk: <<_.b>> & 5"], "e0/c0[#conflict at k]", "[\"k #conflict\"]", vec![("_.k", "_|_ ;; %cause: #conflict ;; Incompatible types: 5 vs 7")]), // AMENDED 2026-12-21 for Q-187 (the conjuncts in canonical order): was 7 vs 5
         ("the coordinate written in the same file", vec!["a: <<_.b>>\nk: a & 5\nb: 8"], "e0/c0[#conflict at k]", "[\"k #conflict\"]", vec![("_.k", CONFLICT)]),
         ("a reference to a bottom, + 1", vec!["b: 1 & 2\nk: <<_.b>> + 1"], "e0/c0[#conflict at b #conflict at k]", "[\"b #conflict\", \"k #conflict\"]", vec![("_.k", CONFLICT)]),
         ("a field holding one to a bottom, + 1", vec!["b: 1 & 2\na: <<_.b>>\nk: a + 1"], "e0/c0[#conflict at b #conflict at k]", "[\"b #conflict\", \"k #conflict\"]", vec![("_.k", CONFLICT)]),
@@ -257,9 +257,9 @@ fn r4_roots_stay_and_a_chain_under_the_horizon_costs_what_it_did() {
     let mut bad = Vec::new();
     let mut n = 0;
     let roots: &[(&[&str], &str)] = &[
-        (&["b: 7\nk: <<_.b>> & 7"], "60bd65c569eb0f69"),
+        (&["b: 7\nk: <<_.b>> & 7"], "e3d825298bf35bc0"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 60bd65c569eb0f69
         (&["a: <<_.b>>\nb: 5\nk: _.a + 1"], "fa71d04af5b5dc60"),
-        (&["b: 7\nr: { k: <<_.b>> & 7 }"], "fae0b1c6b33b4d3c"), // AMENDED 2026-12-18 for Q-185 (the store form): was e0fda3d619ca272c
+        (&["b: 7\nr: { k: <<_.b>> & 7 }"], "9543b9039aaadef7"), // AMENDED 2026-12-18 for Q-185 (the store form): was e0fda3d619ca272c // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was fae0b1c6b33b4d3c
         (&["k: 7 & 5"], "aaa3a466bd9b909a"),
     ];
     for (i, (writes, want)) in roots.iter().enumerate() {

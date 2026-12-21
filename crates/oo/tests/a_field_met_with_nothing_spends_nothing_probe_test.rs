@@ -258,7 +258,7 @@ fn r2_cells() -> Vec<(&'static str, String, Vec<(&'static str, &'static str)>, &
         format!("l: [{all}]\no: l & [{typed}, @int]")
     };
     vec![
-        ("3000 & the same 3000 + z still pays per key", same(3000), vec![("_.o.k2999", FUEL)], "e0/c0[]", "80e622fc537909d3"),
+        ("3000 & the same 3000 + z still pays per key", same(3000), vec![("_.o.k2999", FUEL)], "e0/c0[]", "13b94e643d4afa4a"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 80e622fc537909d3
         ("a thousand applications over a list", list(1000), vec![("_.o", FUEL)], "e0/c0[]", ""),
         ("ten applications over a list", list(10), vec![("_.o", "10")], "e0/c0[]", "441b26e71a1cb20f"),
         // Two values alike still meet: a merge of equal elements is billed.
@@ -268,9 +268,9 @@ fn r2_cells() -> Vec<(&'static str, String, Vec<(&'static str, &'static str)>, &
         ("a conflict in a meet", "o: { a: 1, b: 2 } & { a: 3 }".to_string(), vec![("_.o.a", "_|_ #conflict"), ("_.o.b", "2")], "e0/c0[#conflict at o.a]", "49ac9555ea710cb0"),
         ("a type meets a value", "o: { a: 1 } & { a: @int, b: _ }".to_string(), vec![("_.o.a", "1"), ("_.o", "{ a: 1 b: _ }")], "e0/c0[]", "defb209b04c4ddae"),
         ("a type refuses a value", "o: { a: \"x\" } & { a: @int }".to_string(), vec![("_.o.a", "_|_ #conflict")], "e0/c0[#conflict at o.a]", "7034cbb0cb4783fb"),
-        ("an atom & _", "o: 5 & _\np: _ & 5\nq: _ & _".to_string(), vec![("_.o", "5"), ("_.p", "5"), ("_.q", "_")], "e0/c0[]", "7f1ce6acbe37dce9"),
+        ("an atom & _", "o: 5 & _\np: _ & 5\nq: _ & _".to_string(), vec![("_.o", "5"), ("_.p", "5"), ("_.q", "_")], "e0/c0[]", "ff22ff3e985b79a2"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 7f1ce6acbe37dce9
         ("a bottom & _", "o: (1 & 2) & _".to_string(), vec![("_.o", "_|_ #conflict")], "e0/c0[#conflict at o]", "6d7f471f1d20c55d"),
-        ("a function answering _, met", "f: (x -> _)\no: 5 & f 1\np: { a: 1 } & { a: f 2 }".to_string(), vec![("_.o", "5"), ("_.p.a", "1")], "e0/c0[]", "1838cce45b739f85"),
+        ("a function answering _, met", "f: (x -> _)\no: 5 & f 1\np: { a: 1 } & { a: f 2 }".to_string(), vec![("_.o", "5"), ("_.p.a", "1")], "e0/c0[]", "47e327416519fada"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 1838cce45b739f85
         ("a union & a record", "o: ({ a: 1 } | { a: 2 }) & { b: 3 }".to_string(), vec![("_.o.b", "3"), ("_.o.a", "1 | 2")], "e0/c0[]", "08950365aac4db21"),
         ("a meet of records with _ fields", "o: { a: 1, b: _ } & { a: _, b: 2, c: _ }".to_string(), vec![("_.o", "{ a: 1 b: 2 c: _ }")], "e0/c0[]", "3569fc0b0ff69e6f"),
         ("a nested meet", "o: { s: { a: 1 } } & { s: { b: 2 }, t: 3 }".to_string(), vec![("_.o.s", "{ a: 1 b: 2 }"), ("_.o.t", "3")], "e0/c0[]", "a3008b669019875c"),
@@ -313,16 +313,16 @@ fn r2_the_other_half_is_as_it_was() {
 fn r3_the_r1_files_keep_their_roots() {
     let mut bad = Vec::new();
     let roots: &[(&str, &str)] = &[
-        ("1000 & 1000 other keys", "58a11269c4b14dde"),
-        ("2000 & 2000 other keys", "f6675c9985b947fe"),
+        ("1000 & 1000 other keys", "eeb69b0a753ba5fe"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 58a11269c4b14dde
+        ("2000 & 2000 other keys", "c3a442a64dd875ff"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was f6675c9985b947fe
         ("4000 & one other key", "0b358fd0c53eec43"),
-        ("one other key & 4000", "5ce08fe3c37b7f16"),
+        ("one other key & 4000", "0b358fd0c53eec43"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 5ce08fe3c37b7f16
         ("two literals, 1000 & 1000", "d5493af81b992ea1"),
-        ("three sides of 700", "f210fbdfc6983e86"),
-        ("a meet in a record", "2b873ec013f8cf96"), // AMENDED 2026-12-18 for Q-185 (the store form): was 604824e2337841bb
-        ("3000 fields written _", "974371376c350f36"),
+        ("three sides of 700", "d2d99f2ffa72207a"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was f210fbdfc6983e86
+        ("a meet in a record", "95bdfcf55b672b50"), // AMENDED 2026-12-18 for Q-185 (the store form): was 604824e2337841bb // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 2b873ec013f8cf96
+        ("3000 fields written _", "2a6e8311120a44cc"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 974371376c350f36
         ("|> into a record literal of 1000", "b7a2f480c39b9d3f"),
-        ("a conflict beside 1000 & 1000", "b215506b1d1d4825"),
+        ("a conflict beside 1000 & 1000", "06f0033f62cdcf25"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was b215506b1d1d4825
     ];
     let files = r1_files();
     for (label, want) in roots.iter() {

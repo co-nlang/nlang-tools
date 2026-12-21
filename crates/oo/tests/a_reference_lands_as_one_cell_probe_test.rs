@@ -264,8 +264,8 @@ fn r2_what_a_reference_reads_is_what_it_read() {
         ("two references to one name", vec![vec!["b: 5\na: <<_.b>>", "c: <<_.b>>\nk: a = c"]], "e0/c0[]", vec![("_.k", "#true")], "c6007a4e5e1268a4"),
         ("a function", vec![vec!["g: <<_.f>>\nk: g 1"], vec!["f: (x -> x + 1)"]], "e0/c0[] e0/c0[]", vec![("_.g 1", "2"), ("_.k", "2")], "5488101a6e24ef1f"),
         ("a bottom", vec![vec!["b: 1 & 2\na: <<_.b>>"]], "e0/c0[#conflict at b]", vec![("_.a", "_|_ ;; %cause: #conflict")], "ebbd83af609d35df"),
-        ("a late bottom through a reference is refused", vec![vec!["a: <<_.b>>\nk: a & 5"], vec!["b: 8"]], "e0/c0[] e1/c1[no commit]", vec![("_.k", "5"), ("_.b", "_")], "8aaea0d4fdf3d8f3"),
-        ("a late write that agrees", vec![vec!["a: <<_.b>>\nk: a & 5"], vec!["b: 5"]], "e0/c0[] e0/c0[]", vec![("_.k", "5"), ("_.b", "5")], "21bfebe1941aefd9"),
+        ("a late bottom through a reference is refused", vec![vec!["a: <<_.b>>\nk: a & 5"], vec!["b: 8"]], "e0/c0[] e1/c1[no commit]", vec![("_.k", "5"), ("_.b", "_")], "c6d381496a2d253b"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 8aaea0d4fdf3d8f3
+        ("a late write that agrees", vec![vec!["a: <<_.b>>\nk: a & 5"], vec!["b: 5"]], "e0/c0[] e0/c0[]", vec![("_.k", "5"), ("_.b", "5")], "0fcbc3a0274aba9d"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 21bfebe1941aefd9
         ("a chain of references", vec![vec!["a0: <<_.a1>>\na1: <<_.a2>>\na2: <<_.a3>>\na3: 9"]], "e0/c0[]", vec![("_.a0", "9")], "21e60e7863535e7b"),
         ("a ring of references", vec![vec!["a: <<_.c>>\nc: <<_.a>>"]], "e0/c0[]", vec![("_.a", "_")], "8630f39a0c13579e"),
         ("the root", vec![vec!["z: 1\nk: <<_.>>"]], "e0/c0[]", vec![("_.k.z", "1")], "62330c1854206903"),
