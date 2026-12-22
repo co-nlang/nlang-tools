@@ -110,7 +110,7 @@
     *   `cand181`（與 v0.186.0 同時跑，`cand_186d.txt`／`cand_r2.txt`）：`tcmp` 0、`mcmp` 0；只差根 8 列、步驟差 16 列、讀數桶 4 列，與 R-1 相同。
     *   四十份掃描（`acc/acc187a`）：對 acc186 差 8 份。R-1 的 7 份之外多 `inv94` 一格；對 R-1 只動兩格根，都是讀到衝突的欄位（`_.app.use` `5ab4c065` → `f7c7c175`、`_.h.r` 的一個檔 `61b0ca48` → `71cd7ab9`），另 `q117` 兩格 nondet。
     *   量尺（`o_all_r2.jsonl`）：`worse 0`，1016 same→same、8 refused→refused。
-    *   矩陣（`acc/q187/d1run.sh`，跑在只認兩種成因的前一版 `oo-d1` 上；之後只多認兩種成因）：R-1 的 910 形仍是 185 形分根，對 v0.186.0 沒有倒退；`pinor.py` 見 §1。
+    *   矩陣（`m2_r2_c2.json`、`m2_r2_c3.json`、`po_r2.json`）：R-1 的 910 形仍是 185 形分根，對 v0.186.0 沒有倒退；`pinor.py` 見 §1。
 
 ---
 
