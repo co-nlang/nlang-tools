@@ -300,7 +300,7 @@ fn cells() -> Vec<Cell> {
         ("an argument with a private field", vec![vec!["g: (p -> { a: p.x })\nr: { ~h: 1, x: ~h + 1 }\no: g r"]], "e0/c0[]", vec![("_.o.a", "2"), ("_.r.~h", "_|_ ;; %cause: #private_access_violation")], "521572eed078e997"), // AMENDED 2026-12-18 for Q-185 (the store form): was dc02db3b2b4370a2
         ("an argument with a default", vec![vec!["g: (p -> { a: p.y, b: p.x })\nr: { x: 1, _: 9 }\no: g r"]], "e0/c0[]", vec![("_.o.a", "_"), ("_.o.b", "1")], "d48e1f26b5e1c294"),
         ("a union as the argument", vec![vec!["g: (p -> { a: p.x })\no: g ({ x: 1 } | { x: 2 })"]], "e0/c0[]", vec![("_.o.a", "1 | 2")], "1ea27c90bcdb5c54"),
-        ("a bottom as the argument", vec![vec!["g: (p -> { a: p })\no: g (1 & 2)"]], "e0/c0[#conflict at o]", vec![("_.o.a", "_|_ ;; %cause: #conflict")], "8e7654bf8d5fc2b2"),
+        ("a bottom as the argument", vec![vec!["g: (p -> { a: p })\no: g (1 & 2)"]], "e0/c0[#conflict at o]", vec![("_.o.a", "_|_ ;; %cause: #conflict ;; Incompatible types: 1 vs 2")], "0383d4e492fb6dc9"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was 8e7654bf8d5fc2b2
         ("an argument holding a reference", vec![vec!["z: 4\nr: { x: <<_.z>> }\ng: (p -> { a: p.x + 1 })\no: g r"]], "e0/c0[]", vec![("_.o.a", "5")], "478e57df5f54164c"), // AMENDED 2026-12-18 for Q-185 (the store form): was 71e3923c91daae4b
         // Written later.
         ("an argument written later", vec![vec!["g: (p -> { a: p.x })\no: g r"], vec!["r: { x: 4 }"]], "e0/c0[] e0/c0[]", vec![("_.o.a", "4")], "9249702563c8703c"),

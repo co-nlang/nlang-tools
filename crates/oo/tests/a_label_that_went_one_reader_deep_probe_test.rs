@@ -441,7 +441,7 @@ const CELLS: [(&str, &str); 13] = [
     ("m: [~a]\n~a: [b]\nb: [~c]\n~c: [p]", "a5b8dd18483357267a2f701e9284c6b8c912796b0504ce1295a27887f76fae40"),
     ("a: [@T]\n@T: [c]\nc: [p]", "a0577734b919373d2eb026d4023bfc2fdc890c29ec69e188b0ea83fe577022bf"),
     ("a: [/r]\n/r: [c]\nc: [p]", "db6864d116a0a11b1949bb0d56aef09007af47e54a6761f1f8e9e5c0213c2c76"),
-    ("a: b + \"\"\nb: c + \"\"\nc: [p]", "4e33cd4fb6d4e68ff58371203cc09e14500e853ba441604f9734141ce092dabc"),
+    ("a: b + \"\"\nb: c + \"\"\nc: [p]", "12ef38dd77069466fee61067728c3b200dc4d68c52035af5569ebac19370397c"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was 4e33cd4fb6d4e68ff58371203cc09e14500e853ba441604f9734141ce092dabc
     ("a: [_.b]\nb: [_.c]\nc: [_.p]", "e6e08298728836c9603902b8db0eed466fb1459800e8cd78675025f4896ae0f9"),
     ("a: [b | 1]\nb: [c | 1]\nc: [p | 1]", "1131fb18e21e912c1b017916f01532fecbc687fa1881b380650bbd16da01799a"),
     ("a: [b.v]\nb: { v: c }\nc: [p]", "52e10c9d90154855142f3304157b0f09a615eb83cccb182a43fbfb5a002052cf"), // AMENDED 2026-12-18 for Q-185 (the store form): was 20c3591095239aa42d44180af3994d3d0c2de38a2845c041d0920502ff1c8fbd

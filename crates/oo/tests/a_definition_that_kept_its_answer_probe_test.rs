@@ -237,7 +237,7 @@ fn r3_a_computation_over_a_reference_commits_as_itself() {
         ("q", "2"),
         ("q0", "1"),
         ("q2", "2"),
-        ("x", "_|_ ;; %cause: #conflict"),
+        ("x", "_|_ ;; %cause: #conflict ;; Incompatible types: 2 vs 1"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was without the values
         ("c.%cause", "#divergent"),
     ];
     for (e, want) in cases {

@@ -225,7 +225,7 @@ fn r1_what_no_reader_reads_as_bottom_is_not_reported() {
 fn r2_a_true_bottom_is_still_reported() {
     let c: Vec<Cell> = vec![
         ("a reference met with another value", vec!["b: 7\nk: <<_.b>> & 5"], "e0/c0[#conflict at k]", "[\"k #conflict\"]", vec![("_.k", "_|_ ;; %cause: #conflict ;; Incompatible types: 5 vs 7")]), // AMENDED 2026-12-21 for Q-187 (the conjuncts in canonical order): was 7 vs 5
-        ("the coordinate written in the same file", vec!["a: <<_.b>>\nk: a & 5\nb: 8"], "e0/c0[#conflict at k]", "[\"k #conflict\"]", vec![("_.k", CONFLICT)]),
+        ("the coordinate written in the same file", vec!["a: <<_.b>>\nk: a & 5\nb: 8"], "e0/c0[#conflict at k]", "[\"k #conflict\"]", vec![("_.k", "_|_ ;; %cause: #conflict ;; Incompatible types: 5 vs 8")]), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was CONFLICT
         ("a reference to a bottom, + 1", vec!["b: 1 & 2\nk: <<_.b>> + 1"], "e0/c0[#conflict at b #conflict at k]", "[\"b #conflict\", \"k #conflict\"]", vec![("_.k", CONFLICT)]),
         ("a field holding one to a bottom, + 1", vec!["b: 1 & 2\na: <<_.b>>\nk: a + 1"], "e0/c0[#conflict at b #conflict at k]", "[\"b #conflict\", \"k #conflict\"]", vec![("_.k", CONFLICT)]),
         ("a reference to a bottom alone", vec!["b: 1 & 2\nk: <<_.b>>"], "e0/c0[#conflict at b]", "[\"b #conflict\"]", vec![("_.k", CONFLICT)]),

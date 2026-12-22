@@ -456,7 +456,7 @@ fn g1_roots_without_this_form_do_not_move() {
         ("n: 5\nr: n + 1", "f6dc16ae774bef4a5fb10d214847b2c84718d416654e9e11f3570fd92ef10db9"),
         ("r: 1 + \"a\"", "7674df6e0cf1aadcedf26afd44b62186155cc717799a1864be4e90d634611f97"),
         ("c: c + 1", "3f0a62e4ac00a7517e258bee6afbc348f33167cb1cd42e9bcefa419645c2da34"),
-        ("n: 5\nr: n & 7", "fba672c829ec60c00b70cb6090e8b95ba38b16c96cd99eb6773bad45a146822f"),
+        ("n: 5\nr: n & 7", "0dd6ae7c6934272264578abb255930ca754b3c1505ddaab2a0766a31e60d7b73"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was fba672c829ec60c00b70cb6090e8b95ba38b16c96cd99eb6773bad45a146822f
         ("h: { k: 5, r: k + 1 }", "0c70e1f4a37fc825371253702629b1a933ee0173227bfaf11765baeaf878d1e2"), // AMENDED 2026-12-18 for Q-185 (the store form): was de5a1ec3826733ebcdcc266a2fd3aac2cbdf4d728161dada9efbd0c6ff27a7b1
         ("h: { k: @int, r: k }", "bb87b7650a930ab0961438b78dc128d21800cfd41b8c2c5bbe8e590df67c05d5"), // AMENDED 2026-12-18 for Q-185 (the store form): was 609a2afbc64d274b0ca840576660f7b0afff568443cbed4ffb30e78419073c04
         ("r: (1 | 2) + 1", "fda956e1d47ac9011a7c617026ffbe70ffbe72550b26ae0d8bb12fea4dadb9b0"),
