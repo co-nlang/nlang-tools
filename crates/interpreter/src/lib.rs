@@ -6119,7 +6119,21 @@ impl Ouroboros {
                     return forced;
                 }
                 match &forced {
-                    Value::Bottom(_) => forced,
+                    // Q-187 R-2: one worked out from what a name reads keeps
+                    // its definition (SPEC_10 §1.1, D110): the reading says
+                    // why, and a later pin of the name is read. One that never
+                    // settles, or looks past the root, stores its ⊥ (D33, D44).
+                    Value::Bottom(d)
+                        if !(matches!(
+                            d.cause,
+                            BottomCause::Conflict
+                                | BottomCause::NumericalError
+                                | BottomCause::NoMatchingBranch
+                                | BottomCause::MissingKey
+                        ) && crate::unify::reads_a_name(&orig)) =>
+                    {
+                        forced
+                    }
                     _ => orig,
                 }
             }

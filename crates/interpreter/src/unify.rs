@@ -734,6 +734,11 @@ impl Ouroboros {
             let Value::Combo(mut m2) = stored else {
                 return (v, false);
             };
+            // R-2: a record that holds a ⊥ refuses every later write into it:
+            // the conjuncts stay as written.
+            if !Value::Combo(m2.clone()).bottom_leaves().is_empty() {
+                return (v, false);
+            }
             self.closed_fields_answered(&mut m2);
             self.closed_arrows_written_back(&mut m2);
             if crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped {
@@ -3077,7 +3082,7 @@ fn code_conjunct(p: Value, at: &[String]) -> Option<Value> {
 }
 
 /// Q-187: a recipe whose expression reads some name it does not bind.
-fn reads_a_name(v: &Value) -> bool {
+pub(crate) fn reads_a_name(v: &Value) -> bool {
     match v {
         Value::Thunk { expr, .. } => crate::eval::names_read(expr, &std::collections::HashSet::new())
             .iter()
