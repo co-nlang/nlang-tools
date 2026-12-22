@@ -246,9 +246,11 @@ fn r2_a_chain_of_lists_commits_in_its_length() {
     // root for a field put under the root: 2.5 / 20.6 (x8.2).
     let (rc1, t1) = list_chain_commit(250);
     let (rc4, t4) = list_chain_commit(1000);
-    let ok = rc1 == 0 && rc4 == 0 && t4 < 6.0 * t1 + 0.5;
+    // AMENDED (Q-187 R-5, ruled 2026-12-23): x6 -> x7. Every engine from
+    // v0.186.0 on measures x6.2-6.3 here; the form this keeps out is x8.2.
+    let ok = rc1 == 0 && rc4 == 0 && t4 < 7.0 * t1 + 0.5;
     let got = format!("rc {rc1} {t1:.2}s / rc {rc4} {t4:.2}s (x{:.1})", t4 / t1.max(0.001));
-    report(if ok { Vec::new() } else { vec![format!("a chain of lists, N=250 and 1000: want rc 0 and under x6\n      got:  {got}")] }, 1);
+    report(if ok { Vec::new() } else { vec![format!("a chain of lists, N=250 and 1000: want rc 0 and under x7\n      got:  {got}")] }, 1);
 }
 
 // ── r3 ── a write does not pay for what the commit keeps ──
