@@ -555,9 +555,31 @@ impl Ouroboros {
         self.canon_pure_conjuncts(v, at, ctx)
     }
 
+    /// Q-187 R-4: whether each conjunct of `new`, a meet as written, is one
+    /// `held` has: the same code read in the same nodes, or a record each of
+    /// whose fields is. `x & y & y` is `x & y`; the stored order is not the
+    /// written one, so the two are compared as sets. Not when working `new`
+    /// out does an effect: two applications are two (Q-126 clause 3).
+    fn adds_nothing(&self, held: &Value, new: &Value, ctx: &EvalContext) -> bool {
+        let Value::Thunk { context: None, .. } = new else { return false };
+        let mut parts = Vec::new();
+        split_conjuncts(new, &mut parts);
+        if parts.len() < 2 || !parts.iter().all(|p| holds_conjunct(held, p)) {
+            return false;
+        }
+        let Some(bare) = self.without_read_labels(new, ctx) else { return false };
+        let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
+        let mut at = self.write_context().unwrap_or_else(|| ctx.clone());
+        let _ = crate::bookkeeping(|| {
+            let got = self.force_collapsed(bare, &mut at);
+            self.force_each_cell(got, &mut at)
+        });
+        crate::EFFECTS_SKIPPED.with(|c| c.get()) == skipped
+    }
+
     /// Q-187 R-3: a meet whose conjuncts do no effect of their own, without
     /// the labels of what they read; `None` when one does its own.
-    fn without_read_labels(&self, v: &Value, ctx: &EvalContext) -> Option<Value> {
+    pub(crate) fn without_read_labels(&self, v: &Value, ctx: &EvalContext) -> Option<Value> {
         match v {
             Value::Thunk { expr, closure, context, effect } => {
                 let mut closure = closure.clone();
@@ -585,6 +607,21 @@ impl Ouroboros {
     /// Q-187 R-3: the labels back, each field's as its code reads now.
     fn with_read_labels(&self, v: Value, ctx: &EvalContext) -> Value {
         match v {
+            // R-4: a meet waiting for the node reads what its sides read.
+            Value::Thunk { expr, mut closure, context, effect }
+                if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) =>
+            {
+                let mut f = (*closure[0]).clone();
+                let mut effect = effect;
+                for side in f.local.values_mut() {
+                    let w = std::mem::replace(side, Value::Top);
+                    *side = self.with_read_labels(w, ctx);
+                    effect = effect.union(side.effect());
+                }
+                *f.cache_id.write().unwrap() = None;
+                closure[0] = std::sync::Arc::new(f);
+                Value::Thunk { expr, closure, context, effect }
+            }
             Value::Thunk { expr, closure, context, effect } if effect.is_pure() => {
                 let mut at = ctx.clone();
                 at.scopes = closure.clone();
@@ -639,6 +676,9 @@ impl Ouroboros {
         // Decided conjuncts that are not records: (what they answer, as written).
         let mut decided: Vec<(Value, Value)> = Vec::new();
         for p in parts {
+            if closed_reader(&p) {
+                return (v, false);
+            }
             if !p.effect().is_pure() || crate::universe::holds_an_effect_recipe(&p) {
                 return (v, false);
             }
@@ -830,14 +870,14 @@ impl Ouroboros {
         }
         if !printed {
             // The met record does not print back: each conjunct in its frame,
-            // in canonical order.
-            let mut all: Vec<(String, Value)> = codes.into_iter().map(|x| (x.content_hash().to_string(), x)).collect();
-            if let Some(m) = merged {
-                all.push((m.content_hash().to_string(), m));
-            }
-            all.sort_by(|x, y| x.0.cmp(&y.0));
-            all.dedup_by(|x, y| x.0 == y.0);
-            let out = all.into_iter().map(|(_, x)| x).reduce(crate::value::pending_meet);
+            // in canonical order. R-4: by what is written first: an address
+            // also says which frames it is read in, and those are named
+            // differently before the commit and after it.
+            let mut all: Vec<(String, String, Value)> =
+                codes.into_iter().chain(merged).map(|x| (x.to_nlang(0), x.content_hash().to_string(), x)).collect();
+            all.sort_by(|x, y| (&x.0, &x.1).cmp(&(&y.0, &y.1)));
+            all.dedup_by(|x, y| x.1 == y.1);
+            let out = all.into_iter().map(|(_, _, x)| x).reduce(crate::value::pending_meet_as_given);
             return match out {
                 Some(o) => (o, true),
                 None => (v, false),
@@ -2344,6 +2384,14 @@ impl Ouroboros {
                     out.insert(key.clone(), va);
                     continue;
                 }
+                // Q-187 R-4: every conjunct of this write is one the field
+                // holds, in whatever order it holds them: nothing is added.
+                if (crate::UNMETERED_MERGE.with(|c| c.get()) || crate::JUDGING_WRITE.with(|c| c.get()))
+                    && engine.adds_nothing(&va, &vb, ctx)
+                {
+                    out.insert(key.clone(), va);
+                    continue;
+                }
                 // A meet already holding the same field absorbs it (a member
                 // written over an earlier one carries that one in it).
                 if crate::UNMETERED_MERGE.with(|c| c.get()) {
@@ -2828,6 +2876,10 @@ impl Ouroboros {
 
     fn meet_clash_(&self, a: Value, b: Value, ctx: &mut EvalContext) -> (Value, Option<BottomDetail>) {
         let free = crate::FREE_MEET.with(|c| c.get());
+        // Q-187 R-4: a write whose every conjunct is held makes no clash.
+        if self.adds_nothing(&a, &b, ctx) {
+            return (a, None);
+        }
         // D127 Q3 (R-2): the writes a coordinate kept beside a horizon still
         // meet each other; a write is judged on every kept write that is
         // decided, as it would be with no horizon there. Then as before.
@@ -3003,6 +3055,91 @@ fn split_conjuncts(v: &Value, out: &mut Vec<Value>) {
     out.push(v.clone());
 }
 
+/// Q-187 R-4: conjunct `p`, as written, is one of `held`'s (see
+/// `adds_nothing`). A frame that binds a name `p` reads is a call's unless
+/// it is a node: code bound by a call is not compared.
+fn holds_conjunct(held: &Value, p: &Value) -> bool {
+    use nlang_parser::ast::{ExprKind, FieldKey, Prefix};
+    // A data field written with one plain name.
+    let data_key = |k: &FieldKey| -> Option<String> {
+        let n = match k {
+            FieldKey::Named { prefix: None | Some(Prefix::Data), name } | FieldKey::Quoted(name) => name.trim(),
+            FieldKey::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Bare) && p.segments.len() == 1 => {
+                p.segments[0].trim()
+            }
+            _ => return None,
+        };
+        (!n.starts_with(['@', '~', '%', '/', '_'])).then(|| n.to_string())
+    };
+    let in_nodes = |v: &Value| match v {
+        Value::Thunk { expr, closure, context: None, .. } => {
+            let names = crate::eval::names_read(expr, &std::collections::HashSet::new());
+            closure.iter().all(|f| {
+                crate::value::frame_path(f).is_some()
+                    || f.node_id != 0
+                    || !f.data.keys().chain(f.local.keys()).any(|k| names.contains(k.trim_start_matches('~')))
+            })
+        }
+        _ => true,
+    };
+    let field_of = |v: &Value, name: &str| -> Option<Value> {
+        match v {
+            Value::Combo(c) if plain_record(c) && !c.closed => c.data.get(name).cloned(),
+            Value::Thunk { expr, closure, context: None, effect } => match &expr.kind {
+                ExprKind::Combo { fields, closed: false, .. } => {
+                    fields.iter().find(|f| data_key(&f.key).as_deref() == Some(name)).map(|f| Value::Thunk {
+                        expr: std::sync::Arc::new(f.value.clone()),
+                        closure: closure.clone(),
+                        context: None,
+                        effect: *effect,
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let Value::Thunk { expr, closure, context: None, effect } = p else { return false };
+    if !in_nodes(p) {
+        return false;
+    }
+    let mut holds = Vec::new();
+    split_conjuncts(held, &mut holds);
+    let text = expr.without_spans().to_nlang(0);
+    let atom = match crate::value::atom_as_written(Value::Thunk {
+        expr: expr.clone(),
+        closure: Vec::new(),
+        context: None,
+        effect: EffectTag::Pure,
+    }) {
+        a @ Value::Atom(..) => Some(a),
+        _ => None,
+    };
+    if holds.iter().any(|h| match (h, &atom) {
+        (Value::Atom(..), Some(a)) => h.content_hash() == a.content_hash(),
+        (Value::Thunk { expr: e, .. }, _) => in_nodes(h) && e.without_spans().to_nlang(0) == text,
+        _ => false,
+    }) {
+        return true;
+    }
+    let ExprKind::Combo { fields, relations, closed: false } = &expr.kind else { return false };
+    !fields.is_empty()
+        && relations.is_empty()
+        && fields.iter().all(|f| {
+            let Some(name) = data_key(&f.key) else { return false };
+            let w = Value::Thunk {
+                expr: std::sync::Arc::new(f.value.clone()),
+                closure: closure.clone(),
+                context: None,
+                effect: *effect,
+            };
+            let mut ws = Vec::new();
+            split_conjuncts(&w, &mut ws);
+            let mine: Vec<Value> = holds.iter().filter_map(|h| field_of(h, &name)).collect();
+            ws.iter().all(|x| mine.iter().any(|m| holds_conjunct(m, x)))
+        })
+}
+
 /// A record that is data, not a function or a value-carrying record.
 fn plain_record(c: &ComboVal) -> bool {
     c.meta.get("morphism").is_none()
@@ -3090,7 +3227,7 @@ fn reads_unbound(v: &Value) -> bool {
     match v {
         Value::Thunk { expr, closure, .. } => crate::eval::names_read(expr, &std::collections::HashSet::new())
             .iter()
-            .filter(|n| !n.starts_with('@') && !n.starts_with("~%"))
+            .filter(|n| of_the_universe(n))
             .any(|n| {
                 !closure.iter().any(|f| {
                     crate::value::frame_path(f).is_none()
@@ -3151,12 +3288,49 @@ fn code_conjunct(p: Value, at: &[String]) -> Option<Value> {
     Some(Value::Thunk { expr, closure: above, context: None, effect })
 }
 
+/// Q-187 R-4: a name the universe answers: not a module (`~%Math`), not a
+/// type name of the engine's; a user's `@T` is one, written or not yet.
+fn of_the_universe(n: &str) -> bool {
+    !n.starts_with("~%")
+        && !n.strip_prefix('@').is_some_and(crate::type_constraint::TypeConstraint::is_builtin_type_name)
+}
+
+/// Q-187 R-4: a closed record, or a record literal spread in place, somewhere
+/// in this conjunct reads a name. It is built whole where it is met (its
+/// fields do not wait for the node, or carry the frames of the literal they
+/// came from), so a normal form cannot say what it reads: such a meet stays
+/// as written.
+fn closed_reader(v: &Value) -> bool {
+    fn in_expr(e: &nlang_parser::ast::Expr) -> bool {
+        use nlang_parser::ast::ExprKind as K;
+        match &e.kind {
+            K::Combo { closed, fields, .. } => {
+                (*closed && crate::eval::names_read(e, &std::collections::HashSet::new()).iter().any(|n| of_the_universe(n)))
+                    || fields.iter().any(|f| in_expr(&f.value))
+            }
+            K::List(xs) | K::Tuple(xs) => xs.iter().any(in_expr),
+            K::Meet(a, b) | K::Join(a, b) => in_expr(a) || in_expr(b),
+            K::Spread(a) => {
+                in_expr(a)
+                    || (matches!(a.kind, K::Combo { .. })
+                        && crate::eval::names_read(a, &std::collections::HashSet::new()).iter().any(|n| of_the_universe(n)))
+            }
+            _ => false,
+        }
+    }
+    match v {
+        Value::Thunk { expr, .. } => in_expr(expr),
+        Value::Combo(c) if plain_record(c) => c.data.values().any(|x| (c.closed && reads_a_name(x)) || closed_reader(x)),
+        _ => false,
+    }
+}
+
 /// Q-187: a recipe whose expression reads some name it does not bind.
 pub(crate) fn reads_a_name(v: &Value) -> bool {
     match v {
         Value::Thunk { expr, .. } => crate::eval::names_read(expr, &std::collections::HashSet::new())
             .iter()
-            .any(|n| !n.starts_with('@') && !n.starts_with("~%")),
+            .any(|n| of_the_universe(n)),
         _ => false,
     }
 }

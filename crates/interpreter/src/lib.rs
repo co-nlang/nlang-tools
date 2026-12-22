@@ -6062,6 +6062,10 @@ impl Ouroboros {
                     if self.own_effect(expr, &at).is_pure() {
                         return val;
                     }
+                    // Q-187 R-4: of a meet waiting for the node, each side's.
+                    if at.scopes.first().is_some_and(|f| crate::value::is_meet_frame(f)) && self.without_read_labels(&val, &at).is_some() {
+                        return val;
+                    }
                 }
                 let orig = val.clone();
                 let outer = READ_WORLD.with(|c| c.replace(false));

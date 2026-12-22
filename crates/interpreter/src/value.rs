@@ -1617,6 +1617,12 @@ pub fn pending_meet(l: Value, r: Value) -> Value {
     // grouping are the same meet.
     let (l, r) = (atom_as_written(l), atom_as_written(r));
     let (l, r) = if r.content_hash().to_string() < l.content_hash().to_string() { (r, l) } else { (l, r) };
+    pending_meet_as_given(l, r)
+}
+
+/// Q-187 R-4: `pending_meet`, the two sides in the order the caller settled.
+pub(crate) fn pending_meet_as_given(l: Value, r: Value) -> Value {
+    let (l, r) = (atom_as_written(l), atom_as_written(r));
     let effect = l.effect().union(r.effect());
     let mut frame = ComboVal::default();
     frame.local.insert(MEET_L.to_string(), l);
