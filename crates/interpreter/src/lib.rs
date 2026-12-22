@@ -6124,13 +6124,7 @@ impl Ouroboros {
                     // why, and a later pin of the name is read. One that never
                     // settles, or looks past the root, stores its ⊥ (D33, D44).
                     Value::Bottom(d)
-                        if !(matches!(
-                            d.cause,
-                            BottomCause::Conflict
-                                | BottomCause::NumericalError
-                                | BottomCause::NoMatchingBranch
-                                | BottomCause::MissingKey
-                        ) && crate::unify::reads_a_name(&orig)) =>
+                        if !(d.cause.may_heal() && crate::unify::reads_a_name(&orig)) =>
                     {
                         forced
                     }

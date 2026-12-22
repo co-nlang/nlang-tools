@@ -537,6 +537,76 @@ impl Ouroboros {
     /// otherwise the meet is stored as it is. `at` is the field's path.
     /// Returns whether the normal form was written.
     pub(crate) fn canon_conjuncts(&self, v: Value, at: &[String], ctx: &mut EvalContext) -> (Value, bool) {
+        // R-3: a label that is all in the cells it reads (D131) may arrive
+        // after the definition; it does not change what was written.
+        let label = v.effect();
+        if !label.is_pure() {
+            if let Some(bare) = self.without_read_labels(&v, ctx) {
+                match self.canon_pure_conjuncts(bare, at, ctx) {
+                    (Value::Thunk { expr, closure, context, .. }, true) => {
+                        return (Value::Thunk { expr, closure, context, effect: label }, true);
+                    }
+                    (Value::Combo(m), true) => return (self.with_read_labels(Value::Combo(m), ctx), true),
+                    _ => {}
+                }
+            }
+            return (v, false);
+        }
+        self.canon_pure_conjuncts(v, at, ctx)
+    }
+
+    /// Q-187 R-3: a meet whose conjuncts do no effect of their own, without
+    /// the labels of what they read; `None` when one does its own.
+    fn without_read_labels(&self, v: &Value, ctx: &EvalContext) -> Option<Value> {
+        match v {
+            Value::Thunk { expr, closure, context, effect } => {
+                let mut closure = closure.clone();
+                if let Some(f) = closure.first().filter(|f| crate::value::is_meet_frame(f)) {
+                    let mut f = (**f).clone();
+                    for side in f.local.values_mut() {
+                        *side = self.without_read_labels(side, ctx)?;
+                    }
+                    *f.cache_id.write().unwrap() = None;
+                    closure[0] = std::sync::Arc::new(f);
+                } else if !effect.is_pure() {
+                    let mut at = ctx.clone();
+                    at.scopes = closure.clone();
+                    if !self.own_effect(expr, &at).is_pure() {
+                        return None;
+                    }
+                }
+                Some(Value::Thunk { expr: expr.clone(), closure, context: context.clone(), effect: EffectTag::Pure })
+            }
+            other if other.effect().is_pure() => Some(other.clone()),
+            _ => None,
+        }
+    }
+
+    /// Q-187 R-3: the labels back, each field's as its code reads now.
+    fn with_read_labels(&self, v: Value, ctx: &EvalContext) -> Value {
+        match v {
+            Value::Thunk { expr, closure, context, effect } if effect.is_pure() => {
+                let mut at = ctx.clone();
+                at.scopes = closure.clone();
+                let effect = self.predict_effect(&expr, &at);
+                Value::Thunk { expr, closure, context, effect }
+            }
+            Value::Combo(mut c) if plain_record(&c) => {
+                for (_, x) in c.data.iter_mut() {
+                    let w = std::mem::replace(x, Value::Top);
+                    *x = self.with_read_labels(w, ctx);
+                    if !c.closed {
+                        c.effect = c.effect.union(x.effect());
+                    }
+                }
+                *c.cache_id.write().unwrap() = None;
+                Value::Combo(c)
+            }
+            other => other,
+        }
+    }
+
+    fn canon_pure_conjuncts(&self, v: Value, at: &[String], ctx: &mut EvalContext) -> (Value, bool) {
         let is_meet = match &v {
             Value::Thunk { expr, closure, .. } => {
                 closure.first().is_some_and(|f| crate::value::is_meet_frame(f))

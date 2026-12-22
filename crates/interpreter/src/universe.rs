@@ -355,6 +355,17 @@ fn recipe_instead_of_pure_answer(
     if ran {
         return val;
     }
+    // Q-187 R-3: a ⊥ worked out from what a name reads is a reading too,
+    // labelled or not: the recipe is what stays true when that name changes
+    // (SPEC_10 §1.1, D110).
+    if read_world && matches!(&val, Value::Bottom(d) if d.cause.may_heal()) {
+        return Value::Thunk {
+            expr: std::sync::Arc::new(expr.clone()),
+            closure: ctx.scopes.clone(),
+            context: ctx.context_value.clone(),
+            effect: engine.predict_effect(expr, ctx),
+        };
+    }
     // S3 as measured: `top: 1 + 2` must not land as `3`. Arithmetic is the
     // evolve-time solidification. Other expr kinds keep their eval result
     // (live Refs, `%effect` reads, applications that already ran) -- unless
@@ -3032,6 +3043,16 @@ impl Universe {
     /// a kept recipe, a list element, a field read in its node. Nothing that
     /// carries an effect is forced (evolve observes nothing, D46 ②).
     pub fn bottoms_as_read(&self, engine: &Ouroboros) -> BottomsRead {
+        self.bottoms_read(engine, false)
+    }
+
+    /// Q-187 R-3: the same before a write, the readers of an effect's stored
+    /// answer included: one that reads ⊥ already is not made ⊥ by the write.
+    pub fn bottoms_before(&self, engine: &Ouroboros) -> BottomsRead {
+        self.bottoms_read(engine, true)
+    }
+
+    fn bottoms_read(&self, engine: &Ouroboros, labelled: bool) -> BottomsRead {
         let mut staged = (*self.staged).clone();
         staged.remove_field("~%Config");
         // A pinned coordinate overwrites the root as the commit will
@@ -3051,7 +3072,7 @@ impl Universe {
             view.remove_field(t);
             view.remove_field(&format!("/{t}"));
         }
-        read_bottoms_of(engine, &view, &self.standard_root, true).pairs
+        read_bottoms_with(engine, &view, &self.standard_root, true, labelled).pairs
     }
 
     /// Q-122 (`SPEC_10` §2.3.1 D110 款「存語法不得讓衝突晚到」, Q-105 款「它做
@@ -4612,7 +4633,9 @@ impl Universe {
         let mut out = vec![None; fields.len()];
         for (i, _, v, ran) in Self::observe_picked(engine, fields, &picked, &mut ctx) {
             // Step 17: pure all through, not only on its face (a cocoon).
-            if ran || !label_inside(&v) {
+            // Q-187 R-3: a ⊥ carries no label; one that did no effect here is
+            // a reading of what it reads, and stays its recipe.
+            if ran || !(label_inside(&v) || matches!(&v, Value::Bottom(d) if d.cause.may_heal())) {
                 out[i] = Some(v);
             }
         }
@@ -5148,6 +5171,12 @@ pub(crate) struct BottomReads {
 /// R-1) — what the walk costs is the cells written, however many ways lead
 /// to them.
 pub(crate) fn read_bottoms_of(engine: &Ouroboros, c: &ComboVal, standard: &ComboVal, pairs: bool) -> BottomReads {
+    read_bottoms_with(engine, c, standard, pairs, false)
+}
+
+/// `labelled`: also force a thunk whose label is all in the cells it reads
+/// (D131); it does no effect.
+fn read_bottoms_with(engine: &Ouroboros, c: &ComboVal, standard: &ComboVal, pairs: bool, labelled: bool) -> BottomReads {
     let mut ctx = EvalContext::new(c.clone()).with_standard_root(standard.clone());
     ctx.memo_enabled = false;
     // Q-167: a bottom is reported where a reader reads one. A reader reads
@@ -5157,7 +5186,7 @@ pub(crate) fn read_bottoms_of(engine: &Ouroboros, c: &ComboVal, standard: &Combo
     // Q-126: looking for ⊥ is bookkeeping; it does no effect.
     crate::bookkeeping(|| {
         crate::with_walk_kept(|| {
-            let mut g = CellGraph::default();
+            let mut g = CellGraph { labelled, ..Default::default() };
             g.walk(engine, &Value::Combo(c.clone()), &mut ctx);
             g.reads(pairs)
         })
@@ -5192,6 +5221,8 @@ struct CellGraph {
     at: std::collections::HashMap<String, usize>,
     /// The cell being walked is inside a record a call made.
     made_now: bool,
+    /// Q-187 R-3: read what carries only the labels of what it reads.
+    labelled: bool,
 }
 
 /// The fields or elements a record, list or tuple literal writes as a name.
@@ -5372,7 +5403,16 @@ impl CellGraph {
             }
             // Nothing that carries an effect is forced (evolve observes
             // nothing, D46 ②).
-            Value::Thunk { effect, .. } if !effect.is_pure() => None,
+            Value::Thunk { effect, expr, closure, .. }
+                if !effect.is_pure()
+                    && !(self.labelled && {
+                        let mut at = ctx.clone();
+                        at.scopes = closure.clone();
+                        engine.own_effect(expr, &at).is_pure()
+                    }) =>
+            {
+                None
+            }
             // An open term reads its input where it is used, not here.
             Value::Thunk { expr, .. } if nlang_parser::tier::has_free_dollar(expr) => None,
             Value::Thunk { expr, .. } => {

@@ -2981,6 +2981,16 @@ macro_rules! cause_tags {
 }
 
 impl BottomCause {
+    /// Q-187: a ⊥ that a later pin of what was read can answer; a definition
+    /// that comes to one keeps its recipe. Divergence and a look past the
+    /// root are stored (D33, D44).
+    pub(crate) fn may_heal(&self) -> bool {
+        matches!(
+            self,
+            BottomCause::Conflict | BottomCause::NumericalError | BottomCause::NoMatchingBranch | BottomCause::MissingKey
+        )
+    }
+
     cause_tags! {
         Conflict => "conflict",
         MissingKey => "missing_key",
