@@ -600,6 +600,18 @@ impl Ouroboros {
                 Some(Value::Thunk { expr: expr.clone(), closure, context: context.clone(), effect: EffectTag::Pure })
             }
             other if other.effect().is_pure() => Some(other.clone()),
+            // R-5: a record the store holds, as `with_read_labels` made it.
+            Value::Combo(c) if plain_record(c) && !c.closed && c.pending_spreads.is_empty() => {
+                let mut c = c.clone();
+                for (_, x) in c.data.iter_mut() {
+                    *x = self.without_read_labels(x, ctx)?;
+                }
+                c.meta.shift_remove("effect");
+                c.effect = EffectTag::Pure;
+                *c.cache_id.write().unwrap() = None;
+                let bare = Value::Combo(c);
+                bare.effect().is_pure().then_some(bare)
+            }
             _ => None,
         }
     }
@@ -2283,6 +2295,27 @@ impl Ouroboros {
         if let Some(v) = self.meet_as_tables(&a, &b, ctx) {
             return v;
         }
+        // R-5: the label a stored record shows is not a key it brings to a
+        // closed one. In the universe's own meet only while the closed one's
+        // fields are as written: one built at the root holds answers (I-419),
+        // and would take the record's definitions with it.
+        let merging = crate::UNMETERED_MERGE.with(|u| u.get());
+        let takes = |c: &ComboVal| {
+            c.closed && !(merging && c.data.values().any(|x| !matches!(x, Value::Thunk { .. }) && !x.effect().is_pure()))
+        };
+        let unlabelled = |mut c: ComboVal, taken: bool| {
+            if taken
+                && !c.effect.is_pure()
+                && c.meta.get("effect").map(|e| e.content_hash())
+                    == Some(crate::value::effect_tag_value(c.effect).content_hash())
+            {
+                c.meta.shift_remove("effect");
+                *c.cache_id.write().unwrap() = None;
+            }
+            c
+        };
+        let (a_takes, b_takes) = (takes(&a), takes(&b));
+        let (a, b) = (unlabelled(a, b_takes), unlabelled(b, a_takes));
         let mut pending_spreads = a.pending_spreads.clone();
         pending_spreads.extend(b.pending_spreads.iter().cloned());
         // Phase 1b: phase-aware merge entry
