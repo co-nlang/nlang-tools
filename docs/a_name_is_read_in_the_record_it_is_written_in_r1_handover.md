@@ -82,17 +82,85 @@
 
 ### 8.1 射程逐項對照
 
+引擎只換 `eval.rs`，blob `e60a7d4ff6f168a5a1eba676572b25d78ee1a9a7`，從參考 `9d2cd41` 取出。其餘四個檔仍是前一輪交付：`lib.rs` `feba944d67ba58d7664a0406a76dec874860e7a9`、`unify.rs` `4fdb2d299026db4b204cf47ec3cd4b9e30067ba8`、`universe.rs` `419bcded62de9595354ea604fdd179d3ced3d244`、`value.rs` `ea9557e98c4be52907a0ab09cd444c00773f8fa9`。`oo/src/main.rs` 仍是 `783d6fa29ae9cc90089091d313d1f482f273c372`。探針 blob `978af18f07c0ea3a9e6a33d196108b7c29b14839` 沒有動。前一份工單的五面留在探針與全樹裡，這次沒有重抽。變異沒有重跑。
+
+`root_name_absent`（`eval.rs` 454）在 `_.n` 之外，再看來源自由的裸名字。框、根、工作集都沒有，而且不是 `~%`、不是 `_`、不是內建型別，就算這裡沒有。記錄字面仍一律落地。兩個展開迴圈（1409、1524）仍是 `missed || root_name_absent`，而且只在不是備忘、也不是 ⊥ 的時候。
+
+*   **同句交會。** 根上 `k: "OUT"`，`a: { k: 1 }`，`s: { ...(a & { y: 1 }), z: k } & { q: 1 }`。v0.183.0 與這版同一顆根 `f6bc1d4239800e9f7b6b00dbbfb03c60766f7c8daf6d619fbe509ca22c11bcc8`，`_.s` 是 `{ k: 1 q: 1 y: 1 z: 1 }`。v0.187.0 與前一輪交付同一顆根 `f13473970d2e54b2b329081fbdc4fb59b6f7ae0399236daadafab6b2f5a99fcc`，讀 `{ q: 1 y: 1 z: "OUT" }`，`k` 不在。
+
+*   **分兩筆寫。** 四版讀數都是 `{ k: 1 q: 1 y: 1 z: 1 }`。v0.183.0 的根仍是上面那顆。v0.187.0 的根 `bc554d5f555c6c47012b6df2e7c295a2cfee65fe7c0d0fbe2d396b8808095e12`。這版與前一輪交付同一顆根 `7390dc0e72288ea730f7d21fa44e27760b7593107a22556fe20c991769e49e7a`。
+
+*   **S9。** 先寫同一句，再 pin `a: { k: 2 }`。這版與 v0.183.0 同一顆根 `09b65e61015dd66c62cd0c6c39f80511017247e93073a12abe39d751b21b0565`。pin 之前 `{ k: 1 q: 1 y: 1 z: 1 }`，之後 `{ k: 2 q: 1 y: 1 z: 2 }`。`z` 跟著 `k`，因為這一形寫了 `z: k`。探針 g5 那一列沒有 `z`，要的是 `{ k: 2 q: 1 y: 1 }`，本探針綠。v0.187.0 與前一輪交付 pin 前後都是 `{ q: 1 y: 1 z: _ }`，根 `68966884441b633d98d11c5ad2ad64aa6d394fee9bdf6717f9be5f6f26bda0a4`。
+
+*   **I-414。** `a: { k: 1 }`，`w: { d: { ...(a & { y: 1 }) } } & { d: { q: 1 } }`，再寫 `w: { d: { z: 1 } }`，讀 `_.w.d`。v0.183.0 一個檔與每筆提交同一顆根 `9f8c6ef7e52fb4255a9528102719addccb386d4ccdb8277038aab59b4d0d405c`，讀 `{ k: 1 q: 1 y: 1 z: 1 }`。v0.187.0 與前一輪交付也是一顆根 `efab4e9a3135df484173924668c01bd0cc0225110179a963268024162ff3a93f`，讀 `{ q: 1 y: 1 z: 1 }`，`k` 不在。這版一個檔 `e0edcc01f7b1264a51e2663fa4c49247853df2bc30f26d40f5cf39937684b7be`，每筆提交 `76e14dff1d12cd6c43ec7b93c579c0271eb7ce26e01a33e01ce66ccf5dd95d36`，兩邊都讀 `{ k: 1 q: 1 y: 1 z: 1 }`。兩顆根、讀數相同，留在 `I-414`。另一種外層帶 `k: "OUT"`、內層寫 `u: k` 的寫法，一個檔與每筆提交在這版是同一顆根 `82a2a6f9d071d20d84d0f3284594d3a140446539287e0217b89965856b9c6812`，讀 `{ k: 1 q: 1 u: 1 y: 1 }`，沒有分成兩顆。
+
+3300 形、1600×4、`hunt.py` 的 1210 形這次沒有重跑。`eval.rs` 與參考相同，另外四個檔與前一輪交付相同。
+
 ### 8.2 順手改動（逐項指名）
+
+沒有。只取出參考的 `eval.rs`。探針沒有動。
 
 ### 8.3 工單哪裡是錯的
 
+全樹這次 385 個 `test result:`、3269 通過、0 失敗。工單寫 3267 通過、2 失敗（`a_label_that_went_one_reader_deep`、`a_path_is_read_where_it_lies`）。那兩支這次在全樹裡是綠的，所以沒有單獨重跑。前一輪交付是 3268 通過；多出來的 1 是這支探針裡新的 r8。本探針單獨 51.85 秒，工單寫約 40 秒；全樹裡 37.74 秒。
+
+`cand181` 這次 1112 列。工單寫 1113 列。`tgate`：`mcmp_rows 0`、`slow_rows 0`。
+
+四十份掃描對目錄裡的 `*_acc187.txt`，去掉秒數之後仍是 8 份差，與前一輪交付同一組：`i98_inb`、`i98_inv94`、`q106` 兩份、`q108`、`q117`、`q92` 的 `hunt5`、`q99`。工單寫只有 `q117`，那是對著重跑過的 v0.187.0 底稿；這次沒有重跑那份底稿，也沒有為了對上舊檔改引擎。對前一輪交付自己的掃描輸出，40 份裡 3 份位元組不同。`inv116` 只有秒數，rc 仍是 0。`q118` 去掉秒數之後逐行相同，根沒有換。`q117` 兩行效應的根從 `6b77dc7e4bb8` 到 `72a0e5c54e86`、從 `b222b391da6a` 到 `121f712aaf8c`，中間的 span 也換了，次數仍是 `2`。其餘 q117 行沒有換。
+
+`acc/acc188/cst_r1.out`、1600×4、`hunt.py`、3300 形這次沒有重跑。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1.** 三個旗標，三個快取。提交時 `canon_pure_conjuncts`（`unify.rs` 720）對同一個合取項問兩次：762 的 `reads_world_or_horizon`，以及 1069 的 `conjunct_built`。第二次可以由座標快取回答。
+
+*   **`NAME_MISSED`。** `resolve_path_internal`（`lib.rs` 6752）在讀到 Top 或 TopCaused 時設上。`noting_misses`（8077）先清掉，跑完再看這一次有沒有設。座標快取（`force_once_metered`，命中在 4920）重放 `READ_WORLD`、`EFFECTS_SKIPPED`、`OTHER_SKIPPED`、打開的讀、配方、lazy，不設 `NAME_MISSED`。所以第二次問不記落空。兩個展開迴圈仍看 `missed`，同時呼叫 `root_name_absent`：框、根、工作集都沒有的裸名字，快取命中也留著等。`~%`、`_`、內建型別、記錄字面不算。
+
+*   **`READ_WORLD`。** 座標快取命中時，條目記過世界讀就把旗標設回去（4936）。`reads_world`（`unify.rs` 1119）與 `reads_world_or_horizon_full`（1095）第二次問仍看得到。
+
+*   **`EFFECTS_SKIPPED`。** 座標快取把跳過的次數加回去（4939），`OTHER_SKIPPED` 也加回去（4940）。`spread_waits`（464）比的是這兩個計數的差，命中仍算跳過。`spread_waits` 這輪沒有改。
+
+*   **底行走的快取。** `WALK_KEPT`（命中在 4872）只在 `with_walk_kept` 裡，唯一的呼叫是 `read_bottoms_with`（`universe.rs` 5179）。命中只重放 `EFFECTS_SKIPPED`，不重放 `READ_WORLD`、`OTHER_SKIPPED`、`NAME_MISSED`。那一趟在找底，不決定來源算不算完整。
+
+*   **`force_memo`。** 命中（`lib.rs` 5105）交回條目的值，並在讀過 `$` 時記一筆，不重放上面三個旗標。`eval_context` 把 `memo_enabled` 設成 false（3998），引擎內部的正規化不走這一個快取。兩個展開迴圈也先要求 `!ctx.memo_enabled`。
+
+**Q2.** 量不到。`a: _` 之後四版 `_.a` 都是 `_`。再寫 `a: { k: 1 }`，v0.183.0 與這版回到 `f6bc1d4239800e9f7b6b00dbbfb03c60766f7c8daf6d619fbe509ca22c11bcc8`，讀 `{ k: 1 q: 1 y: 1 z: 1 }`；v0.187.0 與前一輪停在 `f13473970d2e54b2b329081fbdc4fb59b6f7ae0399236daadafab6b2f5a99fcc`，仍是 `{ q: 1 y: 1 z: "OUT" }`。第一筆四版的根不同、讀數相同：v0.183.0 與這版 `60edda662aad8dccc7386f5d529f059eda2652671e130f8555e762f841a31b50`，v0.187.0 與前一輪 `83790fd23e1f8e4df591e41465aa04c72c8e4c6caf45bd4599a7d638cd0adf13`。動的是直接查名字；前一輪已經有 `missed`，這一形它收不回來。參數框裡的 `a`（`f: (a -> { s: { ...(a & { y: 1 }), z: k } & { q: 1 } })`，`out: f b`，`b` 沒寫）四版同一顆根 `88117cbb46805b4242f316951df189611384522871459009729361ab782864a1`，`_.out.s` 都是 `{ q: 1 y: 1 z: "OUT" }`，v0.183.0 也一樣。沒有造出去掉 `missed ||` 的變異。那一臂留下，因為參考留下。變異 9、10、14 沒有重跑。
+
+**Q3.** 框裡有 `a`，而 `a` 自己還在展開 `b`。`k: "OUT"`，`s: { a: { ...b, m: 1 }, ...(a & { y: 1 }), z: k } & { q: 1 }`，之後 `b: { k: 1 }`。第一筆這版 evolve 印 `#divergent at s`，仍是 `Commit successful`（evolve rc 0、commit rc 0）。v0.183.0、v0.187.0、前一輪沒有印這一行。第一筆 `_.s`：v0.183.0、v0.187.0、這版是 `{ a: { m: 1 } m: 1 q: 1 y: 1 z: "OUT" }`；前一輪少了抄出來的 `m`，是 `{ a: { m: 1 } q: 1 y: 1 z: "OUT" }`。`_.s.a` 四版都是 `{ m: 1 }`。寫了 `b: { k: 1 }` 之後，v0.183.0 與這版同一顆根 `1e905b2b4d1751861db25ff4b6ba1dd183fc66baecfe1776e19e153afaa012e1`，讀 `{ a: { k: 1 m: 1 } k: 1 m: 1 q: 1 y: 1 z: 1 }`。v0.187.0 的根 `0a41eeb988bf25e8a1d38800cfbb84354e8814f2c1825462f9bf8364c20dfc0a`，`a` 有了 `k`，外層 `z` 仍是 `"OUT"`。前一輪的根 `f2eaa42d7c4044a00d8ccad5cf9d19bf38d18f572ee5512349b74692a3368130`，外層仍沒有 `k`，`z` 仍是 `"OUT"`。`held` 把框裡的名字當成有，即使那個記錄還在等一個這裡沒有的名字。已經落地的兩形不丟 `k`、也不印 `#divergent`。同記錄裡的字面 `{ ...{ k: 1 } }`，四版都讀 `{ a: { k: 1 } k: 1 q: 1 y: 1 z: 1 }`；這版與 v0.187.0、前一輪同一顆根 `957822e3e761e6c18a919858febbc2f75a938d502f70a0b2a897e239178ae4f1`，v0.183.0 是 `8b6161a259549f5dbaba1fbe17e85b75ea4211d63e1b76bedc9aa701f151c52a`。呼叫 `out: f ({ ...{ k: 1 } })`，四版同一顆根 `faf1d56ecae7c2a61ddb8c2745046345ac74dbadcb02906f26219da2492fa3e9`，都讀 `{ k: 1 q: 1 y: 1 z: 1 }`。
 
 ### 8.5 探針
 
+本探針單獨跑，`--test-threads=1`：8 通過，51.85 秒。全樹裡 37.74 秒。r1、r2、r3、r4、r6、r8、g5、g7。
+
+其餘是全樹裡的秒數，沒有再單獨跑。
+
+*   Q-187：`a_field_s_writes_have_one_normal_form` 5／37.97 秒，`a_field_s_writes_are_no_worse` 2／132.87 秒，`a_root_field_that_reads_a_refusal_keeps_its_definition` 4／14.51 秒，`a_committed_field_has_one_stored_form` 8／6.72 秒。`a_pure_field_beside_an_effect_keeps_its_definition` 6／57.55 秒。
+*   效應五支：`a_spread_is_the_record_it_spreads` 4／3.45 秒，`a_field_read_again_is_done_once` 3／2.72 秒，`a_spread_written_twice_is_written_twice` 4／3.18 秒，`a_root_spread_through_a_function_is_done_once` 3／1.41 秒，`a_name_read_through_a_function_is_read` 3／3.37 秒。
+*   `a_coordinate_that_redoes_the_rest` 4／19.46 秒。
+
 ### 8.6 數字
 
+快照 `/home/gali/tmp/q188r1/oo`，inode `36990844`，sha256 `9d6e630c16d5debe9bd04d4273179065007a15a5bb3b7b28f449b6e16fe146d3`，印 `oo v0.187.0-1776-g09a7fe7`。極點 inode `37104114`，sha256 `04e3da09bd4ad9f9fa5b4bdb287f84dd581e109f7173f2c5b642a7896e0d3d72`，印 `oo v0.187.0`。兩顆在鏈的開頭與結尾都沒有換。快照在寫這一段之後沒有重建。
+
+全樹 385 個結果行、3269 通過、0 失敗、0 忽略。執行列 382，文件測試 3。`tree.log` 354040 位元組、8359 行。
+
+Linux `cargo check` 0 error、21 條警告，與 v0.187.0 多重集相同、次序相同（41／41）。Windows 0 error、22 條（43／43）。摘要沒換：Linux interpreter 18／cargo fix 13，oo 1；Windows interpreter 19／cargo fix 14，oo 1。
+
+conformance 三個空目錄：plain、`OO_Q170_SHADOW=1`、`=2`，各 `222 vectors, 222 pass, 0 fail`。
+
+身分紅線與 v0.187.0 只差版本行。`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，layout=9，encoding=12，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，q `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`，f `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，k `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 兩邊都是 `N=2000 rc=0 root=577a47a8feb1021a`。
+
+`cand181` 兩個二進位同時跑，各 1112 行。量尺 `--closed-only`，1024 個程式、26848 個排程。最嚴重標籤全是 0，G′ 合併拒收 8，dangling 0。`compare` 兩份都是 `programs in both 1024; worse 0`，1016 same→same、8 refused→refused。
+
+`candclass`：只差根 6、步驟 12、讀數桶 1、其他 0。讀數桶那一列是 413，兩邊行尾都是 `[#true ;; %effect: #nondet, #true ;; %effect: #nondet]`，根 `fe6ae31b7b6d` 與 `d08dc1f7519a`。分桶把從第一個括號到行尾都算進讀數。步驟 12 列：版本 148、156、171；表的秒數 369、370；亂數 756；提交雜湊 814、815、820、821、823、825。814 與 815 的 `_.k` 兩邊都是 `7`，820、821、823 兩邊都是 `_`，825 兩邊的 ⊥ 都是 `5 vs 7`。只差根的 6 列：612 是 `7159c37aff9c` → `2075a2784074`，讀數兩邊都是 `[#true ;; %effect: #io, #true ;; %effect: #io]`。其餘五列是 `#nondet`：440 `6f0f40e51b4c` → `871ba122a1e8`，467 `8e4d74ad9eaa` → `475160dd78cb`，631 `02bea2497619` → `7f1b5e4f9465`，632 `89b9fc61555f` → `2a7b02f25570`，649 `42b6b034aaf5` → `e6436ae9ad04`。`rcscan`：1112 列，accepted_stay 1767、refused_stay 63、翻轉 0、錯位 0。`bytescan`：117 列有 bytes 字樣，沒有 refused_to_accepted。
+
+成本這次沒有重跑。`eval.rs` blob 與參考 `9d2cd41` 相同，用驗收方的 `acc/acc188/cst_r1.out`。
+
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始與結束都是 937G、已用 176G、空 715G。鏈 2026-12-24T05:50:59+08:00 起，烘 05:50:59，建置 05:51:04，本探針 05:51:23，抽樣 05:52:15，全樹 05:52:21–06:12:57，警告 06:12:57，conformance 06:13:06，紅線與 IO 06:13:24，cand 06:14:27，量尺 06:27:08，掃描 06:40:35，結束 `DONE` 06:44:22。`ulimit -v 16000000`。一次只有一個 cargo 用這份 `target/`。v0.187.0 的 `cargo check` 用驗證工作樹自己的 `target/`。`cand181` 是兩個行程同時跑。抽樣每個 `oo` 是 `ulimit -v 3000000`。
+
 ### 8.7 你認為需要改規格之處
+
+沒有要加的規格句。依據同前一份工單：`SPEC_10` §2.3.1、§1.1，D118、D110、D112、D131，`SYNTAX_03` §2 #1。`I-413`、`I-414`、`I-417`、`I-419`、`I-420`、`I-424` 留在外面。上面那一組巢狀記錄是兩顆根、讀數相同，就是 `I-414`。量尺那 8 個 G′ 拒收仍是拒收。
 
 ---
 

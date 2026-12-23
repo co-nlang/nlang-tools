@@ -448,17 +448,31 @@ fn is_bottom_value(v: &Value) -> bool {
     matches!(v, Value::Bottom(_) | Value::Atom(AtomKind::Bottom, _, _))
 }
 
-/// Q-188: the source reads `_.n` and neither the root it is forced on nor the
-/// working set has `n` (a kept answer of that read notes no miss).
+/// Q-188: the source reads a name (`_.n`, or a bare `n`) and neither the root
+/// it is forced on nor the working set has it (a kept answer of that read
+/// notes no miss).
 fn root_name_absent(src: &Value, ctx: &EvalContext) -> bool {
-    let Value::Thunk { expr, .. } = src else { return false };
+    let Value::Thunk { expr, closure, .. } = src else { return false };
     if crate::unify::spreads_a_literal(expr) {
         return false;
     }
+    let absent = |n: &String| {
+        ctx.root.get_field(n).is_none() && !ctx.staged.as_ref().is_some_and(|s| s.get_field(n).is_some())
+    };
     let mut names = HashSet::new();
     crate::universe::root_names(expr, &mut names);
-    names.iter().any(|n| {
-        ctx.root.get_field(n).is_none() && !ctx.staged.as_ref().is_some_and(|s| s.get_field(n).is_some())
+    if names.iter().any(absent) {
+        return true;
+    }
+    // R-1: so for a bare name no frame of the source holds. A second reading
+    // of the same source is answered from memory and notes no miss.
+    let held = |f: &ComboVal, n: &str| f.get_field(n).is_some() || f.local.contains_key(n) || f.local.contains_key(n.trim_start_matches('~'));
+    spread_free_names(expr, &HashSet::new()).iter().any(|n| {
+        !n.starts_with("~%")
+            && n != "_"
+            && !crate::type_constraint::TypeConstraint::is_builtin_type_name(n.trim_start_matches('@'))
+            && !closure.iter().chain(ctx.scopes.iter()).any(|f| held(f, n))
+            && absent(n)
     })
 }
 
