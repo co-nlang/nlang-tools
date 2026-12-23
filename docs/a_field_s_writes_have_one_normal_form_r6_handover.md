@@ -129,16 +129,140 @@
 
 ### 8.1 射程逐項對照
 
+引擎從參考 `4b12b8e` 只抄 `unify.rs`（blob `2ec5c1aa6e6a23c1c78332a49d27c3b2d2a92210`）。`lib.rs`、`value.rs`、`universe.rs`、`oo/src/main.rs` 與 R-5 交付 `da99b08` 相同。變異沒有重跑。參考留著較嚴的一側：寫得一樣的兩個記錄不往下走；旗標不漏進欄位的求值；旗標讓這次交會不走備忘。
+
+*   **帶效應配方的兩個記錄，建成之後再交會**（`meet_coordinate_`，1411）。先設 `BESIDE_EFFECTS`，`unify_internal` 完還原。清單與根上的值建不成記錄，仍走原來的 `pending_meet`。
+
+*   **旗標只留在這兩個記錄上**（`unify_combo_inner_body`，2294）。一進來就收進區域變數，執行緒上的旗標清掉。比鍵之前，宇宙合併時只要兩邊任一筆的欄位已是答案，就不拿標籤（2311）。R-5 只看閉合那一邊。
+
+*   **純值欄改走座標**（2504）。旗標開著、兩邊都寫了，而且兩邊都不帶效應配方，或兩邊都是記錄且至少一邊已建成、雜湊不同，才 `meet_coordinate`。其餘仍 `unify_internal`。交會備忘在旗標開著時不當普通交會（1987）。
+
+*   **S27–S31** 由本探針鎖。r19、r20、r21、r22、g13、g14 這次都綠。六支舊探針全綠。
+
+*   **§1 的四格**，在極點、R-5 快照 `/home/gali/tmp/q187r5/oo`、`acc/q187/oo-r6fin`、這版快照上對過。`p`、`r2` 是 `"z"`，`q` 是 `~%Env./get "NLM"`。這版與 `oo-r6fin` 的根相同。
+
+    *   `k: { a: p, b: q }` 再 `k: { a: r2 }`。極點與 R-5 的根 `38e5284851d48a964384661043dd8f10c55e3ff1ff3f5c0142cfd37f37edc663`，`a` 整欄不見，`_.k.a` 是 `_`，不報錯。這版的根 `f335b37d548fe160b823250b31797ba41cfc05801646049e4f5487a989cfdce3`，倉裡 `a` 是 thunk `p & r2`，讀 `"z"`。
+
+    *   第三筆改成 `k: { a: @string }`。極點與 R-5 的根 `e98a06658050e88f36702e63522540e1812af68322759de4d93eb4c0349abbc4`，`a` 是型別 `string`。這版的根 `125f639dc0517a76e070ceaacda3deb81718f590feabdb6155af669043d9096d`，讀 `"z"`。
+
+    *   `s: { k: { a: p } }`、`s: { k: { b: q } }`、`s: { k: { a: @string } }`。極點的根 `2e51d5c7f05c28b74e84008eff18b7ed679a70be0f2966ee5ae1acc580f7e65f`，`a` 是 `"z"`。R-5 的根 `34e2604313fc9c40acfc4f47bf01154093cac2b4ba9c23b9379f58b787192f32`，`a` 是型別 `string`。這版的根 `62bb7b4ce862ff8f86f678f32ed18f277aa896437d8e70f5954c40b290f8293e`，讀 `"z"`。
+
+    *   `s: {{ k: { a: p } }}` 再 `s: { k: {{ a: p }} }`，這裡 `p` 是效應。極點第二筆 evolve 拒，`#missing_key at s.k.%effect`，根 `404b4bf15206b9910dfd636fca3423e40e8d1461fafcbc87f3ed1457868fcff4`。R-5 收下，根 `537297c3da365b05fc4d6dfd6931504709b3a5d1ac453cc833450e67300c3449`，pin 之後仍讀舊答案。這版第二筆 evolve 拒，`#conflict at s`，提交 `Nothing to commit`，根留在極點那顆。
+
+*   **明文不在射程裡的。**
+
+    *   `I-419` 的兩形展開。`k: {{ a: p, b: q }}` 再 `k: { ...r3 }`，以及反序。極點第二筆拒，`#missing_key at k.%effect`。R-5 與這版都收下，同一顆根 `9afba9add38e93bc3585d512919d0526c7b8d0a6d4cd9250426e4def7401154e`，pin 之後 `a` 仍是 `"nlm-value"`。根層 `k: {{ a: p }}` 與 `p` 同一筆，四個二進位的根都是 `aba384bc592ff96ea6155643e188f9e7c8f067b6f0510eebc2fc4ec7bcc9e6c1`，倉裡是 thunk，pin 之後讀 `{{ a: "z" }}`。`p` 早一筆再寫 `k`，四個二進位的根都是 `0eab5f5215388995874edd293775fba213368d4dbf91c6316b873fea1df477f7`，pin 之後仍讀 `"nlm-value"`。
+
+    *   `I-420`。`s: { k: { a: p, b: ~%Env./get "NLM" } }`，`p` 先是 `"y"`，pin 成 `"z"`。四個二進位的根都是 `94e5ab5f2bd1dd5afd993bcb430e73476029be1dd2184e95644d1e4c4fc43c3f`，`a` 仍是 `"y"`。根層的 `k` 四個二進位的根都是 `4db6a62ef6c4d7cca99cf3f5dfdb7bd545df631b8d8eea050394401c562cb99d`，`a` 是 `"z"`。
+
 ### 8.2 順手改動（逐項指名）
+
+沒有。引擎只換 `unify.rs`。七支探針的 blob 都沒有動。`a_field_read_back_is_one_value_probe_test.rs` 的 blob 仍是 `6ccd071e9c23b58886a5d81e1714ab163d7b4053`。
 
 ### 8.3 工單哪裡是錯的
 
+全樹這次 384 個 `test result:`、3261 通過、0 失敗。工單寫 383 個、3261 通過。R-5 那次是 383／3255。本探針 6 支自成一個結果行，3255 加 6 是 3261。結果行比工單多 1。
+
+`tcmp` 這次 6 列，全是變快，沒有變慢到 1.4 倍的列。140 是 1.67 到 0.19 秒，141 是 1.69 到 0.18 秒，142 是 5.25 到 0.30 秒，143 是 5.13 到 0.31 秒，168 是 1.62 到 0.12 秒，169 是 5.14 到 0.19 秒。R-5 那次多的 259（清單鏈 N=300）這次沒有。`mcmp` 0 列。
+
+步驟差這次 18 列，與 R-5 的 18 列不是同一組。這次有 814、823，沒有 816、817。814 與 823 兩邊 `_.k` 都相同，差在提交雜湊。
+
+工單的 2000 欄成本與四個矩陣（158／26／123／193）是驗收方在參考上量的。這次沒有重跑 `costmix.py`。`unify.rs` 的 blob 與參考 `4b12b8e` 相同。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1.** `meet_coordinate_` 裡還會直接 `unify_internal` 兩個記錄，或把一欄當場求值的路。
+
+*   **任一邊已是 Top、Bottom 或帶原因的 Top**（1283）直接 `unify_internal`。純值欄旁邊另一欄，不從這裡進。
+
+*   **視界或純的合取集合裡，已決定的一邊彼此交會**（1338）。純值欄旁邊一個數字不走這條：`k: { a: p, b: 1 }` 再 `k: { a: r2 }`。極點的根 `02fa44bb4bb448ae77a4ab2720c04ff41c92aa207eb5a547f83bfa89d1dffd2b`。R-5 與這版的根 `5986df58d01798bda5383e862f9a776f47a908598a469de78b1d15c140c640fa`。讀數都是 `{ a: "z" b: 1 }`。
+
+*   **帶效應配方、建成兩個記錄之後**（1411）。這次先設旗標，純值欄改走座標，見 8.1 第一格。清單與根上的值建不成記錄，仍 `pending_meet`，不在這裡交會欄位。
+
+*   **建成記錄時會 force。** 帶框的字面（1460）、封閉的純施用（1472）。`k: { a: p, g: (x -> { b: x }) 1 }` 再 `k: { a: r2 }`。極點的根 `e7658fdcfa42533ef60b0dba06b9898ac7b776ca840b3e4967988e2039c9a5f1`。R-5 與這版的根 `5beb11972b82e084b716b4ea9a76334197bcd866b0ca4f5da9b180c49de7dce6`。讀數都是 `{ a: "z" g: { b: 1 } }`。
+
+*   **兩邊都不讀名字、也不留語法**（1534）才整筆 `unify_internal`。讀名字的純值欄不進這條。
+
+*   **留語法的合取項當場 `eval`**（1585），答出來的再 `unify_internal`（1610），持有的記錄再與讀的一邊交會（1656）。`k: { a: p } | { b: q }` 再 `k: { a: r2 }`。極點的根 `82668aefec24b1acc5763851d66e04ac5f738e827c3da72e6671d795151c6b7c`，讀 `{ %effect: #io a: "z" }`。R-5 與這版的根 `5af83e898891917fa624cb3eb7f71f79d320b78a795501cf75d1d85d1792ae48`，讀 `{ a: "z" } ;; %effect: #io`。`a` 都是 `"z"`。
+
+*   **旗標開著，欄位仍 `unify_internal`**（2514）。一邊沒寫；欄位自己帶效應配方，而且不是「至少一邊已建成、雜湊不同的兩個記錄」；兩個字面雜湊相同。效應欄仍是 thunk，次數由 g13 守。同一筆記錄再寫一次，四個二進位都是 `already in HEAD`，根 `b6e91459b153af62ef69d9bbbe9256804937de621095508b72e8a2ed2538110b`，讀 `{ a: "z" b: "nlm-value" ;; %effect: #io }`。
+
+**Q2.** pin 之後標籤還是舊的形，以及舊標籤還影響什麼。
+
+`with_read_labels`（620）重標純的 thunk、交會框，以及未閉合記錄自己的效果。不純的 thunk 不重標。清單與聯集落到其餘臂。閉合記錄的欄位會走，記錄自己的標記不併。呼叫若是不純的 thunk，不重新預測。
+
+`k: { a: p, i: { b: q }, l: [q], g: (x -> q), c: {{ b: q }} }`，pin `p`。四個二進位同一顆根 `6973b4ca08c094c6b50b0dbd7aa02f02b523e270862208f2503cbd4857bb0863`，`_.k.a` 是 `"z"`。倉裡 `a` 是 thunk `p`；巢狀字面 `i` 仍是帶 `#io` 的 thunk `{ b: q }`；清單 `l` 與呼叫 `g`、閉合的 `c` 仍是寫下時的 thunk。`_.k.%effect` 與 `_.k.i.%effect` 都是 `#io`。
+
+舊標籤讓 `holds_an_effect_recipe` 仍為真，記錄還走這條路；效果次數仍看這個標記；R-5 拿標籤仍只拿與效果槽同一顆雜湊的那一筆。pin `q` 答 `already in HEAD`（`q` 已是答案），再寫 `k: { a: r2 }`：極點與 R-5 的 `a` 不見，根 `a65e4f0cde7bdd76ef3b6a865aedd5fed7293375c0af2293584baff7058ad988`；這版與參考的根 `461d457b531190d3e99bd4108235a817af8ad9211364b9e2eddf06b9ea69c7ff`，`a` 是 `"z"`，`i` 仍帶 `#io`。
+
+**Q3.** 效應欄與純值欄隔著一層以上。旗標只描述正在交會的那兩個記錄。巢狀記錄若兩邊都是記錄、至少一邊已建成、雜湊不同，會再進 `meet_coordinate`，自己再設旗標。隔著清單、聯集、呼叫的，不是這個記錄對的欄位。
+
+*   同一層：`k: { a: p, b: q }` 再 `{ a: r2 }`。見 8.1，`a` 是 `"z"`。
+
+*   隔一層、兩欄在同一筆裡：`s` 底下那一格。見 8.1，`a` 是 `"z"`。
+
+*   再深一層：`w: { s: { k: { a: p, b: q } } }` 再 `{ a: r2 }`。極點的根 `5ad891bbd60935ad0d33d979d42e834aaa4a6765c728bbbb15e6b2f3b5a42ad1`，讀 `{ a: "z" b: "nlm-value" ;; %effect: #io }`。R-5 與這版同一顆根 `2a031a97c61404e55c3e19ed091aa59f5c20d94e1a1243507b295ba969cf85d2`，讀 `{ %effect: #io a: "z" b: "nlm-value" ;; %effect: #io }`。`a` 都是 `"z"`。
+
+*   純值在外、效應在旁邊的巢狀記錄：`k: { a: p, i: { b: q } }` 再 `{ a: r2 }`。極點與 R-5 的根 `a65e4f0c…`，`a` 不見。這版與參考的根 `461d457b…`，`a` 是 `"z"`。
+
+*   隔著清單。`k: { a: p, l: [q] }` 再 `{ a: r2 }`：極點與 R-5 的根 `098d9922a50a096904a513d6bc4afeb173637d5008b8fb6235794309b544cb71`，`a` 不見；這版與參考的根 `3dda2428709efe72992b262fcce7cb4bf3a10c9998e763c974e95b1c0cc401ca`，`a` 是 `"z"`，清單仍是效應答案。兩欄都在清單元素裡：`k: [{ a: p, b: q }]` 再 `[{ a: r2 }]`。極點與 R-5 的根 `8c62fb68eacb48df9502aa27860d3b306499e07de3f4c37a47a00cf70d55e0fc`，`a` 不見。這版與參考的根 `4df651d1b12155701ef7f2171ec4f9aaab20c321987972a80cfd37ae0d7b745b`，讀 `[{ %effect: #io a: "z" b: "nlm-value" ;; %effect: #io }]`。
+
+*   隔著聯集、隔著呼叫：見 Q1。`a` 都是 `"z"`。聯集的根與 R-5 相同。呼叫的極點根 `35d69b0654513226ab4fec615e2582151924147f4c74e641250568577aa617bf`，R-5 與這版的根 `bd1aa59e716b25805f6919055a04e11cb433e344c50d96ad708862ac7a3efeda`。
+
+使用者自己寫 `%effect: #io` 再碰到閉合記錄。四個二進位都收下一個底，evolve 的訊息是 `#missing_key at k`，倉裡的路徑是 `%effect`，`_.k` 是 `_|_`。
+
+**Q 的其餘數字。** `mcmp` 0 列。`tcmp` 6 列，見 8.3。`candclass`：只差根 10 列、步驟 18 列、讀數桶 4 列、其他 0。`rcscan`：accepted_stay 1767、refused_stay 63、翻轉 0、錯位 0。`bytescan`：117 列有 bytes 字樣，沒有 refused_to_accepted。
+
+讀數桶 4 列裡，72 與 73 的行尾讀數都是 `{ k: 3 r: 9 }`，根 `4d745b6bcb41` → `5504dc5f8c8c`。413 兩邊都是 `#true ;; %effect: #nondet`，根 `c3dc7ebfe5f7` → `5375d6180317`。922 是 `#blur #fuel_exhausted` → `2999`。
+
+只差根的 10 列，讀數都沒換。箭頭是 v0.186.0 → 這版。列號與 R-5 相同；亂數與 `#nondet` 的根是這次新抽的。
+
+*   42：讀 `{ b: 2 k: 1 }`，`1827cc293b7b` → `c4bcf175216a`。
+*   43：讀 `{ b: 2 z: _ }`，`68462cd4d409` → `e67b1e9a0530`。
+*   440、467、631、632、649：都是 `#nondet`。這次的根是 `7f3aa69478d8` → `36000daa5a67`、`0eae679c59dc` → `964991099ff5`、`39cdd12cb568` → `3805456d9415`、`7bc68259c8d5` → `74c3dc5ded86`、`0e109a15392e` → `0396dc4ebe21`。
+*   517：`I-334` 一句 `&`，讀 `5`，`a7dbdfb2a6f7` → `774b9294ae91`。
+*   648：讀 `#true ;; %effect: #io`，`93cc2a4461b5` → `a5106e21c6b0`。
+*   1096：Q-181 仍是衝突，`135b7c61cb8c` → `a8263b91fcf9`。
+
+步驟 18 列：版本 148、156、171；標籤鏈 176、177，根 `6665925bc8e1` → `d0d65be1530a`；表的秒數 369、370；展開再寫 654，兩邊提交碼都是 1，讀 `#true ;; %effect: #io`，根 `11352775f5bb` → `7dfff2c54494`；亂數 756；提交雜湊 812、813、814、820、821、822、823、824；825 的 ⊥ 訊息是 `7 vs 5` 對 `5 vs 7`。
+
+四十份掃描對 `acc/tmp/*_acc186.txt`，去掉 `\d+\.\d+s` 之後，40 份裡 29 份相同、11 份差，與 R-5 是同一批檔：`inb`、`inv94`、`q106` 兩份、`q108`、`q117`、`q118`、`q103`、`q104`、`hunt5`、`q99`。對 R-5 的掃描只差 `q117`。行尾讀數仍是 `2`。根是 R-5 掃描的 `8a1dbcb441ef` → `db826b0f5215`、`c7f0df622de0` → `f6209f774366`。這是 nondet。
 
 ### 8.5 探針
 
+單獨跑，`--test-threads` 如鏈上所記。括號裡是全樹裡的秒數。
+
+*   本探針 `a_pure_field_beside_an_effect_keeps_its_definition`：6 通過，68.50 秒（57.45 秒）。`--test-threads=1`。r19、r20、r21、r22、g13、g14。
+*   R-5 `a_record_written_in_turns_keeps_its_definitions`：5 通過，37.62 秒（33.47 秒）。`--test-threads=1`。
+*   R-4 `a_write_already_held_adds_nothing`：4 通過，70.91 秒（71.30 秒）。
+*   R-3 `a_root_field_that_reads_a_refusal_keeps_its_definition`：4 通過，14.72 秒（14.74 秒）。`--test-threads=2`。
+*   R-2 `a_field_that_reads_a_refusal_keeps_its_definition`：3 通過，66.53 秒（67.63 秒）。`--test-threads=2`。
+*   R-1 守衛 `a_field_s_writes_are_no_worse`：2 通過，131.67 秒（133.22 秒）。`--test-threads=2`。
+*   原探針 `a_field_s_writes_have_one_normal_form`：5 通過，37.96 秒（37.97 秒）。`--test-threads=8`。
+*   成本三支：座標 4 通過 19.47 秒（19.50）、標籤 5 通過 14.11 秒（14.22）、先讀名字 4 通過 13.28 秒（17.85）。
+*   效應五支，全樹裡：`a_field_read_again_is_done_once` 3／2.61 秒，`a_record_written_four_times` 4／7.17 秒，`an_effect_in_a_spread_is_done_once` 3／2.86 秒，`a_spread_written_twice` 4／3.18 秒，`two_effects_written_alike` 7／2.26 秒。
+*   Q-186 探針 3／7.94 秒。Q-185 探針 8／6.73 秒。
+
+blob 未動：本探針 `b3fafe96e3c8c1b0d67a15384eee0e56a6fa6f67`，R-5 `6a96bc54e8f524e9f08e88437ae0d1ddb49a21c7`，R-4 `75ffb9966983580567d19553e9df65e39b9e7237`，R-3 `d5abe33d3f2dbf5c30e81d4c4df59b6e9d1434e4`，R-2 `57a532fa03a867d961f00bc6d5f5b44bd3960ef8`，守衛 `e15403ae75641fa8d84491144ee406a4b61b69db`，原探針 `c981e9bc46037d172c67664b4c6d25217f8e26f6`。
+
 ### 8.6 數字
 
+快照 `/home/gali/tmp/q187r6/oo`，inode `36990467`，sha256 `33fbacecf1d655b59dedc56b19c61e09c072c62a157804c675428563e71a6930`，印 `oo v0.186.0-1767-g8998b38`。極點 inode `36861903`，sha256 `7d62414ee7fa958a86d3c521e49d6e9100e1e5b7ac0a7985e9c4f2a3a348331e`，印 `oo v0.186.0`。兩顆在鏈的開頭與結尾都沒有換。
+
+全樹 384 個結果行、3261 通過、0 失敗、0 忽略。執行列 381，文件測試 3。`tree.log` 352924 位元組、8333 行。
+
+Linux `cargo check` 0 error、21 條警告，與 v0.186.0 多重集相同、次序相同（41／41）。Windows 0 error、22 條（43／43）。摘要沒換：Linux interpreter 18／cargo fix 13，oo 1；Windows interpreter 19／cargo fix 14，oo 1。
+
+conformance 三個空目錄：plain、`OO_Q170_SHADOW=1`、`=2`，各 `220 vectors, 220 pass, 0 fail`。前後 `ls -A` 都是 0。三份日誌裡 `shadow` 這個字出現 0 次。
+
+身分紅線與 v0.186.0 只差版本行。`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，layout=9，encoding=12，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，q `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`，f `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，k `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。IO 兩邊都是 `N=2000 rc=0 root=577a47a8feb1021a`。
+
+`cand181` 兩個二進位同時跑，各 1112 行。量尺 `--closed-only`，1024 個程式、26848 個排程。`classify0` 最嚴重標籤全是 0，G′ 合併拒收 8，dangling 0。`compare0.py` 對 `o_all_q186ref.jsonl`、`o_all_r4.jsonl`、`o_all_r5.jsonl`、`o_all_r6.jsonl`、`o_all_r3.jsonl` 都是 `programs in both 1024; worse 0`。五份都是 1016 same→same、8 refused→refused。
+
+機器 `gali-pc-26`，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始 937G、已用 169G、空 721G，結束已用 170G、空 721G。鏈 2026-12-23T17:03:13+08:00 起，烘 17:03:14，建置 17:03:18，本探針 17:03:37，R-5 探針 17:04:47，R-4 探針 17:05:25，R-3 探針 17:06:36，R-2 探針 17:06:52，守衛 17:07:59，原探針 17:10:19，成本 17:10:58，抽樣 17:11:47，全樹 17:12:11–17:32:17，警告 17:32:17，conformance 17:32:27，紅線與 IO 17:32:44，cand 17:33:47，量尺 17:46:40，掃描 18:00:08，結束 `DONE` 18:03:56。`ulimit -v 16000000`。一次只有一個 cargo 用這份 `target/`。v0.186.0 的 `cargo check` 用驗證工作樹自己的 `target/`。`cand181` 是兩個行程同時跑。
+
 ### 8.7 你認為需要改規格之處
+
+沒有要加的規格句。依據是 `SPEC_10` §1.1、D46 ①、D110、D118、Q-092，次數依 Q-126 款 3。`I-414`、`I-415`、`I-416`、`I-417`、`I-419`、`I-420` 留在外面。量尺那 8 個 G′ 拒收仍是拒收。
 
 ## 9. 驗收（驗收方填）

@@ -1408,7 +1408,10 @@ impl Ouroboros {
                 }
             };
             if let (Some(x @ Value::Combo(_)), Some(y @ Value::Combo(_))) = (build(&a), build(&b)) {
-                return self.unify_internal(x, y, ctx);
+                let outer = BESIDE_EFFECTS.with(|c| c.replace(true));
+                let r = self.unify_internal(x, y, ctx);
+                BESIDE_EFFECTS.with(|c| c.set(outer));
+                return r;
             }
             // An effect recipe not built into a record here (a list or a
             // value written at the root, read in its own frame) is not tried:
@@ -1981,6 +1984,7 @@ impl Ouroboros {
         let top_like = a.is_top()
             || b.is_top()
             || crate::DEFER_RECIPES.with(|c| c.get()) != 0
+            || BESIDE_EFFECTS.with(|c| c.get())
             || !ctx.memo_enabled;
         let in_order = id_a.digest <= id_b.digest;
         let cache_key = if in_order { (id_a, id_b) } else { (id_b, id_a) };
@@ -2285,6 +2289,9 @@ impl Ouroboros {
             Value::Combo(c) => c,
             other => return self.unify_internal(Value::Combo(a), other, ctx),
         };
+        // Q-187 R-6: said of these two records only, not of what their fields
+        // work out.
+        let beside_effects = BESIDE_EFFECTS.with(|c| c.replace(false));
         // Two branches of one pattern meet when that branch is applied.
         // Until then the bodies are a set keyed by content digest, so the
         // meet does not run an unselected body and does not depend on order.
@@ -2296,13 +2303,14 @@ impl Ouroboros {
             return v;
         }
         // R-5: the label a stored record shows is not a key it brings to a
-        // closed one. In the universe's own meet only while the closed one's
-        // fields are as written: one built at the root holds answers (I-419),
-        // and would take the record's definitions with it.
+        // closed one. In the universe's own meet only while the fields of both
+        // are as written (R-6): a closed one built at the root holds answers
+        // (I-419), as do the records in it, and taking the write there would
+        // be read as the old answer.
         let merging = crate::UNMETERED_MERGE.with(|u| u.get());
-        let takes = |c: &ComboVal| {
-            c.closed && !(merging && c.data.values().any(|x| !matches!(x, Value::Thunk { .. }) && !x.effect().is_pure()))
-        };
+        let answered = merging
+            && [&a, &b].iter().any(|c| c.data.values().any(|x| !matches!(x, Value::Thunk { .. }) && !x.effect().is_pure()));
+        let takes = |c: &ComboVal| c.closed && !answered;
         let unlabelled = |mut c: ComboVal, taken: bool| {
             if taken
                 && !c.effect.is_pure()
@@ -2487,7 +2495,25 @@ impl Ouroboros {
                     out.insert(key.clone(), met);
                     continue;
                 }
-                let merged = engine.unify_internal(va, vb, ctx);
+                // Q-187 R-6: beside a field that does an effect, one that does
+                // none is a coordinate still: what reads a name stays as
+                // written and reads the met node (D118). Met at once here,
+                // with no universe in sight, the name answered nothing and
+                // the definition was gone. A record held field by field is met
+                // so again; two literals stay as written.
+                let coordinate = beside_effects
+                    && !va_is_top
+                    && !vb_is_top
+                    && ((!crate::universe::holds_an_effect_recipe(&va) && !crate::universe::holds_an_effect_recipe(&vb))
+                        || (is_record(&va)
+                            && is_record(&vb)
+                            && [&va, &vb].iter().any(|v| matches!(v, Value::Combo(_)))
+                            && va.content_hash() != vb.content_hash()));
+                let merged = if coordinate {
+                    engine.meet_coordinate(va, vb, ctx)
+                } else {
+                    engine.unify_internal(va, vb, ctx)
+                };
                 if let Value::Bottom(mut detail) = merged {
                     if va_is_top || vb_is_top {
                         out.insert(key.clone(), Value::Bottom(detail));
@@ -3173,6 +3199,15 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
         })
 }
 
+/// Q-187 R-6: a record, or a record literal not yet built.
+fn is_record(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) => plain_record(c),
+        Value::Thunk { expr, context: None, .. } => matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }),
+        _ => false,
+    }
+}
+
 /// A record that is data, not a function or a value-carrying record.
 fn plain_record(c: &ComboVal) -> bool {
     c.meta.get("morphism").is_none()
@@ -3459,6 +3494,8 @@ thread_local! {
     static SETTLE: std::cell::RefCell<Vec<Vec<(String, String)>>> = const { std::cell::RefCell::new(Vec::new()) };
     /// D118: the universe's meet is deciding a coordinate (below the root).
     static IN_COORDINATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Q-187 R-6: two records are meeting, one of which holds an effect recipe.
+    static BESIDE_EFFECTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// D118: the nodes the meets under way are meeting, outermost first.
     static MEETING: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
 }
