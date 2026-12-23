@@ -213,7 +213,7 @@ fn r1_an_arrow_reads_the_met_node_every_way() {
         ("h: { k: @int, f: (x -> k), r: f 0 }", "h: { k: 5 }", "_.h.r", "5", "37f42b6edc2a964dfe3b33ce5e93264719f4eac867a62c25fe9eef907d3a1e18"), // AMENDED 2026-12-18 for Q-185 (the store form): was 3d5e0e401c8ad7e001c49e08f57ceae7d16ad34213a39aef7e06ff19bf9a3ea9
         ("h: { k: @int, f: (x -> (y -> k)) }", "h: { k: 5 }", "(_.h.f 0) 0", "5", "6592cae70735430d6ee74ca465949ef91d44cb93834945c4bf9fd3bf0cbc8bdb"), // AMENDED 2026-12-18 for Q-185 (the store form): was df6b7102cc0f4311099082b8707f4b813a307d4faca06ab3fe4e4316835cefad
         ("h: { k: @int, f: (x -> k) }", "h.k: 5", "_.h.f 0", "5", "aab7c1efd6058c84d401f5d337de6d21f796e466a47d4f7defea30d192fc402a"), // AMENDED 2026-12-18 for Q-185 (the store form): was a136524dba4f41c3d05d055ba3d125c892754a373ba1e5392091795c0666a22e
-        ("h: { k: @int, f: (x -> k) }", "h: { k: 5, f: (x -> 5) }", "_.h.f 0", "5", "584f3c4cef777204a8f1775cc83c7e69d3e255764eb44fcd25a15b3a94cad091"),
+        ("h: { k: @int, f: (x -> k) }", "h: { k: 5, f: (x -> 5) }", "_.h.f 0", "5", "3b621ba09dca4c8fdd07c06ff3900e7b02305c0f4f4a645a6daffd4b27f9a5d6"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 584f3c4cef777204a8f1775cc83c7e69d3e255764eb44fcd25a15b3a94cad091
     ];
     let mut n = 0;
     for (w1, w2, q, want, root) in cases {

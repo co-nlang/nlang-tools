@@ -276,7 +276,7 @@ fn r2_files() -> Vec<FileCell> {
         ("open ranges", vec!["k: 1..", "j: ..9"], vec![("_.k", "1..#_"), ("_.j", "#_|_..9")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "2487d0e198f777af"),
         ("a recipe `g (..n)` read again", vec!["g: (x -> x)\nn: 3\nr: g (..n)", "z: 1"], vec![("_.r", "#_|_..3")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "0f04cde7729e8b8f"),
         ("a recipe `(g) (..7)` read again", vec!["g: (x -> x)\nr: (g) (..7)", "z: 1"], vec![("_.r", "#_|_..7")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "7277dcbe104f7cc1"),
-        ("a recipe `(n..) 1` read again", vec!["n: 3\nq: (n..) 1", "z: 1"], vec![("_.q", "_|_ #conflict")], "e0/c0[evolved; committed #conflict at q] e0/c0[evolved; committed #conflict at q]", "97e8eae4afbf7bef"),
+        ("a recipe `(n..) 1` read again", vec!["n: 3\nq: (n..) 1", "z: 1"], vec![("_.q", "_|_ #conflict")], "e0/c0[evolved; committed #conflict at q] e0/c0[evolved; committed #conflict at q]", "c4ddfe016ca7e416"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was 97e8eae4afbf7bef
         ("a table with `@{ 1.. }` read again", vec!["t: { @{ 1.. }: #a, _: #b }\nk: t 5\nm: t 0", "z: 1"],
          vec![("_.k", "#a"), ("_.m", "#b")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "8a838ce15d627e1d"),
         ("an arrow `x @(4..)` beside `n`", vec!["n: 3\nf: (x @(4..) -> x + n)\nr: f 5", "z: 1"], vec![("_.r", "8"), ("_.f 9", "12")], "e0/c0[evolved; committed] e0/c0[evolved; committed]", "44b8a90333fa068c"),

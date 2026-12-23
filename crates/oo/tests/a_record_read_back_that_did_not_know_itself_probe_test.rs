@@ -318,12 +318,12 @@ fn r4_a_large_record_met_reads_the_met_node_in_time() {
 fn r5_a_meet_left_for_the_node_read_back() {
     let mut bad = Vec::new();
     let cases = [
-        ("h: { k: @int, r: k } & { r: @int }", "h: { k: 5 }", "_.h.r", "5", "0efb8e28164a87940b49c97831aa04511bf0b86fafa405874ac42dda4dbfb6f9"), // AMENDED 2026-12-18 for Q-185 (the store form): was 292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489
-        ("h: { k: @int, r: k } & { r: @int }", "h.k: 5", "_.h.r", "5", "0efb8e28164a87940b49c97831aa04511bf0b86fafa405874ac42dda4dbfb6f9"), // AMENDED 2026-12-18 for Q-185 (the store form): was 292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489
-        ("h: { k: @int, r: k, r: @int }", "h: { k: 5 }", "_.h.r", "5", "5e8603ae2b279773f0fa7b8097d996be484a0bc656edb24ff9d676bef0d69bff"),
-        ("h: { k: @int, r: [k] } & { r: [@int] }", "h: { k: 5 }", "_.h.r", "[5]", "183561f88c53df175f87b8719693f62741afe11c730e3eb3fd920db44e2dd3c7"),
-        ("h: { k: @int, r: k } & { k: @int, r: @int }", "h: { k: 5 }", "_.h.r", "5", "7277b1bc1445b2b2e5035852856a927d0942b352063c5b9eb5cd262bfe32e7a3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7e3f147f5860a5fb69852f7c2be0a07f3023f4c781c3672c25da1f01a315d636
-        ("h: { k: @int, s: { r: k } & { r: @int } }", "h: { k: 5 }", "_.h.s.r", "5", "0d5d8ccf8bab84c75337f8d5fe11034630374118d5ca0ab97d0246d2f8f14d2a"), // AMENDED 2026-12-18 for Q-185 (the store form): was e3d8a66b1c0321c86ced84823e4e8538d8c4e41c3eff3dc9c8038a011efe6561
+        ("h: { k: @int, r: k } & { r: @int }", "h: { k: 5 }", "_.h.r", "5", "ed3e76b3d89699abbc1b017b5a5812b2a752bc2780ca0160faed02cae8e043db"), // AMENDED 2026-12-18 for Q-185 (the store form): was 292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489 // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 0efb8e28164a87940b49c97831aa04511bf0b86fafa405874ac42dda4dbfb6f9
+        ("h: { k: @int, r: k } & { r: @int }", "h.k: 5", "_.h.r", "5", "ed3e76b3d89699abbc1b017b5a5812b2a752bc2780ca0160faed02cae8e043db"), // AMENDED 2026-12-18 for Q-185 (the store form): was 292e63a664d9626eb229ca785ad75f61dd6e0fa4008d83a4050121fda2e26489 // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 0efb8e28164a87940b49c97831aa04511bf0b86fafa405874ac42dda4dbfb6f9
+        ("h: { k: @int, r: k, r: @int }", "h: { k: 5 }", "_.h.r", "5", "ed3e76b3d89699abbc1b017b5a5812b2a752bc2780ca0160faed02cae8e043db"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 5e8603ae2b279773f0fa7b8097d996be484a0bc656edb24ff9d676bef0d69bff
+        ("h: { k: @int, r: [k] } & { r: [@int] }", "h: { k: 5 }", "_.h.r", "[5]", "59ffd1368f762d27677cbc88feac126f22debe4a2e857a657f36da6e30a05f55"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 183561f88c53df175f87b8719693f62741afe11c730e3eb3fd920db44e2dd3c7
+        ("h: { k: @int, r: k } & { k: @int, r: @int }", "h: { k: 5 }", "_.h.r", "5", "ed3e76b3d89699abbc1b017b5a5812b2a752bc2780ca0160faed02cae8e043db"), // AMENDED 2026-12-18 for Q-185 (the store form): was 7e3f147f5860a5fb69852f7c2be0a07f3023f4c781c3672c25da1f01a315d636 // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 7277b1bc1445b2b2e5035852856a927d0942b352063c5b9eb5cd262bfe32e7a3
+        ("h: { k: @int, s: { r: k } & { r: @int } }", "h: { k: 5 }", "_.h.s.r", "5", "829c415a3e8a14e83b3bd8194611041369bf3faf672f4b1baa2e80efeb607f5b"), // AMENDED 2026-12-18 for Q-185 (the store form): was e3d8a66b1c0321c86ced84823e4e8538d8c4e41c3eff3dc9c8038a011efe6561 // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 0d5d8ccf8bab84c75337f8d5fe11034630374118d5ca0ab97d0246d2f8f14d2a
     ];
     let mut n = 0;
     for (w1, w2, q, want, root) in cases {
@@ -400,11 +400,11 @@ fn r7_a_later_write_to_a_field_meets_in_the_met_node() {
         }
     }
     for (w1, w2, q, want, root) in [
-        ("h: { k: @int, r: k }", "h: { r: 6 }", "_.h.r", "6", "d6683024dd8ecb2f9bcd86cea0622c44b8a0730672f21037da41addde444aa2c"), // AMENDED 2026-12-18 for Q-185 (the store form): was d41431b042f3c81745a286f917d3a333ba7687cdb773e35a9d4322222a70887c
-        ("h: { k: @int, s: { j: @int, r: k + 0, q: j } }", "h: { k: 5, s: { j: 6 } }", "[_.h.s.r, _.h.s.q]", "[5, 6]", "0ded09c75eb0db22038cf36fb2d379ff34bb9421ab5b97220c4bb0fe711034da"),
+        ("h: { k: @int, r: k }", "h: { r: 6 }", "_.h.r", "6", "0b59d0a20157819481e96757fa48956409e8a91973f283d49c2a12fadb859185"), // AMENDED 2026-12-18 for Q-185 (the store form): was d41431b042f3c81745a286f917d3a333ba7687cdb773e35a9d4322222a70887c // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was d6683024dd8ecb2f9bcd86cea0622c44b8a0730672f21037da41addde444aa2c
+        ("h: { k: @int, s: { j: @int, r: k + 0, q: j } }", "h: { k: 5, s: { j: 6 } }", "[_.h.s.r, _.h.s.q]", "[5, 6]", "4ebba147732cd2bcca6f3cae70df31b9116297eddd8833bff10bd767fc7fb6c9"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 0ded09c75eb0db22038cf36fb2d379ff34bb9421ab5b97220c4bb0fe711034da
         // R-3: one meet `k & 1..`, not `(k & @int) & 1..` (r8).
         ("h: { k: @int, r: k } & { r: @int }\nh: { r: 1.. }", "h: { k: 5 }", "_.h.r", "5", "4a94eee5f91f09a460f4ab2d0cd4fd55bcf100bb5fb959b3c11ccb54cdb1fdbd"), // AMENDED 2026-12-18 for Q-185 (the store form): was 72f54c06bfde2f63e1e811e06e4014eb86dbf6370653183566ad4c03dfbe48fa
-        ("r: { p: @int, s: p }", "r: { p: 5, s: @int }", "_.r", "{ p: 5 s: 5 }", "c6f1f1e90ab50d3756fb63765fd386d31742cb8068193f9334cabcc1d6b54757"), // AMENDED 2026-12-18 for Q-185 (the store form): was d5d5344cc8972420a20bb9c886a45e97858b17f7c0e3dde8d47df23d8d194919
+        ("r: { p: @int, s: p }", "r: { p: 5, s: @int }", "_.r", "{ p: 5 s: 5 }", "629efadeea72ca09fb0d6a0e3e75e0b0df10ba79249d59559406b1ab731fa59c"), // AMENDED 2026-12-18 for Q-185 (the store form): was d5d5344cc8972420a20bb9c886a45e97858b17f7c0e3dde8d47df23d8d194919 // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was c6f1f1e90ab50d3756fb63765fd386d31742cb8068193f9334cabcc1d6b54757
     ] {
         let (got, roots) = three_ways(w1, w2, q);
         for (way, g) in ["one file", "two evolves", "two commits"].iter().zip(got) {

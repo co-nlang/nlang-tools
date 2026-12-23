@@ -331,7 +331,7 @@ fn r4_roots_an_effect_and_what_read_before() {
         (format!("{}\nk: _.a1.x", chain(67, "refs", "{ x: 1 }")), "84f958a50b94c172"),
         ("a: <<_.b>>\nb: <<_.a>>".into(), "9841cf1186626545"),
         ("a: <<_.b>>\nb: _.a".into(), "c2f8118637464c4a"),
-        ("a: _.b\nb: _.a\nk: _.a\nq: _.a + 1\nm: _.a & 5".into(), "8b7881cbc6bf1e28"),
+        ("a: _.b\nb: _.a\nk: _.a\nq: _.a + 1\nm: _.a & 5".into(), "fbe5e1a492b838fa"), // AMENDED 2026-12-21 for Q-187 (a field's writes have one normal form): was 8b7881cbc6bf1e28
     ];
     for (i, (src, want)) in roots.iter().enumerate() {
         n += 1;

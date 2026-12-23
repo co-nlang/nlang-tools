@@ -1597,7 +1597,7 @@ fn as_written(mut c: ComboVal) -> ComboVal {
 }
 
 /// D46: an atom written lazily, with nothing it reads, is the atom.
-fn atom_as_written(v: Value) -> Value {
+pub(crate) fn atom_as_written(v: Value) -> Value {
     match &v {
         Value::Thunk { expr, context: None, effect, .. } if effect.is_pure() => match &expr.kind {
             nlang_parser::ast::ExprKind::Atom(AtomKind::Top | AtomKind::Bottom) => v,
@@ -1617,6 +1617,12 @@ pub fn pending_meet(l: Value, r: Value) -> Value {
     // grouping are the same meet.
     let (l, r) = (atom_as_written(l), atom_as_written(r));
     let (l, r) = if r.content_hash().to_string() < l.content_hash().to_string() { (r, l) } else { (l, r) };
+    pending_meet_as_given(l, r)
+}
+
+/// Q-187 R-4: `pending_meet`, the two sides in the order the caller settled.
+pub(crate) fn pending_meet_as_given(l: Value, r: Value) -> Value {
+    let (l, r) = (atom_as_written(l), atom_as_written(r));
     let effect = l.effect().union(r.effect());
     let mut frame = ComboVal::default();
     frame.local.insert(MEET_L.to_string(), l);
@@ -2981,6 +2987,16 @@ macro_rules! cause_tags {
 }
 
 impl BottomCause {
+    /// Q-187: a ⊥ that a later pin of what was read can answer; a definition
+    /// that comes to one keeps its recipe. Divergence and a look past the
+    /// root are stored (D33, D44).
+    pub(crate) fn may_heal(&self) -> bool {
+        matches!(
+            self,
+            BottomCause::Conflict | BottomCause::NumericalError | BottomCause::NoMatchingBranch | BottomCause::MissingKey
+        )
+    }
+
     cause_tags! {
         Conflict => "conflict",
         MissingKey => "missing_key",

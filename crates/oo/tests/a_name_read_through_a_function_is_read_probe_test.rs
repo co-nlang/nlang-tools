@@ -225,7 +225,7 @@ const READS: &[Case] = &[
     ("a list element, through f", &["{G}\n{MK}\n{R}\nl: [r]\nq: { ...(f l.0) }\nq: { b: 1 }"], "_.q.a", "e0:0/c0:1", T),
     ("r met with a record, spread", &["{G}\n{MK}\n{R}\nq: { ...(r & { b: 1 }) }\nq: { c: 1 }"], "[_.q.a, _.q.b]", "e0:0/c0:1", TB),
     ("r met with a record, through f", &["{G}\n{MK}\n{R}\nq: { ...(f (r & { b: 1 })) }\nq: { c: 1 }"], "[_.q.a, _.q.b]", "e0:0/c0:1", TB),
-    ("committed, then evolved again", &["{G}\n{MK}\n{R}\nq: { ...(f r) }\nq: { b: 1 }", "q: { ...(f r) }"], "_.q.a", "e0:0/c0:1 e0:1/c0:1", T),
+    ("committed, then evolved again", &["{G}\n{MK}\n{R}\nq: { ...(f r) }\nq: { b: 1 }", "q: { ...(f r) }"], "_.q.a", "e0:0/c0:1 e0:1/c1:1", T), // AMENDED 2026-12-22 (Q-187 R-3): the same spread again is the same field (it was stored `r.a & r.a`), so there is nothing to commit; was c0
     // As v0.154.0.
     ("(f r) spread once (as v0.154.0)", &["{G}\n{MK}\n{R}\nq: { ...(f r) }"], "_.q.a", "e0:0/c0:1", T),
     ("q: f r, then a sibling (as v0.154.0)", &["{G}\n{MK}\n{R}\nq: f r\nq: { b: 1 }"], "_.q.a", "e0:0/c0:1", T),

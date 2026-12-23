@@ -1047,7 +1047,7 @@ fn evolve_files(
     nlang_interpreter::defer_lazy_reads(true);
     // Q-122: what reads as ⊥ before this evolve; a write that makes one more
     // definition read ⊥ is refused (SPEC_10 §2.3.1 D110 款, §2.2.1).
-    let first = universe.bottoms_as_read(engine);
+    let first = universe.bottoms_before(engine);
     let mut programs = Vec::new();
     for file in files {
         let input = oo::read_source_file(file).map_err(|m| anyhow::anyhow!("{m}"))?;
@@ -1105,7 +1105,7 @@ fn evolve_files(
         // Step 10: the fields land in the settled pass's order; a field's
         // refusal names its file; the late bottoms are judged file by file
         // once the whole write has landed.
-        let before = universe.bottoms_as_read(engine);
+        let before = universe.bottoms_before(engine);
         let mut at: Vec<(usize, usize)> = Vec::new();
         for (fi, (_, fields)) in programs.iter().enumerate() {
             for k in 0..fields.len() {

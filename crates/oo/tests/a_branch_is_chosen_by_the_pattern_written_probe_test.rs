@@ -194,9 +194,9 @@ type FileCell = (&'static str, Vec<&'static str>, Vec<(&'static str, &'static st
 /// Files: (label, writes in order, [(path, reading)], what the commits said, root tail).
 fn r1_files() -> Vec<FileCell> {
     vec![
-        ("a name read as a condition", vec!["n: 5\nk: n ? 1 : 2"], vec![("_.k", NOT_BOOL)], "e0/c0[#conflict at k]", "45417d2d9754df0f"),
-        ("a function's condition", vec!["r: { f: (v -> v ? #y : #n) }\na: r.f #true\nb: r.f 0"], vec![("_.a", "#y"), ("_.b", NOT_BOOL)], "e0/c0[#conflict at b]", "4e3dbf9bf419452c"),
-        ("a stored arrow with @{ }", vec!["f: (x @{ 4.. } -> x * 2)\nr: f 5\ns: f 1"], vec![("_.r", "10"), ("_.s", NO_MATCH), ("_.f 6", "12")], "e0/c0[#no_matching_branch at s]", "2e34d11d821fbaa8"),
+        ("a name read as a condition", vec!["n: 5\nk: n ? 1 : 2"], vec![("_.k", NOT_BOOL)], "e0/c0[#conflict at k]", "29ec7ae51a6fb14c"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was 45417d2d9754df0f
+        ("a function's condition", vec!["r: { f: (v -> v ? #y : #n) }\na: r.f #true\nb: r.f 0"], vec![("_.a", "#y"), ("_.b", NOT_BOOL)], "e0/c0[#conflict at b]", "fa332e76521b9874"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was 4e3dbf9bf419452c
+        ("a stored arrow with @{ }", vec!["f: (x @{ 4.. } -> x * 2)\nr: f 5\ns: f 1"], vec![("_.r", "10"), ("_.s", NO_MATCH), ("_.f 6", "12")], "e0/c0[#no_matching_branch at s]", "2a497e47cd7c0979"), // AMENDED 2026-12-22 (Q-187 R-3, user): the definition is kept, was 2e34d11d821fbaa8
         ("an arrow with @{ }, applied in the next evolve", vec!["f: (x @{ 4.. } -> x * 2)", "r: f 5"], vec![("_.r", "10")], "e0/c0[] e0/c0[]", "b9100cdbc7ce3214"),
         ("two arrows with @{ } met", vec!["f: (x @{ 4.. } -> #big) & (x @{ ..3 } -> #small)\nr: f 5\ns: f 2"], vec![("_.r", "#big"), ("_.s", "#small")], "e0/c0[]", "85199b86619eec3b"),
         ("an @{ } arrow beside a sibling named as its binder", vec!["x: 100\nf: (x @{ 4.. } -> x * 2)\nr: f 5"], vec![("_.r", "10")], "e0/c0[]", "09d72fb73beb9dd1"),
