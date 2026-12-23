@@ -199,7 +199,7 @@ pub(crate) fn free_bare_names(expr: &Expr, bound: &HashSet<String>) -> HashSet<S
 }
 
 /// Free names, with every key form of a Combo binding.
-fn spread_free_names(expr: &Expr, bound: &HashSet<String>) -> HashSet<String> {
+pub(crate) fn spread_free_names(expr: &Expr, bound: &HashSet<String>) -> HashSet<String> {
     fn walk(expr: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
         match &expr.kind {
             ExprKind::Path(p) if matches!(p.anchor, PathAnchor::Bare | PathAnchor::Parent(_)) => {
@@ -442,6 +442,24 @@ pub(crate) fn reads_at_from(expr: &Expr, bound: &HashSet<String>, depth: u32) ->
     let mut out = Vec::new();
     walk(expr, bound, (depth, 0), &mut out);
     out
+}
+
+fn is_bottom_value(v: &Value) -> bool {
+    matches!(v, Value::Bottom(_) | Value::Atom(AtomKind::Bottom, _, _))
+}
+
+/// Q-188: the source reads `_.n` and neither the root it is forced on nor the
+/// working set has `n` (a kept answer of that read notes no miss).
+fn root_name_absent(src: &Value, ctx: &EvalContext) -> bool {
+    let Value::Thunk { expr, .. } = src else { return false };
+    if crate::unify::spreads_a_literal(expr) {
+        return false;
+    }
+    let mut names = HashSet::new();
+    crate::universe::root_names(expr, &mut names);
+    names.iter().any(|n| {
+        ctx.root.get_field(n).is_none() && !ctx.staged.as_ref().is_some_and(|s| s.get_field(n).is_some())
+    })
 }
 
 /// A spread source needs the container it is written in only when it names
@@ -1302,7 +1320,11 @@ impl Ouroboros {
         };
         match self.expand_combo_pending_inner(c, ctx) {
             Value::Combo(mut c) => {
-                if let Some(lit) = literal {
+                // Q-188: a source that found nothing yet waits (re-queued).
+                // The fields keep the frame that still waits for it: a frame
+                // swapped in now would hold neither the names the source
+                // brings nor the source.
+                if let Some(lit) = literal.filter(|_| c.pending_spreads.is_empty()) {
                     crate::value::reseal_after_spreads(&mut c, &lit);
                 }
                 Value::Combo(self.normalize_table(c, ctx))
@@ -1364,8 +1386,13 @@ impl Ouroboros {
             let mut landed: Vec<Value> = Vec::new();
             let mut still: Vec<(Value, Value)> = Vec::new();
             for (src, orig) in waiting {
-                let forced = self.force_spread_source(src.clone(), ctx);
+                let (forced, missed) = crate::noting_misses(|| self.force_spread_source(src.clone(), ctx));
                 match forced {
+                    // Q-188: this root is not the one the source is read in,
+                    // and a name the source reads is not on it: what came out
+                    // (`a & { y: 1 }` without `a`) is not what it brings.
+                    // A ⊥ is one whatever the name turns out to be.
+                    ref v if !is_bottom_value(v) && (missed || root_name_absent(&src, ctx)) && !ctx.memo_enabled => still.push((src, orig)),
                     Value::Top | Value::TopCaused { .. } => still.push((src, orig)),
                     // Q-153: what a name brings in is read there.
                     v => landed.push(readers_of_a_name(&orig, v)),
@@ -1476,9 +1503,14 @@ impl Ouroboros {
             let saved_hops = ctx.taint_hops;
             ctx.chain_transform_taint = true;
             ctx.taint_hops += 1;
-            let val = self.force(src, ctx);
+            let (val, missed) = crate::noting_misses(|| self.force(src, ctx));
             ctx.chain_transform_taint = saved_taint;
             ctx.taint_hops = saved_hops;
+            // Q-188: see `expand_combo_pending_inner`.
+            if !is_bottom_value(&val) && !ctx.memo_enabled && (missed || root_name_absent(&src_for_requeue, ctx)) {
+                c.pending_spreads.push(src_for_requeue);
+                continue;
+            }
             if let Value::Bottom(d) = val {
                 return Value::Bottom(d);
             }

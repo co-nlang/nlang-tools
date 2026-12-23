@@ -551,7 +551,7 @@ fn root_reads(v: &Value, out: &mut HashSet<String>) {
 }
 
 /// Q-128 R-1: the first segment of every `_.`-anchored path in `expr`.
-fn root_names(expr: &Expr, out: &mut HashSet<String>) {
+pub(crate) fn root_names(expr: &Expr, out: &mut HashSet<String>) {
     match &expr.kind {
         ExprKind::Path(p) if p.anchor == PathAnchor::Root => {
             if let Some(name) = p.segments.first() {

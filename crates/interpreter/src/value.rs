@@ -1667,6 +1667,19 @@ pub fn rebind_in(c: &ComboVal, v: Value, views: &mut MetViews) -> Value {
     if c.merged_from.is_empty() {
         return v;
     }
+    // Q-188: two literals of one field are already one record here; what is
+    // written in it resolves in the met node as well (D118).
+    if let Value::Combo(mut x) = v {
+        if !waits_on(&x, c) {
+            return Value::Combo(x);
+        }
+        for axis in [&mut x.data, &mut x.local, &mut x.rules, &mut x.types, &mut x.meta, &mut x.system] {
+            for (_, fv) in axis.iter_mut() {
+                *fv = rebind_in(c, std::mem::replace(fv, Value::Top), views);
+            }
+        }
+        return Value::Combo(x);
+    }
     // Only a field that reads a name of the met node needs it.
     if !crate::unify::reads_name_in(&v, c) {
         return v;
@@ -1715,6 +1728,31 @@ pub fn rebind_in(c: &ComboVal, v: Value, views: &mut MetViews) -> Value {
         }
         other => other,
     }
+}
+
+/// Q-188: whether a field of the record `x` (or of a record in it) reads a
+/// name of `c` in a frame that is one of the nodes met into `c`. A function
+/// value's own frames are its own.
+fn waits_on(x: &ComboVal, c: &ComboVal) -> bool {
+    if x.meta.get("morphism").is_some() || x.get_field("%closure").is_some() {
+        return false;
+    }
+    fn framed(closure: &[std::sync::Arc<ComboVal>], c: &ComboVal) -> bool {
+        closure.iter().any(|f| {
+            if is_meet_frame(f) {
+                f.local.values().any(|side| matches!(side, Value::Thunk { closure, .. } if framed(closure, c)))
+            } else {
+                f.node_id != 0 && c.merged_from.contains(&f.node_id)
+            }
+        })
+    }
+    [&x.data, &x.local, &x.rules, &x.types, &x.meta, &x.system].iter().any(|axis| {
+        axis.iter().any(|(_, v)| match v {
+            Value::Thunk { closure, .. } => framed(closure, c) && crate::unify::reads_name_in(v, c),
+            Value::Combo(y) => waits_on(y, c),
+            _ => false,
+        })
+    })
 }
 
 /// A field of a met node's view that reads the node's names, without the
@@ -1999,13 +2037,123 @@ pub fn frame_path(f: &ComboVal) -> Option<Vec<String>> {
     }
 }
 
+/// Q-188: a record being written, the depth of its path, and which frames
+/// were already asked whether they stand for it (a frame is shared by the
+/// records written in it: asked once, not once per record).
+struct OuterNode {
+    depth: usize,
+    node: Arc<ComboVal>,
+    asked: std::collections::HashMap<usize, (Arc<ComboVal>, bool)>,
+}
+
+thread_local! {
+    static OUTER_NODES: std::cell::RefCell<Vec<OuterNode>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Q-188: while it lives, `node` is the record at `depth` of the path being
+/// written.
+pub struct WritingNode;
+
+impl WritingNode {
+    pub fn enter(depth: usize, node: &Arc<ComboVal>) -> Self {
+        OUTER_NODES.with(|o| {
+            o.borrow_mut().push(OuterNode { depth, node: Arc::clone(node), asked: Default::default() })
+        });
+        WritingNode
+    }
+}
+
+impl Drop for WritingNode {
+    fn drop(&mut self) {
+        OUTER_NODES.with(|o| {
+            o.borrow_mut().pop();
+        });
+    }
+}
+
+/// `f` stands for `node`: it is the node or one literal of it.
+fn stands_for(node: &ComboVal, f: &ComboVal) -> bool {
+    // P2g: the node's own literal by D118 identity stands for it too, after
+    // a write (a pin) changed what the node holds.
+    let same_node = f.node_id != 0 && (f.node_id == node.node_id || node.merged_from.contains(&f.node_id));
+    same_node || reads_as(node, f) || part_of(node, f)
+}
+
+/// Q-188: `held` writes, at `path` inside it, what `v` is.
+fn writes_there(held: &Value, path: &[String], v: &Value) -> bool {
+    use nlang_parser::ast::{ExprKind, FieldKey};
+    fn literal(e: &nlang_parser::ast::Expr, path: &[String], v: &Value) -> bool {
+        match &e.kind {
+            _ if path.is_empty() => same_written(&Value::Code(Box::new(e.clone())), v) || matches!(v, Value::Thunk { expr, .. } if expr.to_nlang(0) == e.to_nlang(0)),
+            ExprKind::Meet(a, b) => literal(a, path, v) || literal(b, path, v),
+            ExprKind::Combo { fields, .. } => fields.iter().any(|f| {
+                let one;
+                let names: &[String] = match &f.key {
+                    FieldKey::Named { name, .. } | FieldKey::Quoted(name) => {
+                        one = [name.clone()];
+                        &one
+                    }
+                    FieldKey::Path(p) => &p.segments,
+                    FieldKey::Pattern(_) => return false,
+                };
+                names.len() <= path.len()
+                    && names.iter().zip(path).all(|(a, b)| a.trim() == b.trim())
+                    && literal(&f.value, &path[names.len()..], v)
+            }),
+            _ => false,
+        }
+    }
+    match held {
+        _ if path.is_empty() => same_written(held, v),
+        Value::Combo(c) => c.get_field(&path[0]).is_some_and(|h| writes_there(h, &path[1..], v)),
+        Value::Thunk { expr, closure, .. } => match closure.first() {
+            Some(m) if is_meet_frame(m) => m.local.values().any(|side| writes_there(side, path, v)),
+            _ => literal(expr, path, v),
+        },
+        Value::Code(e) => literal(e, path, v),
+        _ => false,
+    }
+}
+
+/// Q-188: `f` is the literal, one write of `node`, that the field `v` at
+/// `path` was written in: it holds that field there, and what else it holds
+/// is the node's (a side of the meet the node's field waits on).
+fn wrote_field(node: &ComboVal, f: &ComboVal, path: &[String], v: &Value) -> bool {
+    fn side_of(held: &Value, wrote: &Value) -> bool {
+        same_written(held, wrote)
+            || matches!(held, Value::Thunk { closure, .. } if closure.first().is_some_and(|m| is_meet_frame(m)
+                && m.local.values().any(|side| side_of(side, wrote))))
+    }
+    f.data.get(&path[0]).is_some_and(|c| writes_there(c, &path[1..], v))
+        && [(&node.data, &f.data), (&node.local, &f.local), (&node.rules, &f.rules), (&node.types, &f.types), (&node.meta, &f.meta), (&node.system, &f.system)]
+            .iter()
+            .enumerate()
+            .all(|(ax, (a, b))| b.iter().all(|(k, w)| (ax == 0 && *k == path[0]) || a.get(k).is_some_and(|h| side_of(h, w))))
+}
+
+/// Q-188: `f` stands for the record being written at `depth`. A frame there
+/// that does not (the parameters of a call, a record of another path) is
+/// kept as it is.
+fn stands_at(depth: usize, f: &Arc<ComboVal>, path: &[String], v: &Value) -> bool {
+    let found = OUTER_NODES.with(|o| {
+        let mut o = o.borrow_mut();
+        let n = o.iter_mut().rev().find(|n| n.depth == depth)?;
+        let node = Arc::clone(&n.node);
+        let asked = n.asked.entry(Arc::as_ptr(f) as usize).or_insert_with(|| (Arc::clone(f), stands_for(&node, f))).1;
+        Some((node, asked))
+    });
+    let Some((node, asked)) = found else { return true };
+    asked || wrote_field(&node, f, path, v)
+}
+
 /// P2a: at the commit projection of the node at `at`, a field's closure
 /// whose last frame is the node (or one literal of it) names its frames by
 /// path: the last is `at`, each one before it the record one level out.
 pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
     let mut done: std::collections::HashMap<Vec<usize>, Option<Vec<Arc<ComboVal>>>> = std::collections::HashMap::new();
     for axis in [&mut c.data, &mut c.local, &mut c.rules, &mut c.types, &mut c.meta, &mut c.system] {
-        for (_, v) in axis.iter_mut() {
+        for (name, v) in axis.iter_mut() {
+            let written = v.clone();
             let Value::Thunk { closure, .. } = v else { continue };
             let n = closure.len();
             if n == 0 || n > at.len() {
@@ -2019,11 +2167,21 @@ pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
                     if is_meet_frame(last) || frame_path(last).is_some() {
                         return None;
                     }
-                    // P2g: the node's own literal by D118 identity stands for it too,
-                    // after a write (a pin) changed what the node holds.
-                    let same_node = last.node_id != 0
-                        && (last.node_id == node.node_id || node.merged_from.contains(&last.node_id));
-                    if !(same_node || reads_as(node, last) || part_of(node, last)) {
+                    if !stands_for(node, last) {
+                        return None;
+                    }
+                    // Q-188: each frame before it is asked the same of the
+                    // record it would name.
+                    if closure[..n - 1]
+                        .iter()
+                        .enumerate()
+                        .any(|(i, f)| frame_path(f).is_none() && {
+                            let depth = at.len() - (n - 1 - i);
+                            let mut path = at[depth..].to_vec();
+                            path.push(name.clone());
+                            !stands_at(depth, f, &path, &written)
+                        })
+                    {
                         return None;
                     }
                     Some((0..n).map(|i| path_frame(&at[..at.len() - (n - 1 - i)])).collect())
@@ -2044,7 +2202,8 @@ pub fn member_frames_to_paths(c: &mut ComboVal) {
         x.meta.get("morphism").is_some() || x.get_field("%closure").is_some()
     }
     fn go(c: &mut ComboVal, at: &mut Vec<String>) {
-        let node = c.clone();
+        let node = Arc::new(c.clone());
+        let _writing = WritingNode::enter(at.len(), &node);
         for (k, v) in c.data.iter_mut() {
             if let Value::Combo(x) = v {
                 if !is_function(x) {

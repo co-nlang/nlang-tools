@@ -6152,7 +6152,10 @@ impl Ouroboros {
                         // write meets the node (SPEC_10 §2.3.1 Q-105).
                         let node = c.clone();
                         // Q-185: a reader's label is read in this node too.
-                        let outer_node = PROJ_NODE.with(|n| n.replace(Some(std::sync::Arc::new(node.clone()))));
+                        let this_node = std::sync::Arc::new(node.clone());
+                        // Q-188: the records on the way down, by depth.
+                        let _writing = crate::value::WritingNode::enter(PROJ_PATH.with(|p| p.borrow().len()), &this_node);
+                        let outer_node = PROJ_NODE.with(|n| n.replace(Some(this_node)));
                         let reads_node = |v: &Value| {
                             matches!(v, Value::Thunk { expr, effect, .. }
                                 if effect.is_pure() && matches!(expr.kind, ExprKind::Morphism { .. }))
@@ -6744,6 +6747,14 @@ impl Ouroboros {
     }
 
     fn resolve_path_internal(&self, path: &Path, ctx: &mut EvalContext) -> Value {
+        let read = self.resolve_path_found(path, ctx);
+        if matches!(read, Value::Top | Value::TopCaused { .. }) {
+            NAME_MISSED.with(|m| m.set(true));
+        }
+        read
+    }
+
+    fn resolve_path_found(&self, path: &Path, ctx: &mut EvalContext) -> Value {
         let start_val: Value = match path.anchor {
             PathAnchor::Root => {
                 READ_WORLD.with(|c| c.set(true));
@@ -8055,6 +8066,19 @@ impl Ouroboros {
 thread_local! {
     pub(crate) static EXPANDING_FRAMES: std::cell::RefCell<Vec<usize>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    /// Q-188: a name read was found nowhere.
+    static NAME_MISSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Q-188: `f`, and whether a name it read was found nowhere.
+pub(crate) fn noting_misses<T>(f: impl FnOnce() -> T) -> (T, bool) {
+    let outer = NAME_MISSED.with(|m| m.replace(false));
+    let out = f();
+    let missed = NAME_MISSED.with(|m| m.replace(outer || m.get()));
+    (out, missed)
 }
 
 /// Q-135: is this thunk one a bookkeeping walk is already inside?
