@@ -800,3 +800,204 @@ fn r13_a_list_that_reads_upwards_is_one_value() {
     let n = cells(&mut bad, run);
     verdict(bad, n);
 }
+
+// ── r14 ── what a pin leaves keeps reading the names of its own record ──
+
+/// Each shape eight times: which of its writes is met first changes from run
+/// to run, and a reading that holds in one order only is wrong.
+#[test]
+fn r14_what_a_pin_leaves_reads_the_names_beside_it() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    // (`h` in `w: { s: 3, h }`, the pins, `w.h` once `w.s` is 30)
+    let shapes: [(&str, &[&str], &str); 15] = [
+        ("[s, 1]", &["w.h.1: n"], "[30, 6]"),
+        ("[s + 1, 1]", &["w.h.1: n"], "[31, 6]"),
+        ("[{ a: s }, 1]", &["w.h.1: n"], "[{ a: 30 }, 6]"),
+        ("[{ a: s, z: 1 }, 2]", &["w.h.0.z: n"], "[{ a: 30 z: 6 }, 2]"),
+        ("[[{ a: s }, 1], 2]", &["w.h.0.1: n"], "[[{ a: 30 }, 6], 2]"),
+        ("[{ a: [s + n] }, 2]", &["w.h.1: n"], "[{ a: [36] }, 6]"),
+        ("{ a: [s, 1], z: 1 }", &["w.h.a.1: n"], "{ a: [30, 6] z: 1 }"),
+        ("[[s, 1, 2], 2]", &["w.h.0.3: 9", "w.h.1: n"], "[[30, 1, 2, 9], 6]"),
+        ("[[s, 1, 2], 2]", &["w.h.0.3: 9", "w.h.0.4: 8", "w.h.1: n"], "[[30, 1, 2, 9, 8], 6]"),
+        ("[[[s, 1], 2], 3]", &["w.h.0.0.2: 9", "w.h.1: n"], "[[[30, 1, 9], 2], 6]"),
+        ("{ a: [s, 1, 2], z: 1 }", &["w.h.a.3: 9", "w.h.z: n"], "{ a: [30, 1, 2, 9] z: 6 }"),
+        ("[{ a: 4, b: 5 }]", &["w.h.0.b: n", "w.h.0.a: [4, s]"], "[{ a: [4, 30] b: 6 }]"),
+        ("[[s]]", &["w.h.0.0: s", "w.h.0.1: n"], "[[30, 6]]"),
+        ("[[s + n, 1], 2]", &["w.h.0.1: n", "w.h.1: n"], "[[36, 6], 6]"),
+        ("{ a: [4], c: 1 }", &["w.h.a.1: s + n", "w.h.c: n"], "{ a: [4, 36] c: 6 }"),
+    ];
+    for (h, pins, want) in shapes {
+        for committed in [true, false] {
+            run.push(Box::new(move || {
+                let mut bad = Vec::new();
+                for i in 0..8 {
+                    let w = Ws::new("r14");
+                    w.write("n: 6\ns: 3");
+                    w.evolve(&format!("w: {{ s: 3, h: {h} }}"));
+                    if committed {
+                        w.commit();
+                    }
+                    for p in pins {
+                        w.pin(p);
+                    }
+                    w.commit_pin();
+                    w.pin("w.s: 30");
+                    w.commit_pin();
+                    check(&mut bad, &format!("{h}, {pins:?}, committed {committed}, run {i}"), w.eval("_.w.h"), want);
+                }
+                bad
+            }));
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+// ── r15 ── a plain write into a list is kept, as one into a record is ──
+
+#[test]
+fn r15_a_plain_write_into_a_list_is_kept() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    let shapes: [(&[&str], &str, &str, &str); 8] = [
+        (&["h: [4]", "h.1: n", "h.2: 7"], "[4, 6, 7]", "", ""),
+        (&["h: [4]", "h.1: n", "h.2: n", "h.3: 7"], "[4, 6, 6, 7]", "", ""),
+        (&["h: { %kind: #list, 1: 4 }", "h.0: n"], "[6, 4]", "", ""),
+        (&["h: { %kind: #list, 0: 1, 2: 4 }", "h.1: n"], "[1, 6, 4]", "", ""),
+        // An element that is a list, a number and a record keeps all three.
+        (&["h: [[4]]", "h.0: n + 1", "h.0: { a: 4 }"], "[7]", "_.h.0.a", "4"),
+        (&["h: [1]", "h.1: { ...b }"], "[1, { k: 5 }]", "", ""),
+        (&["h: [1]", "h.1: { ...b, z: 1 }"], "[1, { k: 5 z: 1 }]", "", ""),
+        (&["h: [1]", "h.1: { z: n, ...b }"], "[1, { k: 5 z: 6 }]", "", ""),
+    ];
+    for (writes, want, path, there) in shapes {
+        run.push(Box::new(move || {
+            let mut bad = Vec::new();
+            let mut roots = Vec::new();
+            for apart in [true, false] {
+                let w = Ws::new("r15");
+                w.write("n: 6\nb: { k: 5 }");
+                for x in writes {
+                    w.evolve(x);
+                    if apart {
+                        w.commit();
+                    }
+                }
+                w.commit();
+                check(&mut bad, &format!("{writes:?}, committed apart {apart}"), w.eval("_.h"), want);
+                if !path.is_empty() {
+                    check(&mut bad, &format!("{writes:?}, committed apart {apart}, {path}"), w.eval(path), there);
+                }
+                roots.push(w.root());
+            }
+            check(&mut bad, &format!("{writes:?}, one root"), (roots[0] == roots[1]).to_string(), "true");
+            bad
+        }));
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+/// Grouped in any way, and run again, the writes of one list are one root. A
+/// list met by element in one order and kept as syntax in another gave two.
+#[test]
+fn r16_the_writes_of_a_list_are_one_root() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    let shapes: [(&[&str], &str); 5] = [
+        (&["h: [{ a: n }]", "h: b", "h.1: n"], "[{ a: 6 }, 6]"),
+        (&["h: [{ a: n }]", "h: b", "h.1: { a: n }"], "[{ a: 6 }, { a: 6 }]"),
+        (&["h: [4]", "h: b", "h.1: n | 0"], "[4, 0 | 6]"),
+        (&["h: [{ a: n }]", "h: { k: 5 }", "h.1: n"], "[{ a: 6 }, 6]"),
+        (&["h: [n]", "h.1: n + 1", "h.2: 7"], "[6, 7, 7]"),
+    ];
+    for (writes, want) in shapes {
+        run.push(Box::new(move || {
+            let mut bad = Vec::new();
+            let mut roots = std::collections::BTreeSet::new();
+            // Apart, in one file, and eight times in one set: the order a set
+            // is folded in is not the written one.
+            for way in 0..10 {
+                let w = Ws::new("r16");
+                w.write("n: 6\nb: { k: 5 }");
+                if way == 1 {
+                    w.evolve(&writes.join("\n"));
+                } else {
+                    for x in writes {
+                        w.evolve(x);
+                        if way == 0 {
+                            w.commit();
+                        }
+                    }
+                }
+                w.commit();
+                check(&mut bad, &format!("{writes:?}, way {way}"), w.eval("_.h"), want);
+                roots.insert(w.root());
+            }
+            check(&mut bad, &format!("{writes:?}, roots"), roots.len().to_string(), "1");
+            bad
+        }));
+    }
+    // Names that read an effect's answer: the same writes again add no root.
+    let read: [&[&str]; 4] = [
+        &["h: [p]", "h.1: p"],
+        &["h: [p, 1]", "h.2: 7"],
+        &["h: [p]", "h: { a: p }", "h.1: 4"],
+        &["h: [p]", "h: [@string]"],
+    ];
+    for writes in read {
+        run.push(Box::new(move || {
+            let mut bad = Vec::new();
+            for apart in [true, false] {
+                let w = Ws::new("r16-io");
+                w.write("p: ~%Env./get \"NLM\"");
+                for x in writes {
+                    w.evolve(x);
+                    if apart {
+                        w.commit();
+                    }
+                }
+                w.commit();
+                let root = w.root();
+                for x in writes {
+                    w.evolve(x);
+                }
+                w.commit();
+                check(&mut bad, &format!("{writes:?}, committed apart {apart}, again"), w.root(), &root);
+            }
+            bad
+        }));
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+/// One element written into a list of calculations a record holds costs what
+/// the list is long, not its square (3200 elements: 5.5 s, now 0.5 s).
+#[test]
+fn r17_an_element_costs_what_the_list_is_long() {
+    let mut bad = Vec::new();
+    let took = |n: usize| {
+        let w = Ws::new("r17");
+        let list = vec!["n + 1"; n].join(", ");
+        w.write(&format!("n: 6\nw: {{ h: [{list}] }}"));
+        w.evolve(&format!("w.h.{n}: 9"));
+        let t = Instant::now();
+        w.commit();
+        let t = t.elapsed().as_secs_f64();
+        (t, w.eval(&format!("_.w.h.{n}")))
+    };
+    // In turns: the other probes load the machine at first, not at the end.
+    let turns: Vec<_> = (0..3).map(|_| (took(1600), took(6400))).collect();
+    let least = |xs: Vec<(f64, String)>| xs.into_iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+    let (small, a) = least(turns.iter().map(|t| t.0.clone()).collect());
+    let (large, b) = least(turns.iter().map(|t| t.1.clone()).collect());
+    check(&mut bad, "1600, the element", a, "9");
+    check(&mut bad, "6400, the element", b, "9");
+    // Four times as long: linear is 4, quadratic is over 12.
+    if large > small * 8.0 {
+        bad.push(format!("6400 took {large:.2} s, 1600 took {small:.2} s"));
+    }
+    verdict(bad, 3);
+}
