@@ -999,6 +999,11 @@ pub struct EvalContext {
     /// collector — letting them insert produces deps-less "permanent"
     /// entries computed against the wrong root.
     pub memo_enabled: bool,
+    /// Q-188 R-2: `root` may lack names the universe will have (a write being
+    /// taken in, or stored): a spread source that reads an absent one waits.
+    /// Not the same fact as `memo_enabled == false`: a union's probe and the
+    /// walk that looks for ⊥ keep no memo and have the whole root.
+    pub root_is_short: bool,
     pub horizon_salt: ContentHash,
     pub strategy: ObservationStrategy,
     pub max_branches: usize,
@@ -1082,6 +1087,7 @@ impl EvalContext {
             lookahead: None,
             lookahead_skip: Vec::new(),
             memo_enabled: true,
+            root_is_short: false,
             // Fixed salt for disc tie-break only — NOT blur identity (O42).
             horizon_salt: salt,
             strategy: ObservationStrategy::Blur,
@@ -3996,6 +4002,7 @@ impl Ouroboros {
         let sys_root = self.root_with_system();
         let mut ctx = EvalContext::new(ComboVal::default()).with_standard_root(sys_root.clone());
         ctx.memo_enabled = false; // engine-internal: wrong root for memo (see field doc)
+        ctx.root_is_short = true;
         ctx.privilege = self.privilege;
         // Initial horizon from ~%Config (bare names). Runtime override of
         // strategy is /set_strategy (mutates live ctx, not the genesis node).

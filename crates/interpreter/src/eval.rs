@@ -476,6 +476,13 @@ fn root_name_absent(src: &Value, ctx: &EvalContext) -> bool {
     })
 }
 
+/// Q-188: does the source wait, given what forcing it came to? It does where
+/// the root may lack names (`root_is_short`) and lacks one it reads: what came
+/// out is not what it brings. A ⊥ is one whatever the name turns out to be.
+fn source_waits(v: &Value, missed: bool, src: &Value, ctx: &EvalContext) -> bool {
+    ctx.root_is_short && !is_bottom_value(v) && (missed || root_name_absent(src, ctx))
+}
+
 /// A spread source needs the container it is written in only when it names
 /// something it does not define itself.
 fn spread_source_reads_outside(expr: &Expr) -> bool {
@@ -1319,11 +1326,12 @@ impl Ouroboros {
     /// eager construction arm (intersect merge, ⊥ collapse, blur absorb,
     /// Top no-op, private exclusion, C4 under-construction guard).
     ///
-    /// Engine-internal unify (`memo_enabled == false`) runs against the
+    /// Engine-internal unify (`root_is_short`) runs against the
     /// pristine system root — open-miss Top there is *not* "never-defined",
     /// it is "binding not on this root". Re-queue those sources so evolve/
     /// observe-entry unify cannot silently consume forward spreads.
-    /// Observation contexts (memo_enabled) treat Top as true no-op.
+    /// Everything else (an observation, a union's probe in one, the walk that
+    /// looks for ⊥) treats Top as true no-op.
     pub(crate) fn expand_combo_pending(&self, c: ComboVal, ctx: &mut EvalContext) -> Value {
         let literal: Option<std::collections::HashSet<String>> = if c.pending_spreads.is_empty() {
             None
@@ -1406,7 +1414,7 @@ impl Ouroboros {
                     // and a name the source reads is not on it: what came out
                     // (`a & { y: 1 }` without `a`) is not what it brings.
                     // A ⊥ is one whatever the name turns out to be.
-                    ref v if !is_bottom_value(v) && (missed || root_name_absent(&src, ctx)) && !ctx.memo_enabled => still.push((src, orig)),
+                    ref v if source_waits(v, missed, &src, ctx) => still.push((src, orig)),
                     Value::Top | Value::TopCaused { .. } => still.push((src, orig)),
                     // Q-153: what a name brings in is read there.
                     v => landed.push(readers_of_a_name(&orig, v)),
@@ -1521,7 +1529,7 @@ impl Ouroboros {
             ctx.chain_transform_taint = saved_taint;
             ctx.taint_hops = saved_hops;
             // Q-188: see `expand_combo_pending_inner`.
-            if !is_bottom_value(&val) && !ctx.memo_enabled && (missed || root_name_absent(&src_for_requeue, ctx)) {
+            if source_waits(&val, missed, &src_for_requeue, ctx) {
                 c.pending_spreads.push(src_for_requeue);
                 continue;
             }
@@ -1578,7 +1586,7 @@ impl Ouroboros {
                     }
                 }
                 Value::Top | Value::TopCaused { .. } => {
-                    if !ctx.memo_enabled || (ctx.in_evolve && c.closed) {
+                    if ctx.root_is_short || (ctx.in_evolve && c.closed) {
                         // Engine-internal (system root): binding may not be on
                         // this root — requeue. Evolve-phase CLOSED combo: the
                         // cocoon construction force (GUIDE_03 §11.5) runs

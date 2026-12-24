@@ -2962,6 +2962,7 @@ impl Universe {
             .with_standard_root(self.standard_root.clone());
         ctx.staged = Some(self.staged.clone());
         ctx.memo_enabled = false;
+        ctx.root_is_short = true;
         let mut next = (*self.staged).clone();
         for (k, v) in self.staged.all_fields_iter() {
             if let Value::Combo(c) = v {
@@ -3000,6 +3001,7 @@ impl Universe {
             .with_standard_root(self.standard_root.clone());
         ctx.staged = Some(self.staged.clone());
         ctx.memo_enabled = false;
+        ctx.root_is_short = true;
         let mut next = self.session_delta.clone();
         for (k, v) in self.session_delta.all_fields_iter() {
             if let Value::Combo(c) = v {
@@ -3342,6 +3344,7 @@ impl Universe {
     fn stored_as(engine: &Ouroboros, head_root: &ComboVal, standard: &ComboVal, m: ComboVal) -> Option<ContentHash> {
         let mut ctx = crate::EvalContext::new(m.clone()).with_standard_root(standard.clone());
         ctx.memo_enabled = false;
+        ctx.root_is_short = true;
         ctx.preserve_refs = true;
         let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
         let judging = crate::JUDGING.with(|c| c.replace(true));
@@ -3396,6 +3399,7 @@ impl Universe {
         let observed = |m: ComboVal| -> Option<ContentHash> {
             let mut ctx = crate::EvalContext::new(m.clone()).with_standard_root(standard.clone());
             ctx.memo_enabled = false;
+            ctx.root_is_short = true;
             ctx.preserve_refs = true;
             let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
             let judging = crate::JUDGING.with(|c| c.replace(true));
@@ -3749,6 +3753,7 @@ impl Universe {
                 .with_standard_root(self.standard_root.clone());
             lctx.staged = Some(std::sync::Arc::new(names));
             lctx.memo_enabled = false;
+            lctx.root_is_short = true;
             let mut proposals = proposals;
             for i in proposals.iter_mut() {
                 refresh_combo_thunks(engine, &lctx, &mut i.combo);
@@ -3913,6 +3918,7 @@ impl Universe {
         let mut commit_ctx = crate::EvalContext::new(new_root.clone())
             .with_standard_root(self.standard_root.clone());
         commit_ctx.memo_enabled = false;
+        commit_ctx.root_is_short = true;
         commit_ctx.preserve_refs = true;
         let parent_root = Value::Combo((*self.root).clone());
         let new_root = match engine.project_for_commit(
@@ -5649,6 +5655,7 @@ fn literal_record(engine: &Ouroboros, v: &Value) -> Option<ComboVal> {
     }
     let mut ctx = crate::EvalContext::new(ComboVal::default());
     ctx.memo_enabled = false;
+    ctx.root_is_short = true;
     match engine.force(v.clone(), &mut ctx) {
         Value::Combo(m) if open_record(&m) => Some(m),
         _ => None,
