@@ -182,9 +182,14 @@ fn format_conflict_where(detail: &BottomDetail, field_fallback: Option<&str>) ->
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or(field_fallback.map(str::trim).filter(|s| !s.is_empty()));
+    // D143: this refusal says what to write instead.
+    let more = match detail.message.as_deref() {
+        Some(m) if m.starts_with(nlang_interpreter::universe::PIN_BELOW) => format!(": {m}"),
+        _ => String::new(),
+    };
     match coord {
-        Some(c) => format!("{cause} at {c}"),
-        None => cause.to_string(),
+        Some(c) => format!("{cause} at {c}{more}"),
+        None => format!("{cause}{more}"),
     }
 }
 

@@ -95,17 +95,76 @@
 
 ### 8.1 射程逐項對照
 
+引擎從參考 `a51c601` 取出兩個檔：`universe.rs` `53bc31088921cbe8fb4154ef6414538fcf068b29`、`main.rs` `43dea0dc709911ce7f1bcce3813c19b735611800`。`eval.rs` `13f3c6fdcb8ce5b38eac9ab327514d099bcb4950`、`lib.rs` `fe3d0b463f90995f6c86d3c4bf93b41371dfcae3`、`unify.rs` `4fdb2d299026db4b204cf47ec3cd4b9e30067ba8`、`value.rs` `ea9557e98c4be52907a0ab09cd444c00773f8fa9` 沒有動。探針 blob `1d5b8ce97a4efb0feb4991de1b921627a552eec3` 沒有動。`a_pin_that_erased_its_neighbours` blob `d326fa2acb9e858feb2ef4d9476d2e61c51aed0f` 沒有動。`m.py`、`o.py`、`eff.py`、`cost.py` 與十三個變異沒有重跑。
+
+*   **S1、S2。** r1、r2 綠。`base: { host: "localhost", port: 80, tls: #false }`、`prod: { ...base, name: "prod" }`，pin `prod.port: 443`。v0.188.0 的 pin 與提交都是 rc 0，沒有一個字，`_.prod` 是 `{ port: 443 }`。這版 pin rc 1，文字是 `#conflict at prod`，接著 `` `--pin` cannot write one field of `prod` ``，提交 `Nothing to commit`，`_.prod` 仍是 `{ host: "localhost" name: "prod" port: 80 tls: #false }`。巢狀的 `prod: { port: 443 }` 同樣：v0.188.0 收下成 `{ port: 443 }`，這版同一句拒收，原值不動。
+
+*   **S3。** g3 綠。整段座標的 pin 落地。上面那句巢狀不是整段座標。
+
+*   **S4。** r4 綠。`w: { h: [1, 2, 3] }`，pin `w.h.1: 9`。v0.188.0 讀 `{ h: { 1: 9 } }`。這版讀 `{ h: [1, 9, 3] }`。頂層的 `h: [1, 2, 3]` 再 pin `h.1: 9`，兩版都是 `[1, 9, 3]`。
+
+*   **S5。** g5 綠。記錄字面 `h: { k: 5, r: 6 }` pin `h.k: 7`，兩版都是 `{ k: 7 r: 6 }`。數 `h: 5` pin `h.k: 7`，兩版都是 `{ k: 7 }`。
+
+*   **S6、S7。** r6、r7 綠。提交時對當下的 HEAD 再判；先整段 pin、再 pin 它底下一欄，看的是第一筆寫下的東西。
+
 ### 8.2 順手改動（逐項指名）
+
+沒有。只取出參考的兩個檔。探針沒有動。
 
 ### 8.3 工單哪裡是錯的
 
+全樹這次 386 個 `test result:`、383 個執行檔、3 個文件測試、3277 通過、0 失敗。工單寫 `995654f` 上 383 個執行檔、3274 通過、2 失敗。那兩支（`a_list_slow_to_keep` 的 r1、`a_record_on_the_way_is_not_copied` 的 r1）這次在全樹裡是綠的，所以沒有單獨重跑。本探針單獨 12.15 秒，工單寫約 7 秒；全樹裡這支 7.01 秒。
+
+四十份掃描對照已存的 `*_acc189old.txt`。去掉秒數之後 40 份相同。`q117` 只有兩列效應的位址換了：`521a54c1636b` 到 `dca602bf14a5`、`e0f2897c2d44` 到 `93eb66e7db14`，次數仍是 `2`。
+
+身分紅線第一行是版本（`oo v0.188.0` 與 `oo v0.188.0-1784-g21b657b`），其餘逐行相同。
+
 ### 8.4 工單指名要你回答的問題
+
+**Q1.** 擋的是 `pin_below`（`universe.rs` 5763）。兩處呼叫。
+
+`pin_write`（1525）在寫進工作集之前，對工作集與 HEAD 各判一次（1537）。三個呼叫者都進這一扇門：`evolve_field`（2262）、`evolve_pattern_field`（2659）、`evolve_spread`（2855）。工作集不把已經 pin 過的葉拿來蓋自己。HEAD 帶 `pin_leaves`：先前整段 pin 過的座標，蓋掉 HEAD 原來的定義。
+
+`commit`（3920）對這一筆要落地的 HEAD 再判一次，然後才 `pin_commit_merge`（3936）。
+
+其餘不必擋。
+
+*   **`bottoms_read`（3093）與 `pin_moves`（3447）的 `pin_commit_merge`。** 只看已經收下的葉。沒收下的寫法到不了這裡。`pin_moves` 問的是會不會動，不決定收不收。
+*   **`overwrite_node`（5954）。** 只把判過的葉寫上去。整段座標與清單的一個元素，`pin_below` 已經放行。
+*   **`strip_value` 回 `NotRecord`（6056）。** 路上不是記錄，就把那一段整個換掉。清單字面現在由 `literal_record`（5683）認成記錄，元素不走這條。數、字串、區間、內建型別仍整段換掉。該拒的在寫入前已經擋下。
+*   **載入工作集的 `apply_absorbs`（3736；提交前列工作集時 `main.rs` 2068 再走一次）。** 只把後一筆 pin 吸收進先前的葉，不重新開門。提交時對當下 HEAD 再判。
+
+拒收的文字由 `main.rs` 186 接上：原因是 `#conflict`，座標後面帶 `` `--pin` cannot write one field of `` 與改寫的辦法（`PIN_BELOW`，5757）。
+
+**Q2.** `never_a_record`（5824）只看式子：原子、區間、插值、加減乘除餘、比較、`LatticeEq`、`Probe`、函數本體，以及一段、裸的、內建型別名。其餘不是開放記錄的值，`may_have_fields`（5866）當成可能有欄位：配方、`Ref`、有內容或有展開或有關係的記錄、聯集裡任一個這樣的值。
+
+判錯會丟資料的形：`h: b`，`b` 是 `{ k: 5, r: 6 }`，pin `h.k: 9`。若把這個名字當成不可能是記錄，`h` 會整個換成 `{ k: 9 }`，`r` 不見。名字的式子是路徑，不在 `never_a_record` 裡，所以這筆拒收。
+
+**Q3.** 呼叫跑過時，1945 那段不把答案改回配方。存的是呼叫交出的開放記錄，整段座標落地。`f` 本體的 append 在這一次呼叫裡跑。參考只對沒跑過、效應是純的、式子又不是逐欄寫的答案，改存成配方。
+
+**Q4.** 不能。還沒提交的 `{ k: 5, e: <append> }` 是一個效應不純的配方，`literal_record` 不打開它。要看到 `e` 就得強制；強制在演化時跑 append，演化不觀測。不強制、只改式子，是把配方拆成逐欄，這一張拒的就是這一類。提交之後投影把它收成開放記錄，append 只跑了那一次，再 pin `k` 就逐欄寫，`e` 留著。
 
 ### 8.5 探針
 
+g3、g5、r1、r2、r4、r6、r7 都 ok。單獨 7 通過、0 失敗、12.15 秒。全樹裡這支 7 通過、7.01 秒。`a_pin_that_erased_its_neighbours` 全樹 13 通過、9.70 秒。
+
+全樹裡計過的幾支：已提交一形 8／6.74 秒，座標重做 4／19.48 秒，欄位再讀 3／2.74 秒，寫入不更差 2／132.67 秒，正規形 5／37.80 秒，清單按其長度 5／39.74 秒，名字在記錄裡 9／47.19 秒，名字經函數 3／3.35 秒，效應旁的純欄位 6／58.23 秒，路上的記錄 3／14.54 秒，根欄位的拒收 4／14.85 秒，根展開經函數 3／1.44 秒，展開是記錄 4／3.48 秒，展開寫兩次 4／3.20 秒。
+
 ### 8.6 數字
 
+快照 `/home/gali/tmp/q189/oo`，inode `37126273`，sha256 `2ec9e75dfaaf98bb4ae7eebf4e9e2713bf702daa46975b280028c5acf6192bc3`，`oo v0.188.0-1784-g21b657b`，沒有 `+`。極 `v0.188.0` inode `37238791`，sha256 `106d03fffe86166813f2d061b00af448342f9b80897304f6a9ec6cee16988843`，`oo v0.188.0`。
+
+身分：`x: 0` `b74d775816f6b5be6cc152577b7556f6c8fdcc63433b0e31068cc2484a94ae0f`，dependency `c96c29378c9395936ea4999db37e9b6a28291b57a47d4c016ca3cdf6833fed3b`，layout=9，encoding=12，`v: 1 + 1` `df91a8ad239ea8727c3a03a71eb4b0a787312b92306db4d8b124a73faaf40199`，`q` `e92a4e90ce8cecb5f4da268e316fe86917d1678bac05c6fd012b3a567795763f`，`f` `258a1a08adfd0340cdbe103e4f4851bea107a67e298e72d6679badc0595bfd1f`，`k` `420a0c9f4592b49ace8c8aacec690fd0a70953b1bd2158260e68c3acce710d9e`。
+
+conformance 三輪各 `224 vectors, 224 pass, 0 fail`。前後目錄都是 0。Linux `cargo check` 0 error，警告 41，與 v0.188.0 的檢查多重集相同（lib 18，其中 cargo fix 13；oo 1）。Windows 0 error，警告 43，同樣相同（lib 19，其中 14；oo 1）。
+
+`m.py` 370 格、`o.py` 1248 格、`eff.py` 48 格、`cost.py` 是驗收方在參考上量的，這次沒有重跑。
+
+機器 gali-pc-26，rustc 1.96.1（31fca3adb 2026-06-26），16 核，MemTotal 22354052 kB，SwapTotal 8388604 kB。磁碟開始 937G、用 180G、餘 710G；結束 937G、用 181G、餘 709G。鏈 2026-12-24T18:50:30+08:00 至 DONE 19:16:39。
+
 ### 8.7 你認為需要改規格之處
+
+§2 那句草稿就是要落的句子。這次沒有另外的句子。`I-427` 與「這個定義去掉這一欄」仍在外面。
 
 ---
 

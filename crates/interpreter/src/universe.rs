@@ -1530,6 +1530,14 @@ impl Universe {
     ) -> std::result::Result<(), crate::value::BottomDetail> {
         let one: std::collections::BTreeSet<String> = coords.iter().cloned().collect();
         let leaves = pin_leaves(engine, incoming, &one);
+        // D143: every leaf the working set pinned already, this write's own
+        // included, stands in place of what is below it in HEAD.
+        for held in [&*self.staged, &*self.root] {
+            let over = if std::ptr::eq(held, &*self.root) { Some(&self.pin_leaves) } else { None };
+            if let Some(d) = pin_below(engine, held, &leaves, over) {
+                return Err(d);
+            }
+        }
         if !self.session_has_delta {
             self.session_delta = incoming.clone();
             self.session_has_delta = true;
@@ -1930,6 +1938,23 @@ impl Universe {
             answer = Some(val.clone());
             let applied = crate::applications() != applications_before;
             val = recipe_instead_of_pure_answer(engine, &field.value, val, &ctx, read_world, ran, applied, seen_label);
+        }
+        // D143: which leaves a pin writes is read from its member again at the
+        // commit; a record this text does not write field by field is held as
+        // its recipe, or its fields would be read as so many leaves.
+        if self.pin_mode
+            && engine.privilege.pin
+            && !ran
+            && matches!(&val, Value::Combo(m) if !m.closed && !m.meta.contains_key("kind"))
+            && val.effect().is_pure()
+            && !written_by_field(&field.value)
+        {
+            val = Value::Thunk {
+                expr: std::sync::Arc::new(field.value.clone()),
+                closure: ctx.scopes.clone(),
+                context: ctx.context_value.clone(),
+                effect: engine.predict_effect(&field.value, &ctx),
+            };
         }
         let val_effect = val.effect();
 
@@ -3891,6 +3916,15 @@ impl Universe {
             staged_for_commit.remove_field("~%Config");
         }
         let (new_root, kind) = if self.pin_pending {
+            // D143: judged again against the HEAD this commit lands on.
+            if let Some(d) = pin_below(engine, &self.root, &self.pin_leaves, Some(&self.pin_leaves)) {
+                return Err(anyhow::anyhow!(
+                    "#{} at {}: {}",
+                    d.cause.as_tag(),
+                    d.path.unwrap_or_default(),
+                    d.message.unwrap_or_default()
+                ));
+            }
             // ACCEPTANCE REPAIR: replace ONLY the pinned coordinates; everything
             // else staged still meets the root. Replacing the whole staged combo
             // let a pin on one coordinate silently give overwrite semantics to
@@ -5649,7 +5683,12 @@ fn record_of<'a>(engine: &Ouroboros, v: &'a Value) -> Option<std::borrow::Cow<'a
 fn literal_record(engine: &Ouroboros, v: &Value) -> Option<ComboVal> {
     let Value::Thunk { expr, effect, .. } = v else { return None };
     if !(effect.is_pure()
-        && matches!(&expr.kind, nlang_parser::ast::ExprKind::Combo { closed: false, relations, .. } if relations.is_empty()))
+        && match &expr.kind {
+            nlang_parser::ast::ExprKind::Combo { closed: false, relations, .. } => relations.is_empty(),
+            // D143: a list literal is as much a record held as written.
+            nlang_parser::ast::ExprKind::List(_) => true,
+            _ => false,
+        })
     {
         return None;
     }
@@ -5711,6 +5750,132 @@ fn walk_leaves(
         }
     }
     out.insert(path.clone());
+}
+
+/// D143: how the refusal of a pin below a definition that is not held as a
+/// record starts; the operator is shown the message only for this one.
+pub const PIN_BELOW: &str = "`--pin` cannot write one field of ";
+
+/// D143 (`SPEC_10` §2.2.3): the first place where a leaf of `leaves` is below
+/// a definition `held` does not hold as a record. Its other fields are not
+/// known without evaluating it, so overwriting there would drop them. `over`:
+/// leaves pinned already — what `held` has at one of them is overwritten.
+fn pin_below(
+    engine: &Ouroboros,
+    held: &ComboVal,
+    leaves: &std::collections::BTreeSet<PinPath>,
+    over: Option<&std::collections::BTreeSet<PinPath>>,
+) -> Option<crate::value::BottomDetail> {
+    fn spelled(p: &[(u8, String)]) -> String {
+        let part = |(a, k): &(u8, String)| format!("{}{}", ["", "/", "@", "%", "~%", "~"][*a as usize], k);
+        p.iter().map(part).collect::<Vec<_>>().join(".")
+    }
+    fn walk(
+        engine: &Ouroboros,
+        m: &ComboVal,
+        t: &LeafTrie,
+        at: &mut PinPath,
+        over: Option<&std::collections::BTreeSet<PinPath>>,
+    ) -> Option<PinPath> {
+        for (seg, kid) in &t.kids {
+            if kid.leaf {
+                continue;
+            }
+            let Some(v) = axis_map(m, seg.0).get(&seg.1) else { continue };
+            // A list is one value: writing it (its `%kind` with it) over what
+            // is no record writes the coordinate, unlike one of its elements.
+            let whole = kid.kids.iter().any(|(s, _)| s.0 == 3 && s.1 == "kind");
+            at.push(seg.clone());
+            // Pinned already as a whole: a leaf here, or a list with its `%kind`.
+            let pinned = over.is_some_and(|o| {
+                let mut kind = at.clone();
+                kind.push((3, "kind".to_string()));
+                o.contains(at) || o.contains(&kind)
+            });
+            if !pinned {
+                match record_of(engine, v) {
+                    Some(r) => {
+                        if let Some(p) = walk(engine, &r, kid, at, over) {
+                            return Some(p);
+                        }
+                    }
+                    None if !whole && may_have_fields(v) => return Some(at.clone()),
+                    None => {}
+                }
+            }
+            at.pop();
+        }
+        None
+    }
+    let p = walk(engine, held, &trie_of(leaves), &mut Vec::new(), over)?;
+    let name = spelled(&p);
+    Some(crate::value::BottomDetail {
+        cause: BottomCause::Conflict,
+        path: Some(name.clone()),
+        message: Some(format!(
+            "{PIN_BELOW}`{name}`: it is not written as an open record, and its other fields would be lost. Pin the field where it is written, or pin `{name}` as a whole (a name, a record with a spread, or a closed record)"
+        )),
+        ..Default::default()
+    })
+}
+
+/// D143: a definition whose text alone says it is no record: an atom, a
+/// range, a calculation, a comparison, a function.
+fn never_a_record(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Atom(_)
+        | ExprKind::Range { .. }
+        | ExprKind::Morphism { .. }
+        | ExprKind::Interpolated(_)
+        | ExprKind::Add(..)
+        | ExprKind::Sub(..)
+        | ExprKind::Mul(..)
+        | ExprKind::Div(..)
+        | ExprKind::Rem(..)
+        | ExprKind::Eq(..)
+        | ExprKind::Ne(..)
+        | ExprKind::Lt(..)
+        | ExprKind::Gt(..)
+        | ExprKind::Lte(..)
+        | ExprKind::Gte(..)
+        | ExprKind::LatticeEq(..)
+        | ExprKind::Probe(..) => true,
+        ExprKind::Path(p) => {
+            p.anchor == PathAnchor::Bare
+                && p.segments.len() == 1
+                && p.segments[0].trim().strip_prefix('@').is_some_and(crate::type_constraint::TypeConstraint::is_builtin_type_name)
+        }
+        _ => false,
+    }
+}
+
+/// D143: a value written field by field -- an open record literal without a
+/// spread, a list, or two of them met. Any other text that turns out to be a
+/// record is one value, and a pin of it writes the whole coordinate.
+fn written_by_field(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Combo { fields, closed: false, .. } => !fields.iter().any(is_spread_field),
+        ExprKind::Combo { .. } | ExprKind::List(_) | ExprKind::Tuple(_) => true,
+        ExprKind::Meet(a, b) => written_by_field(a) && written_by_field(b),
+        _ => false,
+    }
+}
+
+/// D143: whether a value that is not held as an open record may have fields a
+/// leaf written below it would drop. A recipe may: only evaluating it tells.
+fn may_have_fields(v: &Value) -> bool {
+    match v {
+        Value::Thunk { expr, .. } => !never_a_record(expr),
+        Value::Ref(_) => true,
+        Value::Combo(m) => {
+            !(m.data.is_empty() && m.rules.is_empty() && m.types.is_empty() && m.local.is_empty())
+                || !m.pending_spreads.is_empty()
+                || !m.spread_rows.is_empty()
+                || !m.relations.is_empty()
+        }
+        Value::Union(vs) => vs.iter().any(may_have_fields),
+        _ => false,
+    }
 }
 
 /// D128: the leaves a pin writes at its coordinates.
