@@ -533,3 +533,170 @@ fn r7_a_field_of_what_an_earlier_pin_put_there() {
     let n = cells(&mut bad, run);
     verdict(bad, n);
 }
+
+// ── R-1 ── a list is written as what it is: its elements read names too ──
+
+const L: [&str; 4] = ["m: [1, 2]", "n: 6", "f: (x -> x + 1)", B];
+
+/// Steps: every write in its own working set, or all in the pin's.
+fn over(tag: &str, writes: &[String], committed: bool, pin: &str) -> (Ws, String, i32, i32) {
+    let w = Ws::new(tag);
+    for s in writes {
+        w.evolve(s);
+        if committed {
+            w.commit();
+        }
+    }
+    let (o, rc) = w.pin(pin);
+    let (_, cc) = w.commit_pin();
+    (w, o, rc, cc)
+}
+
+// ── r8 ── a list pinned as a whole is the list that was written; over a
+// list literal it writes the elements it has and the rest stay (D128) ──
+
+#[test]
+fn r8_a_pinned_list_is_the_list_written() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    // (the pin, its value, its value over a list literal of four 7s)
+    let news = [
+        ("[9]", "[9]", "[9, 7, 7, 7]"),
+        ("[]", "[]", "[7, 7, 7, 7]"),
+        ("[n]", "[6]", "[6, 7, 7, 7]"),
+        ("[n + 1, 3]", "[7, 3]", "[7, 3, 7, 7]"),
+        ("[_.n]", "[6]", "[6, 7, 7, 7]"),
+        ("[f 1]", "[2]", "[2, 7, 7, 7]"),
+        ("[b, 1]", "[{ k: 5 r: 6 }, 1]", "[{ k: 5 r: 6 }, 1, 7, 7]"),
+        ("[...m]", "[1, 2]", "[1, 2]"),
+        ("[...m, 3]", "[1, 2, 3]", "[1, 2, 3]"),
+        ("[...[n, 1], 3]", "[6, 1, 3]", "[6, 1, 3, 7]"),
+        ("[[n], 3]", "[[6], 3]", "[[6], 3, 7, 7]"),
+        ("[n, 3] & [@int, @int]", "[6, 3]", "[6, 3, 7, 7]"),
+    ];
+    for (new, alone, over_list) in news {
+        for old in ["5", "[7, 7, 7, 7]", "[s, s, s, s]", "[...m, ...m]", "m", "f 1"] {
+            let value = if old.contains("7, 7") || old.contains("s, s") { over_list } else { alone };
+            for deep in [false, true] {
+                for committed in [true, false] {
+                    run.push(Box::new(move || {
+                        let mut bad = Vec::new();
+                        // `[]` writes no element: over a list there is nothing to commit.
+                        let held = committed && new == "[]" && value != "[]";
+                        let place = if deep { "w.h" } else { "h" };
+                        let writes: Vec<String> = L.iter().map(|s| s.to_string()).chain(["s: 7".into(), at(deep, old)]).collect();
+                        let (w, _, rc, cc) = over("r8", &writes, committed, &format!("{place}: {new}"));
+                        check(&mut bad, &format!("{old}, committed {committed}, pin {place}: {new}"), format!("{rc}{cc} {}", w.eval(&format!("_.{place}"))), &format!("0{} {value}", held as u8));
+                        bad
+                    }));
+                }
+            }
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+// ── r11 ── over what is no record, the root is the one a plain write gives ──
+
+#[test]
+fn r11_a_list_pinned_over_no_record_is_stored_as_written() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for list in ["[9]", "[n, 3]", "[n + 1]", "[[n], 3]", "[b, 1]", "[...m, 3]", "[...[n, 1], 3]", "[n, 3] & [@int, @int]", "[{ k: n }, 1]"] {
+        for deep in [false, true] {
+            for old in ["5", "m", "f 1", "[...m]"] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let place = if deep { "w.h" } else { "h" };
+                    let base = L.join("\n");
+                    let plain = Ws::new("r11");
+                    plain.write(&format!("{base}\n{}", at(deep, list)));
+                    let (w, _, rc, cc) = over("r11", &[format!("{base}\n{}", at(deep, old))], true, &format!("{place}: {list}"));
+                    check(&mut bad, &format!("{old}, pin {place}: {list}"), format!("{rc}{cc} {}", w.root() == plain.root()), "00 true");
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+// ── r9 ── one element of a list literal: the others stay as written ──
+
+#[test]
+fn r9_an_element_of_a_list_that_reads_names() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    // (the list, the pin below it, its value, its value once `n` is 8)
+    let rows = [
+        ("[n, 2]", "1: 9", "[6, 9]", "[8, 9]"),
+        ("[2, n]", "0: 9", "[9, 6]", "[9, 8]"),
+        ("[2, n + 1, 3]", "0: 9", "[9, 7, 3]", "[9, 9, 3]"),
+        ("[2, _.n]", "0: 9", "[9, 6]", "[9, 8]"),
+        ("[f n, 2]", "1: 9", "[7, 9]", "[9, 9]"),
+        ("[m, 3]", "1: 9", "[[1, 2], 9]", "[[1, 2], 9]"),
+        ("[b, 2]", "1: 9", "[{ k: 5 r: 6 }, 9]", "[{ k: 5 r: 6 }, 9]"),
+        ("[[...m, 5], 3]", "1: 9", "[[1, 2, 5], 9]", "[[1, 2, 5], 9]"),
+        ("[...[n, 1], 3]", "2: 9", "[6, 1, 9]", "[8, 1, 9]"),
+        ("[n, 2] & [@int, @int]", "1: 9", "[6, 9]", "[8, 9]"),
+    ];
+    for (list, pin, value, later) in rows {
+        for deep in [false, true] {
+            for committed in [true, false] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let place = if deep { "w.h" } else { "h" };
+                    let writes: Vec<String> = L.iter().map(|s| s.to_string()).chain([at(deep, list)]).collect();
+                    let (w, _, rc, cc) = over("r9", &writes, committed, &format!("{place}.{pin}"));
+                    let label = format!("{place}: {list}, committed {committed}, pin {pin}");
+                    check(&mut bad, &label, format!("{rc}{cc} {}", w.eval(&format!("_.{place}"))), &format!("00 {value}"));
+                    w.pin("n: 8");
+                    w.commit_pin();
+                    check(&mut bad, &format!("{label}: it still reads `n`"), w.eval(&format!("_.{place}")), later);
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+// ── r10 ── a list that spreads what is no list literal: refused ──
+
+#[test]
+fn r10_an_element_of_a_list_with_a_spread_is_refused() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    // (the list, the pin below it, the place refused, its value)
+    let rows = [
+        ("[...m, 3]", "0: 9", "", "[1, 2, 3]"),
+        ("[...m, 3]", "2: 9", "", "[1, 2, 3]"),
+        ("[3, ...m]", "0: 9", "", "[3, 1, 2]"),
+        ("[...(g 1), 3]", "0: 9", "", "[1, 2, 3]"),
+        ("[...[...m], 3]", "0: 9", "", "[1, 2, 3]"),
+        ("[...m, 3] & [@int, @int, @int]", "0: 9", "", "[1, 2, 3]"),
+        ("[[...m], 3]", "0.1: 9", ".0", "[[1, 2], 3]"),
+        ("[b, 2]", "0.k: 9", ".0", "[{ k: 5 r: 6 }, 2]"),
+    ];
+    for (list, pin, below, value) in rows {
+        for deep in [false, true] {
+            for committed in [true, false] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let place = if deep { "w.h" } else { "h" };
+                    let writes: Vec<String> = L.iter().map(|s| s.to_string()).chain(["g: (x -> [x, 2])".into(), at(deep, list)]).collect();
+                    let (w, o, rc, _) = over("r10", &writes, committed, &format!("{place}.{pin}"));
+                    let label = format!("{place}: {list}, committed {committed}, pin {pin}");
+                    let named = o.contains(&format!("at {place}{below}:")) && o.contains("`--pin` cannot write one field of");
+                    check(&mut bad, &label, format!("{rc} {named} {}", w.eval(&format!("_.{place}"))), &format!("1 true {value}"));
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
