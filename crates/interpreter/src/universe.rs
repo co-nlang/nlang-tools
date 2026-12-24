@@ -5703,21 +5703,38 @@ fn literal_list(engine: &Ouroboros, items: &[Expr], v: &Value) -> Option<ComboVa
     let mut written = Vec::new();
     written_elements(items, &mut written)?;
     let none = std::collections::HashSet::new();
-    if written.iter().all(|e| matches!(e.kind, ExprKind::Atom(_)) || crate::eval::paths_read(e, &none).is_empty()) {
+    let reads: Vec<Expr> = written
+        .iter()
+        .filter(|e| !matches!(e.kind, ExprKind::Atom(_)))
+        .flat_map(|e| crate::eval::paths_read(e, &none))
+        .collect();
+    if reads.is_empty() {
         return forced_literal(engine, v);
     }
-    let mut res = indexmap::IndexMap::new();
+    // `^` does not count the list it is written in; below a coordinate of
+    // its own an element would read one level off. Such a list is one value.
+    if reads.iter().any(|e| matches!(&e.kind, ExprKind::Path(p) if matches!(p.anchor, PathAnchor::Parent(_)))) {
+        return None;
+    }
+    // As a record's field is read in the record, an element is read in the
+    // list: the frames of its closure are the nodes above it (D118).
+    let kind = Value::Atom(AtomKind::Tag("list".to_string()), EffectTag::Pure, None);
+    let mut list = ComboVal::new(indexmap::IndexMap::new(), false, indexmap::IndexMap::new(), EffectTag::Pure, vec![]);
+    list.meta.insert("kind".to_string(), kind);
+    list.node_id = crate::value::fresh_node_id();
+    let mut frames = closure.clone();
+    frames.push(std::sync::Arc::new(list.clone()));
     for (i, item) in written.into_iter().enumerate() {
         let held = Value::Thunk {
             expr: std::sync::Arc::new(item.clone()),
-            closure: closure.clone(),
+            closure: frames.clone(),
             context: context.clone(),
             effect: EffectTag::Pure,
         };
-        res.insert(i.to_string(), held);
+        list.data.insert(i.to_string(), held);
     }
-    res.insert("%kind".to_string(), Value::Atom(AtomKind::Tag("list".to_string()), EffectTag::Pure, None));
-    Some(ComboVal::new(res, false, indexmap::IndexMap::new(), EffectTag::Pure, vec![]))
+    fresh_cache(&mut list);
+    Some(list)
 }
 
 /// A pure record literal still held as written (building it reads nothing).

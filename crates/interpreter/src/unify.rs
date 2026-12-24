@@ -1229,6 +1229,11 @@ impl Ouroboros {
     }
 
     pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
+        // A pin of one element leaves a list with a gap there until the pin's
+        // own is met in; printed, it would end at the gap.
+        if has_a_list_printed_in_part(v) {
+            return None;
+        }
         // P2a (store form): code read in its node binds no call's names.
         // Q-186 (I-408): judged with the frames that stand for the record as
         // the path they are written as: the record in the working set and the
@@ -3379,6 +3384,19 @@ fn union_of_data(v: &Value) -> bool {
             Value::Atom(k, _, _) => !matches!(k, AtomKind::Top | AtomKind::Bottom),
             _ => false,
         }),
+        _ => false,
+    }
+}
+
+/// Whether a list in `v` holds more than it prints: `[…]` spells the elements
+/// from 0 up to the first one missing, and no other field.
+fn has_a_list_printed_in_part(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) => {
+            let list = matches!(c.meta.get("kind"), Some(Value::Atom(AtomKind::Tag(t), _, _)) if t == "list");
+            (list && (0..c.data.len()).any(|i| !c.data.contains_key(&i.to_string()))) || c.data.values().any(has_a_list_printed_in_part)
+        }
+        Value::Union(vs) => vs.iter().any(has_a_list_printed_in_part),
         _ => false,
     }
 }
