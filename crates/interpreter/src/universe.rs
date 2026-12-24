@@ -5738,7 +5738,7 @@ fn literal_list(engine: &Ouroboros, items: &[Expr], v: &Value) -> Option<ComboVa
 }
 
 /// A pure record literal still held as written (building it reads nothing).
-fn literal_record(engine: &Ouroboros, v: &Value) -> Option<ComboVal> {
+pub(crate) fn literal_record(engine: &Ouroboros, v: &Value) -> Option<ComboVal> {
     let Value::Thunk { expr, effect, .. } = v else { return None };
     if !effect.is_pure() {
         return None;
