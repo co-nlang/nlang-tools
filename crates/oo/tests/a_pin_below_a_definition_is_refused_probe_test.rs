@@ -700,3 +700,103 @@ fn r10_an_element_of_a_list_with_a_spread_is_refused() {
     let n = cells(&mut bad, run);
     verdict(bad, n);
 }
+
+// ── R-2 ── a list answers a pin as the record of the same fields does ──
+
+/// `{ f0: …, f1: … }` or `[…]`, and the coordinate of its field `i`.
+fn as_text(list: bool, es: &[&str]) -> String {
+    if list {
+        format!("[{}]", es.join(", "))
+    } else {
+        format!("{{ {} }}", es.iter().enumerate().map(|(i, e)| format!("f{i}: {e}")).collect::<Vec<_>>().join(", "))
+    }
+}
+
+/// `s` is `h`'s sibling: in the record around it, or at the root.
+fn beside(deep: bool, h: &str) -> String {
+    if deep { format!("w: {{ s: 3, h: {h} }}") } else { format!("s: 3\nh: {h}") }
+}
+
+// ── r12 ── every way to pin, committed or not, list and record alike ──
+
+#[test]
+fn r12_a_list_and_the_record_of_its_elements_answer_alike() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    // (an element, its value, its value once `s` is 30)
+    let elements = [
+        ("4", "4", "4"),
+        ("s", "3", "30"),
+        ("f s", "4", "31"),
+        ("s |> f", "4", "31"),
+        ("{ a: s, c: a }", "{ a: 3 c: 3 }", "{ a: 30 c: 30 }"),
+        ("[s, 1]", "[3, 1]", "[30, 1]"),
+        ("#true ? s : 0", "3", "30"),
+    ];
+    for (e, now, later) in elements {
+        for deep in [false, true] {
+            for way in ["one element", "to what reads a name", "two in turn", "whole over a literal", "whole, then one", "whole over a number, then one"] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let place = if deep { "w.h" } else { "h" };
+                    for list in [true, false] {
+                        for committed in [true, false] {
+                            let key = |i: usize| if list { format!("{place}.{i}") } else { format!("{place}.f{i}") };
+                            let t = |es: &[&str]| as_text(list, es);
+                            let (old, pins, want): (String, Vec<String>, [&str; 3]) = match way {
+                                "one element" => (t(&[e, "2", e]), vec![format!("{}: 9", key(1))], [now, "9", now]),
+                                "to what reads a name" => (t(&["7", "2", "8"]), vec![format!("{}: {e}", key(0))], [now, "2", "8"]),
+                                "two in turn" => (t(&["7", "2", "8"]), vec![format!("{}: 9", key(1)), format!("{}: {e}", key(0))], [now, "9", "8"]),
+                                "whole over a literal" => (t(&["7", "8", e]), vec![format!("{place}: {}", t(&[e, "2"]))], [now, "2", now]),
+                                "whole, then one" => (t(&["7", "8", "9"]), vec![format!("{place}: {}", t(&[e, "2", e])), format!("{}: 9", key(1))], [now, "9", now]),
+                                _ => ("5".into(), vec![format!("{place}: {}", t(&[e, "2", e])), format!("{}: 9", key(1))], [now, "9", now]),
+                            };
+                            let w = Ws::new("r12");
+                            w.write(&L.join("\n"));
+                            w.evolve(&beside(deep, &old));
+                            if committed {
+                                w.commit();
+                            }
+                            for p in &pins {
+                                w.pin(p);
+                            }
+                            w.commit_pin();
+                            let label = format!("{way}, {e}, {place}, list {list}, committed {committed}");
+                            let shown = |v: &[String]| if list { format!("[{}]", v.join(", ")) } else { format!("{{ {} }}", v.iter().enumerate().map(|(i, x)| format!("f{i}: {x}")).collect::<Vec<_>>().join(" ")) };
+                            let first: Vec<String> = want.iter().map(|x| x.to_string()).collect();
+                            check(&mut bad, &label, w.eval(&format!("_.{place}")), &shown(&first));
+                            w.pin(if deep { "w.s: 30" } else { "s: 30" });
+                            w.commit_pin();
+                            let then: Vec<String> = first.iter().map(|x| if x == now { later.to_string() } else { x.clone() }).collect();
+                            check(&mut bad, &format!("{label}: `s` moved"), w.eval(&format!("_.{place}")), &shown(&then));
+                        }
+                    }
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
+// ── r13 ── `^` does not count the list: such a list is one value ──
+
+#[test]
+fn r13_a_list_that_reads_upwards_is_one_value() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for committed in [true, false] {
+        run.push(Box::new(move || {
+            let mut bad = Vec::new();
+            let list = "[{ a: ^.s }, 2]";
+            let (w, o, rc, _) = over("r13", &[beside(true, list)], committed, "w.h.1: 9");
+            check(&mut bad, &format!("below, committed {committed}"), format!("{rc} {} {}", o.contains("at w.h:"), w.eval("_.w.h")), "1 true [{ a: 3 }, 2]");
+            let (w, _, rc, cc) = over("r13", &[beside(true, "[7, 8, 9]")], committed, &format!("w.h: {list}"));
+            check(&mut bad, &format!("whole, committed {committed}"), format!("{rc}{cc} {}", w.eval("_.w.h")), "00 [{ a: 3 }, 2]");
+            bad
+        }));
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
