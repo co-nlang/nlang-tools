@@ -5679,19 +5679,64 @@ fn record_of<'a>(engine: &Ouroboros, v: &'a Value) -> Option<std::borrow::Cow<'a
     }
 }
 
+/// D143: the elements a list literal writes, in order; a spread of another
+/// list literal writes that one's. `None`: it spreads something else, and only
+/// evaluating that tells how many elements there are.
+fn written_elements<'a>(items: &'a [Expr], out: &mut Vec<&'a Expr>) -> Option<()> {
+    for item in items {
+        match &item.kind {
+            ExprKind::Spread(inner) => match &inner.kind {
+                ExprKind::List(more) => written_elements(more, out)?,
+                _ => return None,
+            },
+            _ => out.push(item),
+        }
+    }
+    Some(())
+}
+
+/// D143: a list literal as the record it writes. Unlike a record's fields,
+/// its elements are evaluated with it, and here there is no root to read a
+/// name from: where one reads a name, every element stays as written.
+fn literal_list(engine: &Ouroboros, items: &[Expr], v: &Value) -> Option<ComboVal> {
+    let Value::Thunk { closure, context, .. } = v else { return None };
+    let mut written = Vec::new();
+    written_elements(items, &mut written)?;
+    let none = std::collections::HashSet::new();
+    if written.iter().all(|e| matches!(e.kind, ExprKind::Atom(_)) || crate::eval::paths_read(e, &none).is_empty()) {
+        return forced_literal(engine, v);
+    }
+    let mut res = indexmap::IndexMap::new();
+    for (i, item) in written.into_iter().enumerate() {
+        let held = Value::Thunk {
+            expr: std::sync::Arc::new(item.clone()),
+            closure: closure.clone(),
+            context: context.clone(),
+            effect: EffectTag::Pure,
+        };
+        res.insert(i.to_string(), held);
+    }
+    res.insert("%kind".to_string(), Value::Atom(AtomKind::Tag("list".to_string()), EffectTag::Pure, None));
+    Some(ComboVal::new(res, false, indexmap::IndexMap::new(), EffectTag::Pure, vec![]))
+}
+
 /// A pure record literal still held as written (building it reads nothing).
 fn literal_record(engine: &Ouroboros, v: &Value) -> Option<ComboVal> {
     let Value::Thunk { expr, effect, .. } = v else { return None };
-    if !(effect.is_pure()
-        && match &expr.kind {
-            nlang_parser::ast::ExprKind::Combo { closed: false, relations, .. } => relations.is_empty(),
-            // D143: a list literal is as much a record held as written.
-            nlang_parser::ast::ExprKind::List(_) => true,
-            _ => false,
-        })
-    {
+    if !effect.is_pure() {
         return None;
     }
+    match &expr.kind {
+        ExprKind::Combo { closed: false, relations, .. } if relations.is_empty() => {}
+        // D143: a list literal is as much a record held as written.
+        ExprKind::List(items) => return literal_list(engine, items, v),
+        _ => return None,
+    }
+    forced_literal(engine, v)
+}
+
+/// A literal that reads nothing when it is built.
+fn forced_literal(engine: &Ouroboros, v: &Value) -> Option<ComboVal> {
     let mut ctx = crate::EvalContext::new(ComboVal::default());
     ctx.memo_enabled = false;
     ctx.root_is_short = true;
@@ -5967,6 +6012,15 @@ fn overwrite_node(engine: &Ouroboros, base: &mut ComboVal, src: &ComboVal, t: &L
         // What the definitions beside the leaves met into ⊥ stays ⊥: a leaf
         // written below it does not make the conflict go away (Q-122).
         if matches!(axis_map(base, seg.0).get(&seg.1), Some(Value::Bottom(_))) {
+            continue;
+        }
+        // A list literal over what is no record is the list as written: the
+        // coordinate is stored in the one form a plain write gives it.
+        if matches!(sv, Value::Thunk { .. })
+            && kid.kids.iter().any(|(s, _)| s.0 == 3 && s.1 == "kind")
+            && !axis_map(base, seg.0).get(&seg.1).is_some_and(|v| record_of(engine, v).is_some())
+        {
+            axis_map_mut(base, seg.0).insert(seg.1.clone(), sv.clone());
             continue;
         }
         let src_ids = (src_child.node_id, src_child.merged_from.clone());
