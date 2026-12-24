@@ -999,6 +999,11 @@ pub struct EvalContext {
     /// collector — letting them insert produces deps-less "permanent"
     /// entries computed against the wrong root.
     pub memo_enabled: bool,
+    /// Q-188 R-2: `root` may lack names the universe will have (a write being
+    /// taken in, or stored): a spread source that reads an absent one waits.
+    /// Not the same fact as `memo_enabled == false`: a union's probe and the
+    /// walk that looks for ⊥ keep no memo and have the whole root.
+    pub root_is_short: bool,
     pub horizon_salt: ContentHash,
     pub strategy: ObservationStrategy,
     pub max_branches: usize,
@@ -1082,6 +1087,7 @@ impl EvalContext {
             lookahead: None,
             lookahead_skip: Vec::new(),
             memo_enabled: true,
+            root_is_short: false,
             // Fixed salt for disc tie-break only — NOT blur identity (O42).
             horizon_salt: salt,
             strategy: ObservationStrategy::Blur,
@@ -3996,6 +4002,7 @@ impl Ouroboros {
         let sys_root = self.root_with_system();
         let mut ctx = EvalContext::new(ComboVal::default()).with_standard_root(sys_root.clone());
         ctx.memo_enabled = false; // engine-internal: wrong root for memo (see field doc)
+        ctx.root_is_short = true;
         ctx.privilege = self.privilege;
         // Initial horizon from ~%Config (bare names). Runtime override of
         // strategy is /set_strategy (mutates live ctx, not the genesis node).
@@ -6152,7 +6159,10 @@ impl Ouroboros {
                         // write meets the node (SPEC_10 §2.3.1 Q-105).
                         let node = c.clone();
                         // Q-185: a reader's label is read in this node too.
-                        let outer_node = PROJ_NODE.with(|n| n.replace(Some(std::sync::Arc::new(node.clone()))));
+                        let this_node = std::sync::Arc::new(node.clone());
+                        // Q-188: the records on the way down, by depth.
+                        let _writing = crate::value::WritingNode::enter(PROJ_PATH.with(|p| p.borrow().len()), &this_node);
+                        let outer_node = PROJ_NODE.with(|n| n.replace(Some(this_node)));
                         let reads_node = |v: &Value| {
                             matches!(v, Value::Thunk { expr, effect, .. }
                                 if effect.is_pure() && matches!(expr.kind, ExprKind::Morphism { .. }))
@@ -6744,6 +6754,14 @@ impl Ouroboros {
     }
 
     fn resolve_path_internal(&self, path: &Path, ctx: &mut EvalContext) -> Value {
+        let read = self.resolve_path_found(path, ctx);
+        if matches!(read, Value::Top | Value::TopCaused { .. }) {
+            NAME_MISSED.with(|m| m.set(true));
+        }
+        read
+    }
+
+    fn resolve_path_found(&self, path: &Path, ctx: &mut EvalContext) -> Value {
         let start_val: Value = match path.anchor {
             PathAnchor::Root => {
                 READ_WORLD.with(|c| c.set(true));
@@ -8055,6 +8073,19 @@ impl Ouroboros {
 thread_local! {
     pub(crate) static EXPANDING_FRAMES: std::cell::RefCell<Vec<usize>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    /// Q-188: a name read was found nowhere.
+    static NAME_MISSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Q-188: `f`, and whether a name it read was found nowhere.
+pub(crate) fn noting_misses<T>(f: impl FnOnce() -> T) -> (T, bool) {
+    let outer = NAME_MISSED.with(|m| m.replace(false));
+    let out = f();
+    let missed = NAME_MISSED.with(|m| m.replace(outer || m.get()));
+    (out, missed)
 }
 
 /// Q-135: is this thunk one a bookkeeping walk is already inside?

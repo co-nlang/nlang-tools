@@ -418,12 +418,74 @@ pub(crate) fn spread_reads_a_name(v: &Value) -> bool {
     }
 }
 
+/// `...{ k: n }`: a record literal that spreads nothing itself.
+pub(crate) fn spreads_a_literal(expr: &nlang_parser::ast::Expr) -> bool {
+    use nlang_parser::ast::ExprKind;
+    let core = if let ExprKind::Spread(inner) = &expr.kind { inner.as_ref() } else { expr };
+    matches!(&core.kind, ExprKind::Combo { fields, .. } if !fields.iter().any(|f| matches!(f.value.kind, ExprKind::Spread(_))))
+}
+
+/// Q-188: a spread whose source is an expression that reads the universe
+/// (`...(c & { y: 1 })`, `...(f 1)`).
+fn spread_may_wait(v: &Value) -> bool {
+    let Value::Thunk { expr, effect, .. } = v else { return false };
+    // A record literal lands: its fields are definitions as they are. Not one
+    // that spreads something itself.
+    if spreads_a_literal(expr) {
+        return false;
+    }
+    let mut root = std::collections::HashSet::new();
+    crate::universe::root_names(expr, &mut root);
+    // A builtin type and a system path are no names of the universe (Q-106).
+    let named = |n: &String| !n.starts_with("~%") && n != "_" && !crate::type_constraint::TypeConstraint::is_builtin_type_name(n.trim_start_matches('@'));
+    effect.is_pure() && (!root.is_empty() || crate::eval::spread_free_names(expr, &Default::default()).iter().any(named))
+}
+
+/// Q-188: no field of `v` is code that does an effect when it is read. An
+/// answer already stored carries its label and does nothing again.
+fn nothing_left_to_do(v: &Value) -> bool {
+    match v {
+        Value::Thunk { effect, .. } => effect.is_pure(),
+        Value::Combo(c) => {
+            [&c.data, &c.types, &c.rules, &c.meta, &c.system, &c.local].iter().all(|a| a.values().all(nothing_left_to_do))
+                && c.pending_spreads.iter().all(nothing_left_to_do)
+        }
+        _ => true,
+    }
+}
+
 impl Ouroboros {
-    /// P2e (store form): land a record's spreads of literals; a spread of a
-    /// universe name stays pending (a reading, D112).
+    /// Q-188: does this spread stay as written in what the universe stores?
+    /// One that reads a universe name does (a reading, D112). So does an
+    /// expression that reads the universe, if it makes a record and does no
+    /// effect of its own (tried once as bookkeeping): landed, the record would
+    /// keep the answer of this moment (D110), or half of one while the name is
+    /// not there. One that does an effect lands: its answer is stored (D131).
+    fn spread_waits(&self, v: &Value, holder: &ComboVal, ctx: &EvalContext) -> bool {
+        spread_reads_a_name(v)
+            || (spread_may_wait(v) && {
+                let mut c = self.write_context().unwrap_or_else(|| ctx.clone());
+                let mut alone = holder.clone();
+                alone.pending_spreads = vec![v.clone()];
+                let own = || crate::EFFECTS_SKIPPED.with(|n| n.get()) - crate::OTHER_SKIPPED.with(|n| n.get());
+                let before = own();
+                let out = crate::bookkeeping(|| self.expand_combo_pending(alone, &mut c));
+                // A source that is ⊥ is judged at this write, as before.
+                matches!(out, Value::Combo(_)) && own() == before && nothing_left_to_do(&out)
+            })
+    }
+
+    fn any_waits(&self, side: &ComboVal, ctx: &EvalContext) -> bool {
+        side.pending_spreads.iter().any(spread_reads_a_name)
+            || side.pending_spreads.iter().any(|v| self.spread_waits(v, side, ctx))
+    }
+
+    /// P2e (store form): land a record's spreads of literals; a spread that
+    /// reads the universe stays pending (a reading, D112).
     pub(crate) fn land_written_spreads(&self, mut m: ComboVal, c: &mut EvalContext) -> Value {
+        let whole = ComboVal { pending_spreads: Vec::new(), ..m.clone() };
         let (keep, now): (Vec<Value>, Vec<Value>) =
-            std::mem::take(&mut m.pending_spreads).into_iter().partition(spread_reads_a_name);
+            std::mem::take(&mut m.pending_spreads).into_iter().partition(|v| self.spread_waits(v, &whole, c));
         m.pending_spreads = now;
         let mut out = if m.pending_spreads.is_empty() { Value::Combo(m) } else { self.expand_combo_pending(m, c) };
         if let Value::Combo(o) = &mut out {
@@ -1486,14 +1548,15 @@ impl Ouroboros {
             };
             if let (Some(Value::Combo(x)), Some(Value::Combo(y))) = (as_record(&a), as_record(&b)) {
                 // Each field a coordinate, as the root's fields are (Q-092).
-                let reading = x.pending_spreads.iter().chain(y.pending_spreads.iter()).any(spread_reads_a_name);
+                let reading = [&x, &y].iter().any(|side| self.any_waits(side, ctx));
                 let sides = reading.then(|| (x.clone(), y.clone()));
                 // P2e: the readings wait in the met record, each name once.
                 let (mut x, mut y) = (x, y);
                 let mut readings: Vec<Value> = Vec::new();
                 for side in [&mut x, &mut y] {
+                    let whole = ComboVal { pending_spreads: Vec::new(), ..side.clone() };
                     let (keep, rest): (Vec<Value>, Vec<Value>) =
-                        std::mem::take(&mut side.pending_spreads).into_iter().partition(spread_reads_a_name);
+                        std::mem::take(&mut side.pending_spreads).into_iter().partition(|v| self.spread_waits(v, &whole, ctx));
                     side.pending_spreads = rest;
                     *side.cache_id.write().unwrap() = None;
                     for k in keep {
@@ -2238,7 +2301,7 @@ impl Ouroboros {
         // P2e (store form): what the universe stores keeps a name spread as a reading.
         let stored = IN_COORDINATE.with(|c| c.get()) || crate::UNMETERED_MERGE.with(|c| c.get());
         if !stored
-            || !a.pending_spreads.iter().chain(b.pending_spreads.iter()).any(spread_reads_a_name)
+            || ![&a, &b].iter().any(|side| self.any_waits(side, ctx))
         {
             return self.unify_combo_inner_body(a, b, ctx);
         }
@@ -2246,8 +2309,9 @@ impl Ouroboros {
         let (mut a, mut b) = (a, b);
         let mut readings: Vec<Value> = Vec::new();
         for side in [&mut a, &mut b] {
+            let whole = ComboVal { pending_spreads: Vec::new(), ..side.clone() };
             let (keep, rest): (Vec<Value>, Vec<Value>) =
-                std::mem::take(&mut side.pending_spreads).into_iter().partition(spread_reads_a_name);
+                std::mem::take(&mut side.pending_spreads).into_iter().partition(|v| self.spread_waits(v, &whole, ctx));
             side.pending_spreads = rest;
             *side.cache_id.write().unwrap() = None;
             for k in keep {

@@ -199,7 +199,7 @@ pub(crate) fn free_bare_names(expr: &Expr, bound: &HashSet<String>) -> HashSet<S
 }
 
 /// Free names, with every key form of a Combo binding.
-fn spread_free_names(expr: &Expr, bound: &HashSet<String>) -> HashSet<String> {
+pub(crate) fn spread_free_names(expr: &Expr, bound: &HashSet<String>) -> HashSet<String> {
     fn walk(expr: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
         match &expr.kind {
             ExprKind::Path(p) if matches!(p.anchor, PathAnchor::Bare | PathAnchor::Parent(_)) => {
@@ -442,6 +442,45 @@ pub(crate) fn reads_at_from(expr: &Expr, bound: &HashSet<String>, depth: u32) ->
     let mut out = Vec::new();
     walk(expr, bound, (depth, 0), &mut out);
     out
+}
+
+fn is_bottom_value(v: &Value) -> bool {
+    matches!(v, Value::Bottom(_) | Value::Atom(AtomKind::Bottom, _, _))
+}
+
+/// Q-188: the source reads a name (`_.n`, or a bare `n`) and neither the root
+/// it is forced on nor the working set has it (a kept answer of that read
+/// notes no miss).
+fn root_name_absent(src: &Value, ctx: &EvalContext) -> bool {
+    let Value::Thunk { expr, closure, .. } = src else { return false };
+    if crate::unify::spreads_a_literal(expr) {
+        return false;
+    }
+    let absent = |n: &String| {
+        ctx.root.get_field(n).is_none() && !ctx.staged.as_ref().is_some_and(|s| s.get_field(n).is_some())
+    };
+    let mut names = HashSet::new();
+    crate::universe::root_names(expr, &mut names);
+    if names.iter().any(absent) {
+        return true;
+    }
+    // R-1: so for a bare name no frame of the source holds. A second reading
+    // of the same source is answered from memory and notes no miss.
+    let held = |f: &ComboVal, n: &str| f.get_field(n).is_some() || f.local.contains_key(n) || f.local.contains_key(n.trim_start_matches('~'));
+    spread_free_names(expr, &HashSet::new()).iter().any(|n| {
+        !n.starts_with("~%")
+            && n != "_"
+            && !crate::type_constraint::TypeConstraint::is_builtin_type_name(n.trim_start_matches('@'))
+            && !closure.iter().chain(ctx.scopes.iter()).any(|f| held(f, n))
+            && absent(n)
+    })
+}
+
+/// Q-188: does the source wait, given what forcing it came to? It does where
+/// the root may lack names (`root_is_short`) and lacks one it reads: what came
+/// out is not what it brings. A ⊥ is one whatever the name turns out to be.
+fn source_waits(v: &Value, missed: bool, src: &Value, ctx: &EvalContext) -> bool {
+    ctx.root_is_short && !is_bottom_value(v) && (missed || root_name_absent(src, ctx))
 }
 
 /// A spread source needs the container it is written in only when it names
@@ -1287,11 +1326,12 @@ impl Ouroboros {
     /// eager construction arm (intersect merge, ⊥ collapse, blur absorb,
     /// Top no-op, private exclusion, C4 under-construction guard).
     ///
-    /// Engine-internal unify (`memo_enabled == false`) runs against the
+    /// Engine-internal unify (`root_is_short`) runs against the
     /// pristine system root — open-miss Top there is *not* "never-defined",
     /// it is "binding not on this root". Re-queue those sources so evolve/
     /// observe-entry unify cannot silently consume forward spreads.
-    /// Observation contexts (memo_enabled) treat Top as true no-op.
+    /// Everything else (an observation, a union's probe in one, the walk that
+    /// looks for ⊥) treats Top as true no-op.
     pub(crate) fn expand_combo_pending(&self, c: ComboVal, ctx: &mut EvalContext) -> Value {
         let literal: Option<std::collections::HashSet<String>> = if c.pending_spreads.is_empty() {
             None
@@ -1302,7 +1342,11 @@ impl Ouroboros {
         };
         match self.expand_combo_pending_inner(c, ctx) {
             Value::Combo(mut c) => {
-                if let Some(lit) = literal {
+                // Q-188: a source that found nothing yet waits (re-queued).
+                // The fields keep the frame that still waits for it: a frame
+                // swapped in now would hold neither the names the source
+                // brings nor the source.
+                if let Some(lit) = literal.filter(|_| c.pending_spreads.is_empty()) {
                     crate::value::reseal_after_spreads(&mut c, &lit);
                 }
                 Value::Combo(self.normalize_table(c, ctx))
@@ -1364,8 +1408,13 @@ impl Ouroboros {
             let mut landed: Vec<Value> = Vec::new();
             let mut still: Vec<(Value, Value)> = Vec::new();
             for (src, orig) in waiting {
-                let forced = self.force_spread_source(src.clone(), ctx);
+                let (forced, missed) = crate::noting_misses(|| self.force_spread_source(src.clone(), ctx));
                 match forced {
+                    // Q-188: this root is not the one the source is read in,
+                    // and a name the source reads is not on it: what came out
+                    // (`a & { y: 1 }` without `a`) is not what it brings.
+                    // A ⊥ is one whatever the name turns out to be.
+                    ref v if source_waits(v, missed, &src, ctx) => still.push((src, orig)),
                     Value::Top | Value::TopCaused { .. } => still.push((src, orig)),
                     // Q-153: what a name brings in is read there.
                     v => landed.push(readers_of_a_name(&orig, v)),
@@ -1476,9 +1525,14 @@ impl Ouroboros {
             let saved_hops = ctx.taint_hops;
             ctx.chain_transform_taint = true;
             ctx.taint_hops += 1;
-            let val = self.force(src, ctx);
+            let (val, missed) = crate::noting_misses(|| self.force(src, ctx));
             ctx.chain_transform_taint = saved_taint;
             ctx.taint_hops = saved_hops;
+            // Q-188: see `expand_combo_pending_inner`.
+            if source_waits(&val, missed, &src_for_requeue, ctx) {
+                c.pending_spreads.push(src_for_requeue);
+                continue;
+            }
             if let Value::Bottom(d) = val {
                 return Value::Bottom(d);
             }
@@ -1532,7 +1586,7 @@ impl Ouroboros {
                     }
                 }
                 Value::Top | Value::TopCaused { .. } => {
-                    if !ctx.memo_enabled || (ctx.in_evolve && c.closed) {
+                    if ctx.root_is_short || (ctx.in_evolve && c.closed) {
                         // Engine-internal (system root): binding may not be on
                         // this root — requeue. Evolve-phase CLOSED combo: the
                         // cocoon construction force (GUIDE_03 §11.5) runs
