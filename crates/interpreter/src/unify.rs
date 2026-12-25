@@ -663,7 +663,7 @@ impl Ouroboros {
             }
             other if other.effect().is_pure() => Some(other.clone()),
             // R-5: a record the store holds, as `with_read_labels` made it.
-            Value::Combo(c) if plain_record(c) && !c.closed && c.pending_spreads.is_empty() => {
+            Value::Combo(c) if plain_data(c) && !c.closed && c.pending_spreads.is_empty() => {
                 let mut c = c.clone();
                 for (_, x) in c.data.iter_mut() {
                     *x = self.without_read_labels(x, ctx)?;
@@ -702,7 +702,7 @@ impl Ouroboros {
                 let effect = self.predict_effect(&expr, &at);
                 Value::Thunk { expr, closure, context, effect }
             }
-            Value::Combo(mut c) if plain_record(&c) => {
+            Value::Combo(mut c) if plain_data(&c) => {
                 for (_, x) in c.data.iter_mut() {
                     let w = std::mem::replace(x, Value::Top);
                     *x = self.with_read_labels(w, ctx);
@@ -730,7 +730,11 @@ impl Ouroboros {
         }
         let mut parts = Vec::new();
         split_conjuncts(&v, &mut parts);
-        if parts.len() < 2 {
+        // Q-189 R-4: `x & _` is x.
+        if parts.iter().any(|p| !matches!(p, Value::Top)) {
+            parts.retain(|p| !matches!(p, Value::Top));
+        }
+        if parts.is_empty() {
             return (v, false);
         }
         // Two written alike that read the universe may be two applications
@@ -774,7 +778,8 @@ impl Ouroboros {
                 return (v, false);
             }
             match built {
-                Some(Value::Combo(c)) if plain_record(&c) => {
+                // Q-189: a list is met element by element here as well.
+                Some(Value::Combo(c)) if plain_data(&c) => {
                     if !c.pending_spreads.is_empty() || crate::universe::holds_an_effect_recipe(&Value::Combo(c.clone())) {
                         return (v, false);
                     }
@@ -907,7 +912,7 @@ impl Ouroboros {
         // One `&` of syntax, as the meet kept as syntax holds it.
         let mut exprs: Vec<nlang_parser::ast::Expr> = Vec::new();
         let mut printed = true;
-        if let Some(Value::Combo(m)) = &merged {
+        if let Some(Value::Combo(m)) = merged.clone() {
             // As the commit stores it: the record committed alone at this
             // path (Q-186, project_meet_sides).
             let skipped = crate::EFFECTS_SKIPPED.with(|c| c.get());
@@ -928,9 +933,16 @@ impl Ouroboros {
             if crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped {
                 return (v, false);
             }
-            match self.answer_syntax(&Value::Combo(m2)) {
+            match self.answer_syntax(&Value::Combo(m2.clone())) {
                 Some(e) => exprs.push(e),
-                None => printed = false,
+                None => {
+                    printed = false;
+                    // Q-189 R-4: kept as it is, its code reads in every node
+                    // above it, as the one syntax would.
+                    if at_its_nodes(&mut m2, at) {
+                        merged = Some(Value::Combo(m2));
+                    }
+                }
             }
         }
         for q in &codes {
@@ -983,7 +995,7 @@ impl Ouroboros {
                 continue;
             }
             match fv {
-                Value::Combo(inner) if plain_record(inner) => self.closed_fields_answered(inner),
+                Value::Combo(inner) if plain_data(inner) => self.closed_fields_answered(inner),
                 Value::Thunk { expr, closure, effect, .. } if effect.is_pure() => {
                     let names = crate::eval::names_read(expr, &std::collections::HashSet::new());
                     let bound = |n: &String| {
@@ -1032,7 +1044,7 @@ impl Ouroboros {
                     _ => whole,
                 }
             }
-            Value::Combo(mut c) if plain_record(&c) => {
+            Value::Combo(mut c) if plain_data(&c) => {
                 let keys: Vec<String> = c.data.keys().cloned().collect();
                 for k in keys {
                     if let Some(x) = c.data.get(&k).cloned() {
@@ -1052,7 +1064,7 @@ impl Ouroboros {
     fn closed_arrows_written_back(&self, c: &mut ComboVal) {
         for (_, fv) in c.data.iter_mut() {
             match fv {
-                Value::Combo(inner) if plain_record(inner) => self.closed_arrows_written_back(inner),
+                Value::Combo(inner) if plain_data(inner) => self.closed_arrows_written_back(inner),
                 Value::Combo(inner) if closed_arrow(inner) && fv.effect().is_pure() => {
                     if let Some(w) = arrow_as_written(fv) {
                         *fv = w;
@@ -1074,6 +1086,12 @@ impl Ouroboros {
             {
                 let mut c = self.eval_context();
                 Some(crate::bookkeeping(|| self.force(p.clone(), &mut c)))
+            }
+            // Q-189: a list literal's elements stay as written, too.
+            Value::Thunk { expr, context: None, .. }
+                if read && matches!(expr.kind, nlang_parser::ast::ExprKind::List(_)) =>
+            {
+                crate::universe::literal_record(self, p).map(Value::Combo)
             }
             Value::Thunk { .. } if !read => {
                 let mut c = self.eval_context();
@@ -1228,7 +1246,12 @@ impl Ouroboros {
         holds_call_names(&crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(v.clone(), &mut self.eval_context()))))
     }
 
-    pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
+    /// A record or a list as its source, when that reads in its node as it
+    /// does here.
+    fn source_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
+        if has_a_list_printed_in_part(v) {
+            return None;
+        }
         // P2a (store form): code read in its node binds no call's names.
         // Q-186 (I-408): judged with the frames that stand for the record as
         // the path they are written as: the record in the working set and the
@@ -1244,9 +1267,19 @@ impl Ouroboros {
             _ => None,
         };
         if as_stored.as_ref().is_some_and(node_scoped) {
-            if let Ok(e) = nlang_parser::parse_stored_expr(&v.to_nlang(0)) {
-                return Some(e);
-            }
+            return nlang_parser::parse_stored_expr(&v.to_nlang(0)).ok();
+        }
+        None
+    }
+
+    pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
+        // A pin of one element leaves a list with a gap there until the pin's
+        // own is met in; printed, it would end at the gap.
+        if has_a_list_printed_in_part(v) {
+            return None;
+        }
+        if let Some(e) = self.source_syntax(v) {
+            return Some(e);
         }
         let mut ctx = self.eval_context();
         // Q-168: as in made_in_a_call.
@@ -1504,6 +1537,27 @@ impl Ouroboros {
                     {
                         Some(v.clone())
                     }
+                    // Q-189: so is a list held element by element. As one `&`
+                    // of syntax its elements would lose the frames of the
+                    // nodes above them, and read the names of the root.
+                    Value::Combo(c)
+                        if plain_list(c)
+                            && !crate::universe::holds_an_effect_recipe(v)
+                            // Two alike may be two applications of an effect
+                            // no label shows (Q-151): not decided here.
+                            && a.content_hash() != b.content_hash() =>
+                    {
+                        Some(v.clone())
+                    }
+                    // One still held as written, in the frames of its nodes.
+                    Value::Thunk { expr, closure, context: None, .. }
+                        if !closure.is_empty()
+                            && matches!(expr.kind, nlang_parser::ast::ExprKind::List(_))
+                            && !crate::universe::holds_an_effect_recipe(v)
+                            && a.content_hash() != b.content_hash() =>
+                    {
+                        crate::universe::literal_record(self, v).map(Value::Combo)
+                    }
                     // P2e: a literal that spreads a source is built; a spread
                     // of a universe name stays a reading (stored pending).
                     Value::Thunk { expr, closure, context: None, .. }
@@ -1596,6 +1650,15 @@ impl Ouroboros {
             !reads[0] && self.keeps_its_syntax(&a),
             !reads[1] && self.keeps_its_syntax(&b),
         ];
+        // Q-189 R-4: a list still as written, in the frames of its nodes, is
+        // not worked out to meet what has no elements.
+        let framed_list = |v: &Value| {
+            matches!(v, Value::Thunk { expr, closure, context: None, effect }
+                if effect.is_pure() && !closure.is_empty() && matches!(expr.kind, nlang_parser::ast::ExprKind::List(_)) && reads_a_name(v))
+        };
+        if framed_list(&a) || framed_list(&b) {
+            return crate::value::pending_meet(a, b);
+        }
         if !(reads[0] || reads[1] || own[0] || own[1]) {
             return self.unify_internal(a, b, ctx);
         }
@@ -1619,6 +1682,20 @@ impl Ouroboros {
             let own = own
                 || matches!(v, Value::Thunk { expr, .. }
                     if matches!(expr.kind, nlang_parser::ast::ExprKind::Meet(..)));
+            // Q-189 R-4: a record or a list held field by field, read in the
+            // nodes above it, is no answer: worked out with the others it
+            // would be written with what its names say today. As written, or,
+            // when it does not print as written, each side in its frame.
+            if !read && !own && matches!(v, Value::Combo(c) if plain_data(c)) && holds_a_framed_reader(v) {
+                match self.source_syntax(v) {
+                    Some(e) => {
+                        reading.push(v.clone());
+                        kept.push(e);
+                        continue;
+                    }
+                    None => return crate::value::pending_meet(a.clone(), b.clone()),
+                }
+            }
             if !read && !own {
                 answers.push(v.clone());
                 continue;
@@ -3080,11 +3157,16 @@ pub(crate) fn reads_a_free_name(v: &Value) -> bool {
 pub(crate) fn reads_name_in(v: &Value, c: &ComboVal) -> bool {
     let mut free = std::collections::HashSet::new();
     read_names(v, &mut free);
-    !free.is_empty()
-        && (c.data.keys().any(|k| crate::eval::captures(&free, "", k))
-            || c.types.keys().any(|k| crate::eval::captures(&free, "@", k))
-            || c.rules.keys().any(|k| crate::eval::captures(&free, "/", k))
-            || c.local.keys().any(|k| crate::eval::captures(&free, "~", k)))
+    defines_one_of(c, &free)
+}
+
+/// Whether `c` defines one of these names. Asked from the names read: they
+/// are few, and a node asks this of each of its fields (Q-189: from the
+/// node's keys, a list of N elements took N * N steps to write down).
+fn defines_one_of(c: &ComboVal, free: &std::collections::HashSet<String>) -> bool {
+    [(&c.data, ""), (&c.types, "@"), (&c.rules, "/"), (&c.local, "~")].iter().any(|(axis, prefix)| {
+        free.iter().any(|n| axis.contains_key(n) || n.strip_prefix(prefix).is_some_and(|k| axis.contains_key(k)))
+    })
 }
 
 /// D118: two lazy fields that are one written field: the same source, read
@@ -3207,11 +3289,21 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
     };
     let field_of = |v: &Value, name: &str| -> Option<Value> {
         match v {
-            Value::Combo(c) if plain_record(c) && !c.closed => c.data.get(name).cloned(),
+            Value::Combo(c) if plain_data(c) && !c.closed => c.data.get(name).cloned(),
             Value::Thunk { expr, closure, context: None, effect } => match &expr.kind {
                 ExprKind::Combo { fields, closed: false, .. } => {
                     fields.iter().find(|f| data_key(&f.key).as_deref() == Some(name)).map(|f| Value::Thunk {
                         expr: std::sync::Arc::new(f.value.clone()),
+                        closure: closure.clone(),
+                        context: None,
+                        effect: *effect,
+                    })
+                }
+                // Q-189: an element is the list's field of its number.
+                ExprKind::List(items) if !items.iter().any(|i| matches!(i.kind, ExprKind::Spread(_))) => {
+                    let i = name.parse::<usize>().ok().filter(|i| i.to_string() == name)?;
+                    items.get(i).map(|e| Value::Thunk {
+                        expr: std::sync::Arc::new(e.clone()),
                         closure: closure.clone(),
                         context: None,
                         effect: *effect,
@@ -3241,9 +3333,36 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
     if holds.iter().any(|h| match (h, &atom) {
         (Value::Atom(..), Some(a)) => h.content_hash() == a.content_hash(),
         (Value::Thunk { expr: e, .. }, _) => in_nodes(h) && e.without_spans().to_nlang(0) == text,
+        // Q-189: a list holds a type it was written with worked out.
+        (Value::Combo(_), _) => matches!(named_type_as_written(h), Some(Value::Thunk { expr: e, .. }) if e.without_spans().to_nlang(0) == text),
         _ => false,
     }) {
         return true;
+    }
+    // Q-189: a list written again adds nothing to a list that holds each of
+    // its elements.
+    if let ExprKind::List(items) = &expr.kind {
+        let a_list = |h: &Value| match h {
+            Value::Combo(c) => plain_list(c),
+            Value::Thunk { expr, .. } => matches!(expr.kind, ExprKind::List(_)),
+            _ => false,
+        };
+        return holds.iter().any(a_list)
+            && items.iter().enumerate().all(|(i, e)| {
+                if matches!(e.kind, ExprKind::Spread(_)) {
+                    return false;
+                }
+                let w = Value::Thunk {
+                    expr: std::sync::Arc::new(e.clone()),
+                    closure: closure.clone(),
+                    context: None,
+                    effect: *effect,
+                };
+                let mut ws = Vec::new();
+                split_conjuncts(&w, &mut ws);
+                let mine: Vec<Value> = holds.iter().filter_map(|h| field_of(h, &i.to_string())).collect();
+                ws.iter().all(|x| mine.iter().any(|m| holds_conjunct(m, x)))
+            });
     }
     let ExprKind::Combo { fields, relations, closed: false } = &expr.kind else { return false };
     !fields.is_empty()
@@ -3278,6 +3397,12 @@ fn plain_record(c: &ComboVal) -> bool {
         && c.get_field("%closure").is_none()
         && c.get_field("%val").is_none()
         && c.get_field("%kind").is_none()
+}
+
+/// Q-189: a record, or a list held element by element: what meets field by
+/// field.
+fn plain_data(c: &ComboVal) -> bool {
+    plain_record(c) || plain_list(c)
 }
 
 /// Q-187 R-1: a function whose closures hold only empty frames: it binds
@@ -3383,11 +3508,84 @@ fn union_of_data(v: &Value) -> bool {
     }
 }
 
+/// Whether a list in `v` holds more than it prints: `[…]` spells the elements
+/// from 0 up to the first one missing, and no other field.
+fn has_a_list_printed_in_part(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) => {
+            (is_list(c) && (0..c.data.len()).any(|i| !c.data.contains_key(&i.to_string()))) || c.data.values().any(has_a_list_printed_in_part)
+        }
+        Value::Union(vs) => vs.iter().any(has_a_list_printed_in_part),
+        _ => false,
+    }
+}
+
+/// Q-189: a list held element by element, and nothing else.
+fn plain_list(c: &ComboVal) -> bool {
+    is_list(c)
+        && c.meta.get("morphism").is_none()
+        && c.get_field("%closure").is_none()
+        && c.get_field("%val").is_none()
+}
+
+/// Q-189 R-4: the code in a record or list written at `at`, whose frames are
+/// all paths, takes the path of each node above it: one a meet kept as syntax
+/// was written with none. Whether every frame was a path.
+fn at_its_nodes(c: &mut ComboVal, at: &[String]) -> bool {
+    let above: Vec<std::sync::Arc<ComboVal>> = (1..=at.len()).map(|i| crate::value::path_frame(&at[..i])).collect();
+    let mut all = true;
+    for (k, v) in c.data.iter_mut() {
+        match v {
+            Value::Thunk { closure, context: None, .. } => {
+                if closure.iter().all(|f| crate::value::frame_path(f).is_some()) {
+                    *closure = above.clone();
+                } else {
+                    all = false;
+                }
+            }
+            Value::Combo(inner) if plain_data(inner) => {
+                let mut here = at.to_vec();
+                here.push(k.clone());
+                all &= at_its_nodes(inner, &here);
+            }
+            _ => {}
+        }
+    }
+    *c.cache_id.write().unwrap() = None;
+    all
+}
+
+/// Q-189 R-4: a field somewhere in this record or list is code that reads a
+/// name in a frame.
+fn holds_a_framed_reader(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) => c.data.values().any(|x| match x {
+            Value::Thunk { closure, .. } => !closure.is_empty() && reads_a_name(x),
+            _ => holds_a_framed_reader(x),
+        }),
+        _ => false,
+    }
+}
+
+/// Q-189: `%kind` says `#list`, worked out or still as written by hand.
+fn is_list(c: &ComboVal) -> bool {
+    c.meta.get("kind").is_some_and(|k| {
+        matches!(crate::value::atom_as_written(k.clone()), Value::Atom(AtomKind::Tag(t), _, _) if t.trim_start_matches('#') == "list")
+    })
+}
+
 /// Q-187: a conjunct kept as code, in the form a meet kept as syntax holds it:
 /// with no frame, read in the node (D118). Only when no frame it carries binds
 /// a name it reads, and each path marker it carries names a node above the
 /// field: then the frames say only where it was written.
 fn code_conjunct(p: Value, at: &[String]) -> Option<Value> {
+    // Q-189: an element of a list that reads no name is held worked out; a
+    // type or a closed function is its syntax again, as a record's field is.
+    let p = match &p {
+        Value::Combo(c) if closed_arrow(c) => arrow_as_written(&p)?,
+        Value::Combo(_) => named_type_as_written(&p)?,
+        _ => p,
+    };
     let Value::Thunk { expr, closure, context: None, effect } = p else {
         return None;
     };
@@ -3573,15 +3771,7 @@ pub(crate) fn reads_its_node(v: &Value, node: &ComboVal) -> bool {
 fn reads_names_of(v: &Value, a: &ComboVal, b: &ComboVal) -> bool {
     let mut free = std::collections::HashSet::new();
     read_names(v, &mut free);
-    if free.is_empty() {
-        return false;
-    }
-    [a, b].iter().any(|c| {
-        c.data.keys().any(|k| crate::eval::captures(&free, "", k))
-            || c.types.keys().any(|k| crate::eval::captures(&free, "@", k))
-            || c.rules.keys().any(|k| crate::eval::captures(&free, "/", k))
-            || c.local.keys().any(|k| crate::eval::captures(&free, "~", k))
-    })
+    defines_one_of(a, &free) || defines_one_of(b, &free)
 }
 
 /// Q-126: a value that is no node and holds what is one, or what has yet to

@@ -786,7 +786,9 @@ fn r9_a_pinned_coordinate_held_as_a_met_recipe() {
         ("a write reading a sibling the pin writes", "h: { r: 6 }", vec![('e', "h.k: z + 1"), ('p', "h.z: 5")], "_.h", "{ k: 6 r: 6 z: 5 }"),
         ("two writes, one reading the other, then a pin", "h: { r: 6 }", vec![('e', "h.k: z + 1\ng: 0"), ('e', "h.z: 1"), ('p', "h.r: 7")], "_.h", "{ k: 2 r: 7 z: 1 }"),
         ("a pin reading a sibling, then the sibling written", "h: { r: 6 }", vec![('p', "h.k: z + 1"), ('e', "h.z: 1")], "_.h", "{ k: 2 r: 6 z: 1 }"),
-        ("the other half: a record with a spread stays a leaf", "b: { x: 1 }\nh: { ...b, k: 5, r: 6 }", vec![('p', "h.k: 7")], "_.h", "{ k: 7 }"),
+        // AMENDED (Q-189, D143): a pin of one field below a record with a
+        // spread is refused (it left `{ k: 7 }`); the whole coordinate lands.
+        ("the other half: a record with a spread is overwritten whole", "b: { x: 1 }\nh: { ...b, k: 5, r: 6 }", vec![('p', "h: {{ k: 7 }}")], "_.h", "{{ k: 7 }}"),
     ];
     for (label, committed, steps, q, want) in rows {
         run.push(Box::new(move || {
