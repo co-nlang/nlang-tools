@@ -973,6 +973,55 @@ fn r16_the_writes_of_a_list_are_one_root() {
     verdict(bad, n);
 }
 
+/// A list or a record that took a write reads the names beside it whatever it
+/// meets next: a name, a call, an atom, another list. Written back as one
+/// syntax its names read the root, or stayed at the answers of that day.
+#[test]
+fn r18_what_took_a_write_keeps_its_names() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    let held: [(&str, &str, &str, &str); 6] = [
+        ("y: [s]", "w.y.1: 7", "w.y", "w.y.0"),
+        ("y: [n]", "w.y.1: s", "w.y", "w.y.1"),
+        ("y: [n]", "w.y.1: { a: s }", "w.y", "w.y.1.a"),
+        ("y: [n]", "w.y.1: [s]", "w.y.1", "w.y.1.0"),
+        ("y: { a: s }", "w.y.c: 7", "w.y", "w.y.a"),
+        ("y: { x: n }", "w.y.k: { a: s }", "w.y", "w.y.k.a"),
+    ];
+    let met = ["9", "b", "f 5", "@T", "{ z: n }", "[_, _]", "b & { z: 1 }", "{ z: n } & b"];
+    for (first, second, at, read) in held {
+        for y in met {
+            // A record is no list, and a number of its own is I-429.
+            if first.contains('{') && y.starts_with('[') {
+                continue;
+            }
+            run.push(Box::new(move || {
+                let mut bad = Vec::new();
+                // One set is folded in an order of its own each time.
+                for way in 0..5 {
+                    let w = Ws::new("r18");
+                    w.write("s: 1\nn: 6\nb: { k: 5 }\nf: (x -> { k: x })\n@T: { k: 5 }");
+                    for x in [format!("w: {{ s: 3, {first} }}"), second.to_string(), format!("{at}: {y}")] {
+                        w.evolve(&x);
+                        if way == 0 {
+                            w.commit();
+                        }
+                    }
+                    w.commit();
+                    let label = format!("{first}, {second}, {at}: {y}, way {way}");
+                    check(&mut bad, &label, w.eval(&format!("_.{read}")), "3");
+                    w.pin("w.s: 30");
+                    w.commit_pin();
+                    check(&mut bad, &format!("{label}, later"), w.eval(&format!("_.{read}")), "30");
+                }
+                bad
+            }));
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
+
 /// One element written into a list of calculations a record holds costs what
 /// the list is long, not its square (3200 elements: 5.5 s, now 0.5 s).
 #[test]
