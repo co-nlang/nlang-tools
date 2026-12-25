@@ -876,6 +876,10 @@ impl Ouroboros {
             let mut vals = unions;
             let mut reading: Option<ComboVal> = None;
             if let Some(Value::Combo(m)) = merged.take() {
+                // Q-190: its code names the nodes it is written in first: a
+                // frame that stands for one binds nothing, as a call's does.
+                let mut m = m;
+                names_its_nodes(&mut m, at);
                 let (d, r) = split_reading(&m);
                 if !d.data.is_empty() {
                     vals.push(Value::Combo(d));
@@ -1659,8 +1663,23 @@ impl Ouroboros {
         if framed_list(&a) || framed_list(&b) {
             return crate::value::pending_meet(a, b);
         }
+        // Q-190: a record or a list that reads the names of nodes, and a
+        // union. Spread over the branches it would be worked out in each.
+        let by_branch = |x: &Value, y: &Value| {
+            matches!(x, Value::Combo(c) if plain_data(c)) && reads_a_node(x, 1) && {
+                let v = self.conjunct_built(y, false);
+                matches!(v, Some(Value::Union(_)))
+            }
+        };
         if !(reads[0] || reads[1] || own[0] || own[1]) {
-            return self.unify_internal(a, b, ctx);
+            let keep = by_branch(&a, &b) || by_branch(&b, &a);
+            let sides = keep.then(|| (a.clone(), b.clone()));
+            let met = self.unify_internal(a, b, ctx);
+            return match sides {
+                // No branch is left: refused now, as it was.
+                Some((a, b)) if !matches!(met, Value::Bottom(_)) => crate::value::pending_meet(a, b),
+                _ => met,
+            };
         }
         fn flat(e: &nlang_parser::ast::Expr, out: &mut Vec<nlang_parser::ast::Expr>) {
             match &e.kind {
@@ -3464,6 +3483,10 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
                     r.data.insert(k.clone(), Value::Combo(ri));
                 }
             }
+            // Q-190: a list is read or data as a whole.
+            Value::Combo(inner) if is_list(inner) && lists_a_reader(inner) => {
+                r.data.insert(k.clone(), fv.clone());
+            }
             x if reads_unbound(x) => {
                 r.data.insert(k.clone(), x.clone());
             }
@@ -3475,6 +3498,32 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
     *d.cache_id.write().unwrap() = None;
     *r.cache_id.write().unwrap() = None;
     (d, r)
+}
+
+/// Q-190: `frames_to_paths` for a record or a list written at `at`, and
+/// for each one in it.
+fn names_its_nodes(c: &mut ComboVal, at: &[String]) {
+    let node = c.clone();
+    for (k, v) in c.data.iter_mut() {
+        if let Value::Combo(inner) = v {
+            if plain_data(inner) {
+                let mut here = at.to_vec();
+                here.push(k.clone());
+                names_its_nodes(inner, &here);
+            }
+        }
+    }
+    crate::value::frames_to_paths(c, &node, at);
+    *c.cache_id.write().unwrap() = None;
+}
+
+/// Q-190: some element of this list, at any depth, reads a name no call
+/// bound.
+fn lists_a_reader(c: &ComboVal) -> bool {
+    c.data.values().any(|x| match x {
+        Value::Combo(inner) => lists_a_reader(inner),
+        x => reads_unbound(x),
+    })
 }
 
 /// Q-187 R-1: a recipe that reads a name no frame of its own binds (a
@@ -3562,6 +3611,31 @@ fn holds_a_framed_reader(v: &Value) -> bool {
         Value::Combo(c) => c.data.values().any(|x| match x {
             Value::Thunk { closure, .. } => !closure.is_empty() && reads_a_name(x),
             _ => holds_a_framed_reader(x),
+        }),
+        _ => false,
+    }
+}
+
+/// Q-190: some code in this record or list, `depth` nodes down from where it
+/// is written, reads a name a node gives. A name a call's frame gives (no
+/// literal: it has no `node_id`) is the same in every branch and does not
+/// move.
+fn reads_a_node(v: &Value, depth: usize) -> bool {
+    let above = |x: &Value| {
+        let Value::Thunk { expr, closure, .. } = x else { return false };
+        closure.len() > depth
+            && crate::eval::names_read(expr, &std::collections::HashSet::new()).iter().filter(|n| of_the_universe(n)).any(|n| {
+                let gives = |f: &std::sync::Arc<ComboVal>| f.data.keys().chain(f.local.keys()).any(|k| k.trim_start_matches('~') == n.as_str());
+                match closure.iter().rposition(gives) {
+                    Some(i) => closure[i].node_id != 0,
+                    None => true,
+                }
+            })
+    };
+    match v {
+        Value::Combo(c) => c.data.values().any(|x| match x {
+            Value::Thunk { .. } => above(x),
+            _ => reads_a_node(x, depth + 1),
         }),
         _ => false,
     }
