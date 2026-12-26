@@ -486,13 +486,30 @@ impl Ouroboros {
                         // R-2: a literal's fields are not worked out by
                         // spreading it. They are asked by working them out: a
                         // label says what a field reads, not what it does.
+                        // R-3: a cell worked out before is not counted again; one
+                        // whose own code does an effect says so.
+                        let quiet = !self.a_field_does_an_effect(&out, &c);
                         crate::bookkeeping(|| self.force_each_cell(out, &mut c));
-                        own() == before
+                        quiet && own() == before
                     } else {
                         nothing_left_to_do(&out)
                     }
                 }
             })
+    }
+
+    /// Q-190 R-3: a field of `v` whose own code, not what it reads, does an
+    /// effect (`own_effect`, D131).
+    fn a_field_does_an_effect(&self, v: &Value, ctx: &EvalContext) -> bool {
+        match v {
+            Value::Thunk { expr, closure, effect, .. } => !effect.is_pure() && {
+                let mut at = ctx.clone();
+                at.scopes = closure.clone();
+                !self.own_effect(expr, &at).is_pure()
+            },
+            Value::Combo(c) => c.data.values().chain(c.pending_spreads.iter()).any(|x| self.a_field_does_an_effect(x, ctx)),
+            _ => false,
+        }
     }
 
     fn any_waits(&self, side: &ComboVal, ctx: &EvalContext) -> bool {
@@ -1198,7 +1215,7 @@ impl Ouroboros {
                 // side holding an effect recipe is kept as written: forced
                 // here its effect reads `_`.
                 let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
-                let read = crate::READ_WORLD.with(|c| c.get());
+                let read = crate::READ_WORLD.with(|c| c.get()) || a_spread_waits_in(&full);
                 crate::READ_WORLD.with(|c| c.set(outer));
                 let horizon = full.contains_blur();
                 (read, horizon, if read || crate::universe::holds_an_effect_recipe(v) { v.clone() } else { full })
@@ -1218,8 +1235,8 @@ impl Ouroboros {
                 let outer = crate::READ_WORLD.with(|c| c.replace(false));
                 let mut ctx = self.eval_context();
                 // Q-120 / D113: deciding is bookkeeping; each cell its own budget.
-                let _ = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
-                let read = crate::READ_WORLD.with(|c| c.get());
+                let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
+                let read = crate::READ_WORLD.with(|c| c.get()) || a_spread_waits_in(&full);
                 crate::READ_WORLD.with(|c| c.set(outer));
                 read
             }
@@ -1461,12 +1478,11 @@ impl Ouroboros {
         if matches!(a, Value::Bottom(_) | Value::Top | Value::TopCaused { .. })
             || matches!(b, Value::Bottom(_) | Value::Top | Value::TopCaused { .. })
         {
-            // R-2: `x & _` is x: expanded here, a literal's spread waiting in
-            // a met record would land with what its names are at this moment.
+            // R-2, R-3: `x & _` is x: expanded here, a spread waiting in a met
+            // record would land with what its names are at this moment.
             if let (Value::Top, Value::Combo(m)) | (Value::Combo(m), Value::Top) = (&a, &b) {
-                if m.effect.is_pure() && m.pending_spreads.iter().any(|v| matches!(v, Value::Thunk { expr, .. } if a_literal_that_reads(expr))) {
-                    let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
-                    return self.land_written_spreads(m.clone(), &mut c);
+                if m.effect.is_pure() && !m.pending_spreads.is_empty() && m.pending_spreads.iter().all(spread_may_wait) {
+                    return Value::Combo(m.clone());
                 }
             }
             return self.unify_internal(a, b, ctx);
@@ -1923,6 +1939,11 @@ impl Ouroboros {
                 sides.push(built);
             }
             return sides.into_iter().fold(h, |acc, v| self.unify_internal(acc, v, ctx));
+        }
+        // Q-190 R-3: one `&` of syntax has no frame. A side that reads a name
+        // in the frames of its nodes keeps them: both wait, each in its own.
+        if [&a, &b].iter().any(|v| matches!(v, Value::Thunk { closure, context: None, .. } if !closure.is_empty()) && reads_a_name(v)) {
+            return crate::value::pending_meet(a, b);
         }
         let mut it = keyed.into_iter().map(|(_, e)| e);
         let Some(first) = it.next() else {
@@ -3384,6 +3405,17 @@ fn split_conjuncts(v: &Value, out: &mut Vec<Value>) {
         }
     }
     out.push(v.clone());
+}
+
+/// Q-190 R-3: worked out, a record in `v` still has a spread waiting that
+/// reads a name: it is no answer, whatever was looked up to work it out.
+fn a_spread_waits_in(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) => {
+            c.pending_spreads.iter().any(spread_may_wait) || c.data.values().any(a_spread_waits_in)
+        }
+        _ => false,
+    }
 }
 
 /// Q-187 R-4: conjunct `p`, as written, is one of `held`'s (see

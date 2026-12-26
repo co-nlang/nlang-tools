@@ -1678,10 +1678,18 @@ pub fn rebind_in(c: &ComboVal, v: Value, views: &mut MetViews) -> Value {
                 *fv = rebind_in(c, std::mem::replace(fv, Value::Top), views);
             }
         }
+        // Q-190 R-3: a spread still waiting in it as well.
+        for sv in x.pending_spreads.iter_mut() {
+            *sv = rebind_in(c, std::mem::replace(sv, Value::Top), views);
+        }
         return Value::Combo(x);
     }
+    // Q-190 R-3: so does what each branch of a union was written with.
+    if let Value::Union(branches) = v {
+        return Value::Union(branches.into_iter().map(|b| rebind_in(c, b, views)).collect());
+    }
     // Only a field that reads a name of the met node needs it.
-    if !crate::unify::reads_name_in(&v, c) {
+    if !crate::unify::reads_name_in(&v, c) && !a_side_waits_on(&v, c) {
         return v;
     }
     match v {
@@ -1740,19 +1748,38 @@ fn waits_on(x: &ComboVal, c: &ComboVal) -> bool {
     fn framed(closure: &[std::sync::Arc<ComboVal>], c: &ComboVal) -> bool {
         closure.iter().any(|f| {
             if is_meet_frame(f) {
-                f.local.values().any(|side| matches!(side, Value::Thunk { closure, .. } if framed(closure, c)))
+                f.local.values().any(|side| match side {
+                    Value::Thunk { closure, .. } => framed(closure, c),
+                    side => waits_in(side, c),
+                })
             } else {
                 f.node_id != 0 && c.merged_from.contains(&f.node_id)
             }
         })
     }
-    [&x.data, &x.local, &x.rules, &x.types, &x.meta, &x.system].iter().any(|axis| {
-        axis.iter().any(|(_, v)| match v {
-            Value::Thunk { closure, .. } => framed(closure, c) && crate::unify::reads_name_in(v, c),
-            Value::Combo(y) => waits_on(y, c),
-            _ => false,
-        })
-    })
+    let waits = |v: &Value| match v {
+        Value::Thunk { closure, .. } => framed(closure, c) && (crate::unify::reads_name_in(v, c) || a_side_waits_on(v, c)),
+        other => waits_in(other, c),
+    };
+    [&x.data, &x.local, &x.rules, &x.types, &x.meta, &x.system].iter().any(|axis| axis.iter().any(|(_, v)| waits(v)))
+        || x.pending_spreads.iter().any(waits)
+}
+
+/// Q-190 R-3: `waits_on` for a record, or for a branch of a union.
+fn waits_in(v: &Value, c: &ComboVal) -> bool {
+    match v {
+        Value::Combo(y) => waits_on(y, c),
+        Value::Union(bs) => bs.iter().any(|b| waits_in(b, c)),
+        _ => false,
+    }
+}
+
+/// Q-190 R-3: `v` is a meet waiting for its node, one side of which is a
+/// record already built that waits on `c`.
+fn a_side_waits_on(v: &Value, c: &ComboVal) -> bool {
+    matches!(v, Value::Thunk { closure, .. } if closure.iter().filter(|f| is_meet_frame(f)).any(|f| {
+        f.local.values().any(|side| waits_in(side, c) || a_side_waits_on(side, c))
+    }))
 }
 
 /// A field of a met node's view that reads the node's names, without the
