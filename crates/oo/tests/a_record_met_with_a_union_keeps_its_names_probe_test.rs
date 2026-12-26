@@ -552,3 +552,339 @@ fn g3_many_fields_cost_their_number() {
     }
     verdict(bad, 3);
 }
+
+// ════ R-1 ═══════════════════════════════════════════════════════════════
+// The first delivery answered r1–r4. What it missed: a spread waiting inside
+// the record, a place written by its path, and one more write after the
+// union (order §0).
+
+/// `writes` at `w`, in the given order and grouping, the outer names first.
+fn placed(tag: &str, outer: &str, writes: &[String], how: &str) -> (Ws, Vec<String>) {
+    let mut bad = Vec::new();
+    let w = Ws::new(tag);
+    if w.write(outer) != "e0 c0" {
+        bad.push(format!("refused {outer}"));
+    }
+    let mut put = |src: &str| {
+        let (o, rc) = w.evolve(src);
+        if rc != 0 {
+            bad.push(format!("refused {src}: {o}"));
+        }
+    };
+    if how == "one file" {
+        put(&writes.join("\n"));
+    } else {
+        for x in writes {
+            put(x);
+            if how == "apart" {
+                w.commit();
+            }
+        }
+    }
+    w.commit();
+    (w, bad)
+}
+
+/// Each history read now and with `w.s` and `n` changed later: one answer
+/// each, and the later one is what `30` and `60` written first give.
+fn one_answer(tag: &'static str, label: &str, histories: &[(String, Vec<usize>, &str)], parts: &dyn Fn(u32) -> Vec<String>, more: &str) -> Vec<String> {
+    let outer = |n: u32| format!("s: 1\nn: {n}\nb: {{ r: n, e: 2 }}\nf: (x -> x + 1)\nk: {{ z: 99 }}{more}");
+    let mut bad = Vec::new();
+    let all = parts(30);
+    let (w, _) = placed(tag, &outer(60), &all, "apart");
+    let later = w.eval("_.w");
+    if later.contains(" _ ") || later.contains("[_") || later.contains('#') {
+        bad.push(format!("  {label}: written with 30 reads {later}"));
+    }
+    let mut first: Option<String> = None;
+    for (name, order, how) in histories {
+        let all = parts(3);
+        let writes: Vec<String> = order.iter().map(|i| all[*i].clone()).collect();
+        let (w, refused) = placed(tag, &outer(6), &writes, how);
+        bad.extend(refused.into_iter().map(|r| format!("  {label}, {name}: {r}")));
+        let got = w.eval("_.w");
+        match &first {
+            None => first = Some(got),
+            Some(a) => check(&mut bad, &format!("{label}, {name}"), got, a),
+        }
+        w.pin("w.s: 30\nn: 60");
+        w.commit_pin();
+        check(&mut bad, &format!("{label}, {name}, the names changed later"), w.eval("_.w"), &later);
+    }
+    bad
+}
+
+// ── r5 ── every small shape, a union, and one more write ────────────────
+
+fn small_shapes(tag: &'static str, at: &'static str) {
+    const SMALL: &[&str] = &[
+        "{ ...b }",
+        "{ ...b, a: s }",
+        "{ ...b, a: { c: s } }",
+        "{ k: { ...b } }",
+        "{ k: { ...b, a: s } }",
+        "{ k: { ...b, a: s, d: a } }",
+        "[{ ...b }]",
+        "[{ ...b }, 1]",
+        "[{ ...b, a: n }]",
+        "{ a: s, d: a }",
+        "{ c: { a: s }, d: c }",
+        "{ b: s, c: { a: b } }",
+        "{ a: s | 0 }",
+        "{ a: f s }",
+    ];
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for held in SMALL {
+        for union in ["{ m: 0 } | { m: 1 }", "{ m: 0 } | 5"] {
+            for third in ["{ q: 1 }", "{ i: { j: s } }"] {
+                run.push(Box::new(move || {
+                    let parts = |s: u32| vec![format!("w: {{ s: {s}, t: {{ u: s }} }}"), format!("w.{at}: {held}"), format!("w.{at}: {union}"), format!("w.{at}: {third}")];
+                    let histories = [
+                        ("in order, apart".to_string(), vec![0, 1, 2, 3], "apart"),
+                        ("the union last, apart".to_string(), vec![0, 1, 3, 2], "apart"),
+                        ("the union first, one set".to_string(), vec![0, 2, 3, 1], "one set"),
+                        ("in order, one file".to_string(), vec![0, 1, 2, 3], "one file"),
+                    ];
+                    one_answer(tag, &format!("{held}, {union}, {third} at {at}"), &histories, &parts, "")
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run) * 4;
+    verdict(bad, n);
+}
+
+#[test]
+fn r5_small_shapes_in_a_record() {
+    small_shapes("r5", "y");
+}
+
+#[test]
+fn r5_small_shapes_at_a_path() {
+    small_shapes("r5p", "u.y");
+}
+
+// ── r6 ── a record that spreads a field beside it, no union needed ──────
+
+#[test]
+fn r6_a_spread_of_a_neighbour_follows() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for (at, held) in [("k", "{ ...g, z: 1 }"), ("k", "{ a: { ...g, z: 1 } }"), ("u.y", "{ a: { ...g, z: 1 } }"), ("u.y", "{ ...g, z: s }"), ("k", "[{ ...g }]")] {
+        for second in ["{ m: 0 }", "{ m: 0 } | { m: 1 }", "{ i: { j: s } }"] {
+            run.push(Box::new(move || {
+                let parts = |s: u32| vec![format!("w: {{ s: {s}, g: {{ h: s }} }}"), format!("w.{at}: {held}"), format!("w.{at}: {second}")];
+                let histories = [
+                    ("apart".to_string(), vec![0, 1, 2], "apart"),
+                    ("turned, apart".to_string(), vec![0, 2, 1], "apart"),
+                    ("one file".to_string(), vec![0, 1, 2], "one file"),
+                ];
+                one_answer("r6", &format!("{held}, {second} at {at}"), &histories, &parts, "")
+            }));
+        }
+        run.push(Box::new(move || {
+            let parts = |s: u32| vec![format!("w: {{ s: {s}, g: {{ h: s }} }}"), format!("w.{at}: {held}")];
+            one_answer("r6", &format!("{held} alone at {at}"), &[("apart".to_string(), vec![0, 1], "apart"), ("one set".to_string(), vec![0, 1], "one set")], &parts, "")
+        }));
+    }
+    let n = cells(&mut bad, run) * 3;
+    verdict(bad, n);
+}
+
+// ── r7 ── a sibling is read, though the root has the name too ───────────
+
+#[test]
+fn r7_the_sibling_not_the_name_outside() {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for at in ["y", "u.y"] {
+        for (held, reads) in [
+            ("{ ...b, k: s, d: k }", "d"),
+            ("{ a: { ...b, k: s, d: k } }", "a.d"),
+            ("{ a: { ...k, k: s, d: k } }", "a.d"),
+            ("{ k: s, d: k }", "d"),
+        ] {
+            run.push(Box::new(move || {
+                let mut bad = Vec::new();
+                for how in ["apart", "one set", "one file"] {
+                    let writes = vec!["w: { s: 3 }".to_string(), format!("w.{at}: {held}"), format!("w.{at}: {{ m: 0 }}"), format!("w.{at}: {{ m: 0 }} | {{ m: 1 }}")];
+                    let (w, _) = placed("r7", "n: 6\nb: { r: n }\nk: { z: 99 }", &writes, how);
+                    check(&mut bad, &format!("{held} at {at}, {how}: {reads}"), w.eval(&format!("_.w.{at}.{reads}")), "3");
+                    w.pin("w.s: 30");
+                    w.commit_pin();
+                    check(&mut bad, &format!("{held} at {at}, {how}, changed later: {reads}"), w.eval(&format!("_.w.{at}.{reads}")), "30");
+                }
+                bad
+            }));
+        }
+    }
+    let n = cells(&mut bad, run) * 6;
+    verdict(bad, n);
+}
+
+// ── r8 ── a field beside a list's elements is kept, though not printed ──
+
+#[test]
+fn r8_a_field_beside_a_list_is_kept() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for held in ["[s]", "[{ ...b }]"] {
+        for order in [[0, 1, 2], [0, 2, 1], [2, 1, 0]] {
+            let all = [format!("w.y: {held}"), "w.y: { m: 0 } | { m: 1 }".to_string(), "w.y: { i: s }".to_string()];
+            let mut writes = vec!["w: { s: 3 }".to_string()];
+            writes.extend(order.iter().map(|i| all[*i].clone()));
+            let (w, _) = placed("r8", "n: 6\nb: { r: n }", &writes, "apart");
+            n += 1;
+            check(&mut bad, &format!("{held}, {order:?}: the field beside it"), w.eval("_.w.y.i"), "3");
+        }
+    }
+    verdict(bad, n);
+}
+
+// ── r9 ── the same writes give one root, however often they are made ────
+
+/// A write's place in the working set is drawn at random, so the same set
+/// made again and again is folded in every order there is.
+#[test]
+fn r9_the_same_writes_one_root() {
+    const SETS: &[&[&str]] = &[
+        &["w: { s: 3 }", "w.u.y: { q: 1 }", "w.u.y: { i: { j: s } }", "w.u.y: { m: 0 } | { m: 1 }", "w.u.y: { c: { b: n } }"],
+        &["w: { s: 3 }", "w.y: { a: s }", "w.y: { m: 0 } | { m: 1 }", "w.y: { a: _ }"],
+        &["w: { s: 3 }", "w.y: { a: s }", "w.y: { a: _ } | { m: 1 }", "w.y: { q: 1 }"],
+        &["w: { s: 3 }", "w.y: [s]", "w.y: { m: 0 } | { m: 1 }", "w.y: { a: _ }"],
+        &["w: { s: 3 }", "w.y: { a: s }", "w.y: { a: _ }", "w.y: { q: 1 }"],
+    ];
+    let seen: Vec<_> = SETS.iter().map(|_| std::sync::Mutex::new((std::collections::BTreeMap::<String, usize>::new(), std::collections::BTreeMap::<String, usize>::new()))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= SETS.len() * 60 {
+                    break;
+                }
+                let k = i % SETS.len();
+                let writes: Vec<String> = SETS[k].iter().map(|x| x.to_string()).collect();
+                let (w, _) = placed("r9", "s: 1\nn: 6", &writes, "one set");
+                let root = w.root();
+                w.pin("w.s: 30");
+                w.commit_pin();
+                let mut t = seen[k].lock().unwrap();
+                *t.0.entry(root).or_default() += 1;
+                *t.1.entry(w.eval("_.w")).or_default() += 1;
+            });
+        }
+    });
+    let mut bad = Vec::new();
+    for (k, t) in seen.into_iter().enumerate() {
+        let (roots, answers) = t.into_inner().unwrap();
+        if roots.len() != 1 {
+            bad.push(format!("  {:?}, 60 times: {} roots, {:?}", SETS[k], roots.len(), roots.values().collect::<Vec<_>>()));
+        }
+        if answers.len() != 1 || answers.keys().any(|a| a.contains("[3]") || a.contains("a: 3 ") || a.contains("j: 3 ")) {
+            bad.push(format!("  {:?}, 60 times, the name changed later: {:?}", SETS[k], answers));
+        }
+    }
+    verdict(bad, SETS.len() * 2);
+}
+
+// ── r10 ── whatever the field is called ─────────────────────────────────
+
+/// One set is folded in one order, and what the field is called may decide
+/// which. Twenty-four names see the orders of four writes.
+#[test]
+fn r10_whatever_the_field_is_called() {
+    const HELD: &[&str] = &["{ a: s }", "[s]", "{ i: { j: s } }", "{ a: s, d: a }", "{ ...g }"];
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for held in HELD {
+        for (union, third) in [("{ m: 0 } | { m: 1 }", "{ a: _ }"), ("{ a: _ } | { m: 1 }", "{ m: 1 }"), ("{ m: 0 } | 5", "{ q: s }")] {
+            for (up, names) in [("", 0..12), ("u.", 12..24)] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    // `a: _` says nothing, and is printed or not.
+                    let said = |t: String| t.replace("a: _ ", "");
+                    let mut first = None;
+                    for k in names.clone() {
+                        let of = |s: u32| [format!("w: {{ s: {s}, g: {{ h: s }} }}"), format!("w.{up}y{k}: {held}"), format!("w.{up}y{k}: {union}"), format!("w.{up}y{k}: {third}")];
+                        let (w, _) = placed("r10", "s: 1", &of(3), "one set");
+                        w.pin("w.s: 30");
+                        w.commit_pin();
+                        let want = first.get_or_insert_with(|| said(placed("r10", "s: 1", &of(30), "apart").0.eval("_.w")).replace(&format!("y{k}: "), "Y: "));
+                        check(&mut bad, &format!("{held}, {union}, {third} at w.{up}y{k}, one set, the name changed later"), said(w.eval("_.w")).replace(&format!("y{k}: "), "Y: "), want);
+                    }
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run) * 12;
+    verdict(bad, n);
+}
+
+// ── g4 ── no branch left after three writes is refused, too ─────────────
+
+#[test]
+fn g4_no_branch_left_at_the_third_write() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for (held, union, third) in [
+        ("{ a: s }", "{ m: 0 } | { m: 1 }", "{ m: 2 }"),
+        ("{ i: { j: s } }", "{ m: 0 } | { m: 1 }", "{ m: 2 }"),
+        ("{ a: s }", "{ m: 0 } | { m: 1 }", "{ m: s }"),
+        ("{ k: { ...b } }", "{ m: 0 } | { m: 1 }", "{ m: 2 }"),
+    ] {
+        for at in ["y", "u.y"] {
+            for apart in [false, true] {
+                let w = Ws::new("g4");
+                w.write("b: { r: 1 }");
+                for x in ["w: { s: 3 }".to_string(), format!("w.{at}: {held}"), format!("w.{at}: {union}")] {
+                    w.evolve(&x);
+                    if apart {
+                        w.commit();
+                    }
+                }
+                let (said, rc) = w.evolve(&format!("w.{at}: {third}"));
+                n += 1;
+                check(&mut bad, &format!("{held}, {union}, {third} at {at}, apart {apart}: rc"), format!("{rc}"), "1");
+                if !said.contains("#conflict") {
+                    bad.push(format!("  {held}, {union}, {third} at {at}, apart {apart}: says {}", said.chars().take(120).collect::<String>()));
+                }
+            }
+        }
+    }
+    verdict(bad, n);
+}
+
+// ── g5 ── many writes to one record in one set ──────────────────────────
+
+/// Folded over a record that has the name already, each field that reads it
+/// is worked out again: three times the cost of thirty plain numbers.
+#[test]
+fn g5_many_writes_in_one_set_cost_as_plain_ones() {
+    let commit = |value: &str| {
+        let w = Ws::new("g5");
+        w.write("s: 1");
+        w.evolve("w: { s: 3 }");
+        for i in 0..30 {
+            w.evolve(&format!("w.y.k{i}: {}", if value.is_empty() { i.to_string() } else { value.to_string() }));
+        }
+        let t = std::time::Instant::now();
+        w.commit();
+        (t.elapsed().as_secs_f64(), w.eval("_.w.y.k29"))
+    };
+    let mut bad = Vec::new();
+    let mut seen = Vec::new();
+    // Load moves a time; the best of three pairs is judged.
+    for _ in 0..3 {
+        let ((plain, a), (reads, b)) = (commit(""), commit("s"));
+        check(&mut bad, "the last number", a, "29");
+        check(&mut bad, "the last name", b, "3");
+        seen.push(reads / plain);
+    }
+    if seen.iter().cloned().fold(f64::MAX, f64::min) > 2.0 {
+        bad.push(format!("  thirty fields that read a name cost {seen:.1?} times thirty numbers"));
+    }
+    verdict(bad, 1);
+}

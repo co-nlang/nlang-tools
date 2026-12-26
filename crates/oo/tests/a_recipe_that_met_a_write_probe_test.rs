@@ -366,7 +366,7 @@ fn g2_what_meets_no_recipe_keeps_its_root() {
         ("t: { a: $.b + 1 }\nw: t\n", "6677b2c7cfc5769d80c6cc004551afa129745f93a3b981b8684cb8ec71692b16"),
         // AMENDED 2026-10-19 for Q-093 (D112): a root spread of a universe name is a row of the root.
         ("s: { j: 5 }\n...s\n", "126f178575b732d567189d84b5253b45e16f44474909ffef0395f0a876d36f3a"),
-        ("c: { b: 2 }\nr: { x: { ...c } }\n", "c57667162dfc92d34198427789816756a1756dd9d39b56deaaf77fa96bcd7ca2"), // AMENDED 2026-12-18 for Q-185 (the store form): was a9b8b08675e339275e558c44039b8d31f0ab9f5d3f3ab8104a19cfb67987497e
+        ("c: { b: 2 }\nr: { x: { ...c } }\n", "9bffe5cd02f1eef35c6317ad6f0db89af2712127e7573632f0158f05847a0f09"), // AMENDED 2026-12-18 for Q-185 (the store form): was a9b8b08675e339275e558c44039b8d31f0ab9f5d3f3ab8104a19cfb67987497e // AMENDED 2026-12-25 for Q-190 R-1: the frame that is this record is stored as its path, not as a copy of the record
         ("r: { a: 1, ...{ j: 5 } }\n", "862fc7a498b63dacaea04be09dea0b290817aa6c33e7a51ddf0933436fe749f8"),
         ("r: { b: 2 }\nr: { z: 9 }\n", "14c2852d5d03ffb5d807dbae8b78011bce511ee6c38332e7818508c6ab4b7e61"),
         ("c: { b: 2 }\nr: c\nr: c\n", "282e6c79fc12ff4732e2bfdb720aa6713f3ca206966dbbd275db0e8ba598d6b7"),
