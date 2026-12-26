@@ -507,7 +507,7 @@ fn fast_combo_shell(c: &ComboVal) -> bool {
 }
 
 /// Q-117: every bare name a value reads, anywhere inside it.
-fn collect_reads(v: &Value, out: &mut HashSet<String>) {
+pub(crate) fn collect_reads(v: &Value, out: &mut HashSet<String>) {
     collect_bare_reads(v, out);
     root_reads(v, out);
 }
