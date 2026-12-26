@@ -4670,6 +4670,13 @@ impl Ouroboros {
         if APPLIED.with(|c| c.replace(false)) {
             return self.force_once_metered(val, ctx);
         }
+        // Q-190 R-2: what is kept below is kept by how it is written. Every
+        // meet waiting for its node is written alike (`~l & ~r`): one nested
+        // in another, or another field's, answered for it, and what the other
+        // did not hold was gone. Its sides are kept, each as it is written.
+        if matches!(&val, Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f))) {
+            return self.force_once_metered(val, ctx);
+        }
         // Q-126: a field of a written node is one coordinate. Once forcing it
         // did an effect, every later read in this observation reads that.
         let mut on_root = false;

@@ -546,7 +546,7 @@ impl PartialEq for Value {
                     context: c2,
                     effect: ef2,
                 },
-            ) => ex1.without_spans() == ex2.without_spans() && cl1 == cl2 && c1 == c2 && ef1 == ef2,
+            ) => same_frames(cl1, cl2) && ex1.without_spans() == ex2.without_spans() && c1 == c2 && ef1 == ef2,
             (Value::Bottom(b1), Value::Bottom(b2)) => b1 == b2,
             (Value::Blur(b1), Value::Blur(b2)) => b1 == b2,
             (
@@ -2810,6 +2810,13 @@ impl ComboVal {
         }
         b
     }
+}
+
+/// Q-190 R-2: the frames of two thunks, one frame held twice being one. Two
+/// fields of a record hold the same frame, each field of which holds it
+/// again: compared by what they hold, that is worked through at every depth.
+fn same_frames(a: &[Arc<ComboVal>], b: &[Arc<ComboVal>]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
 }
 
 impl PartialEq for ComboVal {
