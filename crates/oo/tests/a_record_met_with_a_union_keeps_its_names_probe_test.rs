@@ -1065,3 +1065,160 @@ fn g6_a_record_spread_in_place_costs_as_by_name() {
     }
     verdict(bad, 2);
 }
+
+// ════ R-3 ═══════════════════════════════════════════════════════════════
+// The third delivery answered r11-r13. What it missed: a record written as
+// `{ .. } & { .. }`, a spread of anything but a name or a plain literal, and
+// a record that does an effect, met with other writes in one set
+// (`w: { s: 3 }`, `w.y: { e: s } & { k: 1 }`, `w.y: { q: 1 }` read `e` as the
+// outermost `s`, order §0).
+
+/// However a record that reads a name is written - met with another where it
+/// is written, or spread from an expression - and whatever is written beside
+/// it: in one set, apart, the name last, with and without a field of that
+/// name outside, the name changed later reads as if it were written so.
+#[test]
+fn r14_a_record_written_as_a_meet_follows() {
+    const HELD: &[&str] = &[
+        "{ e: s } & { k: 1 }", "{ k: s } & { e: s }", "{ e: s } & _", "{ e: s } & g", "{ d: { e: s } & { k: 1 } }",
+        "{ ...({ e: s } & { k: 1 }) }", "{ ...({ e: s } & g) }", "{ ...({ d: { e: s } }.d) }", "{ ...({ e: s, z: 1 } \\ { z: 2 }) }",
+        "{ ...(f s) }", "{ d: { ...({ e: s } & { k: 1 }) } }", "{ e: s } & { ...{ k: s } }", "{ e: s }",
+    ];
+    const MORE: &[&[&str]] = &[
+        &["{ q: 1 }"],
+        &["{ q: s }"],
+        &["{ q: 1 } & { r: s }"],
+        &["{ m: 0 } | { m: 1 }", "{ q: 1 }"],
+        &["{ m: s } | { m: 1 }", "{ q: s | 0 }"],
+    ];
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for held in HELD {
+        for more in MORE {
+            for outer in ["s: 1", "o: 1"] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let of = |y: &str, s: u32| {
+                        let mut writes = vec![format!("w: {{ s: {s} }}"), format!("w.{y}: {held}")];
+                        writes.extend(more.iter().map(|x| format!("w.{y}: {x}")));
+                        writes.push("w.g: { h: s }".into());
+                        writes.push("w.f: (x -> { e: x })".into());
+                        writes
+                    };
+                    let want = placed("r14", outer, &of("y", 30), "one file").0.eval("_.w.y");
+                    let mut one = |how: &str, y: &str, writes: Vec<String>| {
+                        let (w, _) = placed("r14", outer, &writes, if how == "apart" { "apart" } else { "one set" });
+                        w.pin("w.s: 30");
+                        w.commit_pin();
+                        check(&mut bad, &format!("{held}, {more:?} at w.{y}, {how}, outside {outer}, the name changed later"), w.eval(&format!("_.w.{y}")), &want);
+                    };
+                    for y in ["y", "y1"] {
+                        one("one set", y, of(y, 3));
+                    }
+                    one("apart", "y", of("y", 3));
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run) * 3;
+    verdict(bad, n);
+}
+
+/// A record that does an effect reads its names where it is written too: as
+/// the same record made by a function that answers `#true`; and the effect is
+/// done once, by the commit: read twice, it does none.
+#[test]
+fn r15_a_record_that_does_an_effect_reads_its_own_names() {
+    const HELD: &[&str] = &[
+        "{ a: h s, e: s }", "{ ...{ a: h s, e: s } }", "{ a: h s } & { e: s }", "{ ...({ a: h s } & { e: s }) }", "{ ...{ a: h s } } & { e: s }",
+        "{ ...(c s) }", "{ ...(c s), z: 2 }", "{ ...({ d: { a: h s, e: s } }.d) }", "{ k: { ...(c s) } }", "{ k: [{ ...(c s) }] }",
+        "{ ...{ ...{ a: h s, e: s } } }", "{ ...{ ...(c s), z: 2 } }",
+    ];
+    const MORE: &[&[&str]] = &[&["{ q: s }"], &["{ q: s }", "{ m: 0 } | { m: 1 }"], &["{ q: s | 0 }", "{ m: s } | { m: 1 }"], &["{ q: s } & { r: 1 }", "{ n: s }"], &["{ k2: { m: 1 } | { m: 2 } }", "{ q: s }"]];
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for held in HELD {
+        for more in MORE {
+            // A record that reads a name is folded before one that reads none.
+            for first in ["{ s: 3 }", "{ s: 3, i: s }"] {
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let read = |h: &str, y: &str, how: &str| {
+                        let mut writes = vec![format!("w: {first}"), format!("w.{y}: {held}")];
+                        writes.extend(more.iter().map(|x| format!("w.{y}: {x}")));
+                        let (w, refused) = placed("r15", &format!("h: {h}\nc: (x -> {{ a: h x, e: x }})\ns: 1"), &writes, how);
+                        let got = w.oo(&["eval", "--", &format!("_.w.{y}")]).0;
+                        w.oo(&["eval", "--", &format!("_.w.{y}")]);
+                        let bytes = fs::metadata(w.ws.join("a.log")).map(|m| m.len()).unwrap_or(0);
+                        let got = got.replace(";; %effect: #io", " ").replace("%effect: #io", " ");
+                        let words: Vec<&str> = got.split_whitespace().collect();
+                        (refused, words.join(" ").replace(" ]", "]"), bytes)
+                    };
+                    let want = read("(x -> #true)", "y", "one file").1;
+                    for (y, how) in [("y", "one set"), ("y1", "one set"), ("y2", "one set"), ("y", "apart")] {
+                        let (refused, got, bytes) = read("(x -> ~%Io./append_file (\"a.log\", \"x\"))", y, how);
+                        bad.extend(refused);
+                        let label = format!("{held}, {more:?} at w.{y} beside {first}, {how}");
+                        check(&mut bad, &label, got, &want);
+                        check(&mut bad, &format!("{label}: the effect done"), bytes.to_string(), "1");
+                    }
+                    bad
+                }));
+            }
+        }
+    }
+    let n = cells(&mut bad, run) * 8;
+    verdict(bad, n);
+}
+
+/// A spread of a calculation waits through a union: the writes in every
+/// order, each committed alone; and in one set, beside records and unions
+/// that read a name or read none, which are folded in another order.
+#[test]
+fn r16_a_spread_of_a_calculation_in_every_order() {
+    const HELD: &[&str] = &["{ ...({ e: s } & { k: 1 }) }", "{ ...({ d: { e: s } }.d) }", "{ ...({ e: s, z: 1 } \\ { z: 2 }) }"];
+    let mut orders: Vec<Vec<usize>> = vec![vec![]];
+    for _ in 0..4 {
+        orders = orders.iter().flat_map(|o| (0..4).filter(|i| !o.contains(i)).map(|i| [o.clone(), vec![i]].concat()).collect::<Vec<_>>()).collect();
+    }
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for held in HELD {
+        for third in ["{ q: s }", "{ q: 1 }"] {
+            for order in &orders {
+                let order = order.clone();
+                run.push(Box::new(move || {
+                    let mut bad = Vec::new();
+                    let of = |s: u32| vec![format!("w: {{ s: {s} }}"), format!("w.y: {held}"), "w.y: { m: 0 } | { m: 1 }".to_string(), format!("w.y: {third}")];
+                    let want = placed("r16", "s: 1", &of(30), "one file").0.eval("_.w");
+                    let writes: Vec<String> = order.iter().map(|i| of(3)[*i].clone()).collect();
+                    let (w, _) = placed("r16", "s: 1", &writes, "apart");
+                    w.pin("w.s: 30");
+                    w.commit_pin();
+                    check(&mut bad, &format!("{held}, {third}, order {order:?}, the name changed later"), w.eval("_.w"), &want);
+                    bad
+                }));
+            }
+        }
+        for first in ["s: @S", "s: @S, i: s", "s: @S, i: { j: s }"] {
+            for union in ["{ m: 0 } | { m: 1 }", "{ m: s } | { m: 1 }", "{ m: { n: s } } | { m: 5 }"] {
+                for third in ["{ q: 1 }", "{ q: s }", "{ a: s, q: 1 }", "{ q: s } & { r: 1 }"] {
+                    run.push(Box::new(move || {
+                        let mut bad = Vec::new();
+                        let of = |s: &str| vec![format!("w: {{ {} }}", first.replace("@S", s)), format!("w.y: {held}"), format!("w.y: {union}"), format!("w.y: {third}")];
+                        let want = placed("r16", "s: 1", &of("30"), "one file").0.eval("_.w");
+                        let (w, refused) = placed("r16", "s: 1", &of("3"), "one set");
+                        bad.extend(refused);
+                        w.pin("w.s: 30");
+                        w.commit_pin();
+                        check(&mut bad, &format!("{held}, {union}, {third} beside {first}, one set, the name changed later"), w.eval("_.w"), &want);
+                        bad
+                    }));
+                }
+            }
+        }
+    }
+    let n = cells(&mut bad, run);
+    verdict(bad, n);
+}
