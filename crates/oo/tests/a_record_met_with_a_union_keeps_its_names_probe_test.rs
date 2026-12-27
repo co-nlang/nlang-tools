@@ -1222,3 +1222,197 @@ fn r16_a_spread_of_a_calculation_in_every_order() {
     let n = cells(&mut bad, run);
     verdict(bad, n);
 }
+
+/// Every held form beside every other write: in one set, at three names (so
+/// folded in more than one order), and each write committed alone; the name
+/// changed later. Written from the start with the new value, it reads alike.
+fn held_beside(test: &'static str, before: &'static str, held: &'static [&'static str], more: &'static [&'static [&'static str]]) {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for h in held {
+        for m in more {
+            run.push(Box::new(move || {
+                let mut bad = Vec::new();
+                let of = |s: u32, y: &str| {
+                    let mut w = vec![format!("w: {{ s: {s} }}"), format!("w.{y}: {h}")];
+                    w.extend(m.iter().map(|x| format!("w.{y}: {x}")));
+                    w
+                };
+                let want = placed(test, before, &of(30, "y"), "apart").0.eval("_.w.y");
+                if want.contains("e: _") || !want.contains("30") {
+                    bad.push(format!("{h}, {m:?}: written from the start it reads {want}"));
+                }
+                for (y, how) in [("y", "one set"), ("y1", "one set"), ("y2", "one set"), ("y", "apart")] {
+                    for s in [20, 22] {
+                        let (w, refused) = placed(test, before, &of(s, y), how);
+                        bad.extend(refused);
+                        w.pin("w.s: 30");
+                        w.commit_pin();
+                        check(&mut bad, &format!("{h}, {m:?} at w.{y}, {how}, {s} changed later"), w.eval(&format!("_.w.{y}")), &want);
+                    }
+                }
+                bad
+            }));
+        }
+    }
+    let n = cells(&mut bad, run) * 8;
+    verdict(bad, n);
+}
+
+const BESIDE: &[&[&str]] = &[
+    &["{ q: 1 }"], &["{ q: s }"], &["{ m: 0 } | { m: 1 }"], &["{ m: s } | { m: 1 }", "{ q: s }"], &["{ q: s } & { r: 1 }", "{ r: _ }"], &["{ ...{ q: s } }"],
+];
+
+/// A closed record that reads a name keeps its fields when another write of
+/// the set meets it before the record its name is in.
+#[test]
+fn r17_a_closed_record_keeps_its_fields() {
+    held_beside(
+        "r17",
+        "s: 1\ng: { e: s }",
+        &[
+            "{{ e: s, q: _, m: _, r: _ }}", "{{ e: s, z: s, k: 1, q: _, m: _, r: _ }}", "{{ a: s, e: a, q: _, m: _, r: _ }}", "{{ e: [s, _], q: _, m: _, r: _ }}",
+            "{{ ...{ e: s }, q: _, m: _, r: _ }}", "{{ d: {{ e: s, z: _ }}, q: _, m: _, r: _ }}", "{{ e: s, q: _, m: _, r: _ }} & {{ e: _, q: _, m: _, r: _ }}",
+            "{{ e: ^.s, q: _, m: _, r: _ }}",
+        ],
+        BESIDE,
+    );
+}
+
+/// `^.s` follows the record above as `s` does.
+#[test]
+fn r18_a_name_read_from_above_follows() {
+    held_beside(
+        "r18",
+        "s: 1",
+        &[
+            "{ e: ^.s }", "{ e: ^.s } & { k: 1 }", "{ e: ^.s + 0 }", "{ d: { e: ^^.s } }", "{ d: { e: ^^.s } & { k: 1 } }", "{ ...{ e: ^^.s } }", "{ a: ^.s, e: a }",
+            "{ e: [^.s, 1] }",
+        ],
+        BESIDE,
+    );
+}
+
+/// What a closed record declares stays declared through a meet, also as `_`:
+/// a later write of it is taken, one of what it does not declare refused.
+#[test]
+fn r19_a_declared_field_stays_declared() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for held in ["{{ e: s, q: _, m: _ }}", "{{ e: 5, q: _, m: _ }}", "{{ q: _, m: _ }}"] {
+        for how in ["one set", "apart"] {
+            let three = ["w: { s: 3 }".to_string(), format!("w.y: {held}"), "w.y: { q: 1 }".to_string()];
+            let (w, refused) = placed("r19", "s: 1", &three, how);
+            bad.extend(refused);
+            let got = w.eval("_.w.y");
+            if !got.contains("m: _") {
+                bad.push(format!("{held}, {how}: `m` is gone: {got}"));
+            }
+            let (w, refused) = placed("r19", "s: 1", &[&three[..], &["w.y: { m: 7 }".to_string()][..]].concat(), how);
+            bad.extend(refused);
+            let got = w.eval("_.w.y");
+            if !got.contains("m: 7") {
+                bad.push(format!("{held}, {how}, then `m: 7`: {got}"));
+            }
+            let (_, refused) = placed("r19", "s: 1", &[&three[..], &["w.y: { x: 7 }".to_string()][..]].concat(), how);
+            if refused.is_empty() {
+                bad.push(format!("{held}, {how}, then `x: 7`: taken"));
+            }
+            n += 3;
+        }
+    }
+    verdict(bad, n);
+}
+
+/// A closed record beside another write keeps a field that does an effect;
+/// the effect is done when it is committed, once, and not again when read.
+#[test]
+fn r20_an_effect_in_a_closed_record_is_done_once() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for more in ["{ q: 1 }", "{ q: s }", "{ ...{ q: s } }"] {
+        for how in ["one set", "apart"] {
+            for s in [21, 22, 23, 24] {
+                n += 1;
+                let label = format!("{more}, {how}, {s}");
+                let three = [format!("w: {{ s: {s} }}"), "w.y: {{ e: s, a: h s, q: _ }}".to_string(), format!("w.y: {more}")];
+                let (w, refused) = placed("r20", "h: (x -> ~%Io./append_file (\"a.log\", \"x\"))", &three, how);
+                bad.extend(refused);
+                for _ in 0..2 {
+                    let got = squash(&w.oo(&["eval", "_.w.y"]).0);
+                    if !got.contains(&format!("e: {s}")) || !got.contains("a: #true") {
+                        bad.push(format!("{label}: a field is gone: {got}"));
+                    }
+                }
+                let done = fs::read_to_string(w.ws.join("a.log")).unwrap_or_default().len();
+                if done != 1 {
+                    bad.push(format!("{label}: the effect done {done} times"));
+                }
+            }
+        }
+    }
+    verdict(bad, n);
+}
+
+/// A committed closed record met by another write keeps every field as its
+/// definition; written again, it adds nothing.
+#[test]
+fn r21_a_committed_closed_record_keeps_its_definitions() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for held in ["{{ a: p, b: q }}", "{{ a: p, b: 5 }}", "{{ a: ^^.p, b: p }}", "{{ a: _.p, b: { d: q } }}", "{{ a: [p], b: q }}", "{{ a: p, b: _ }}"] {
+        for more in ["{ a: _ }", "{ b: _ }", "{{ a: _, b: _ }}", "{ ...{ b: _ } }"] {
+            n += 1;
+            let label = format!("{held}, {more}");
+            let two = [format!("s: {{ k: {held} }}"), format!("s: {{ k: {more} }}")];
+            let (w, refused) = placed("r21", "p: \"z\"\nq: ~%Env./get \"HOME\"", &two, "apart");
+            bad.extend(refused);
+            let root = w.root();
+            let (out, rc) = w.evolve(&two[0]);
+            if rc != 0 {
+                bad.push(format!("{label}: the first write again is refused: {out}"));
+            }
+            w.commit();
+            if w.root() != root {
+                bad.push(format!("{label}: the first write again moves the root"));
+            }
+            w.pin("p: \"y\"");
+            w.commit_pin();
+            let got = squash(&w.oo(&["eval", "_.s.k"]).0);
+            if !got.contains("\"y\"") || !got.contains("b: ") {
+                bad.push(format!("{label}: `p` changed later: {got}"));
+            }
+        }
+    }
+    verdict(bad, n);
+}
+
+/// A closed record that declares less than the one held is not held already:
+/// it refuses what it does not declare, as it does the other way round.
+#[test]
+fn g8_a_closed_record_that_declares_less_is_refused() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for (one, two) in [("{{ a: p, b: 5 }}", "{{ a: p }}"), ("{{ a: p, b: q }}", "{{ b: q }}"), ("{{ a: ^^.p, b: [p] }}", "{{ a: ^^.p }}")] {
+        for (x, y) in [(one, two), (two, one)] {
+            for how in ["one set", "apart"] {
+                for between in ["", "{ a: _ }", "{ b: _ }"] {
+                    // The one that declares less refuses `b` itself.
+                    if between == "{ b: _ }" && x == two || between == "{ a: _ }" && one.starts_with("{{ a: p, b: q") {
+                        continue;
+                    }
+                    n += 1;
+                    let mut w = vec![format!("s: {{ k: {x} }}"), format!("s: {{ k: {y} }}")];
+                    if !between.is_empty() {
+                        w.insert(1, format!("s: {{ k: {between} }}"));
+                    }
+                    let (_, refused) = placed("g8", "p: 1\nq: 2", &w, how);
+                    if refused.is_empty() {
+                        bad.push(format!("{x} then {between} then {y}, {how}: taken"));
+                    }
+                }
+            }
+        }
+    }
+    verdict(bad, n);
+}
