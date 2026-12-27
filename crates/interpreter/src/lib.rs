@@ -174,6 +174,9 @@ thread_local! {
     /// the coordinate it is at.
     static PROJECTING: std::cell::RefCell<Vec<(u64, Vec<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
     static PROJ_PATH: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Q-190 R-5: the fields of other axes (`~a`, `@A`, `/f`) on the way down,
+    /// each with the length of `PROJ_PATH` where it is.
+    static PROJ_AXES: std::cell::RefCell<Vec<(usize, String)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Q-185: the record whose fields the commit projection is projecting.
     static PROJ_NODE: std::cell::RefCell<Option<std::sync::Arc<ComboVal>>> = const { std::cell::RefCell::new(None) };
     /// P2a (store form): the node a path frame stands for, per universe read.
@@ -689,6 +692,18 @@ fn q170_check(new: &Value, old: &Value, segments: &[String]) {
         let s = |v: &Value| format!("{:?}", v).chars().take(300).collect::<String>();
         panic!("Q-170 shadow: {:?} read in place {} but before {}", segments, s(new), s(old));
     }
+}
+
+/// Q-190 R-5: the path of the field being projected, the fields of other axes
+/// on the way with it: how many frames it is written under.
+fn written_at() -> Vec<String> {
+    let mut at = PROJ_PATH.with(|p| p.borrow().clone());
+    PROJ_AXES.with(|a| {
+        for (i, (n, k)) in a.borrow().iter().enumerate() {
+            at.insert(n + i, k.clone());
+        }
+    });
+    at
 }
 
 /// Q-126: the memo is cleared (commit, load, refine); records kept as one
@@ -5891,8 +5906,7 @@ impl Ouroboros {
     ) -> Value {
         // Q-187 (I-408, I-334): a field's conjuncts in one normal form.
         let val = if IN_UNION.with(|c| c.get()) == 0 && !PROJ_PATH.with(|p| p.borrow().is_empty()) {
-            let at = PROJ_PATH.with(|p| p.borrow().clone());
-            self.canon_conjuncts(val, &at, ctx).0
+            self.canon_conjuncts(val, &written_at(), ctx).0
         } else {
             val
         };
@@ -6227,9 +6241,23 @@ impl Ouroboros {
                             }
                             new_c.data.insert(k, projected);
                         }
+                        // Q-190 R-5: a field of another axis is a node on the way too.
+                        let at_own_path = |axis: char, k: &str, enter: bool| {
+                            let above = PROJ_PATH.with(|p| p.borrow().len());
+                            PROJ_AXES.with(|a| {
+                                let mut a = a.borrow_mut();
+                                if enter {
+                                    a.push((above, if k.starts_with(axis) { k.to_string() } else { format!("{axis}{k}") }));
+                                } else {
+                                    a.pop();
+                                }
+                            })
+                        };
                         for (k, v) in std::mem::take(&mut c.types) {
                             let p = parent_c.and_then(|pc| pc.types.get(&k));
+                            at_own_path('@', &k, true);
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            at_own_path('@', &k, false);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
@@ -6237,7 +6265,9 @@ impl Ouroboros {
                         }
                         for (k, v) in std::mem::take(&mut c.rules) {
                             let p = parent_c.and_then(|pc| pc.rules.get(&k));
+                            at_own_path('/', &k, true);
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            at_own_path('/', &k, false);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
@@ -6265,7 +6295,9 @@ impl Ouroboros {
                         }
                         for (k, v) in std::mem::take(&mut c.local) {
                             let p = parent_c.and_then(|pc| pc.local.get(&k));
+                            at_own_path('~', &k, true);
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            at_own_path('~', &k, false);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }

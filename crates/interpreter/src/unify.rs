@@ -1123,7 +1123,8 @@ impl Ouroboros {
     /// function whose syntax reads no name is that syntax, so the record
     /// prints as written and a reader in it stays a reader.
     fn closed_arrows_written_back(&self, c: &mut ComboVal) {
-        for (_, fv) in c.data.iter_mut() {
+        // Q-190 R-5: a private function or a rule (`~g`, `/f`) as well.
+        for (_, fv) in c.data.iter_mut().chain(c.local.iter_mut()).chain(c.rules.iter_mut()).chain(c.types.iter_mut()) {
             match fv {
                 Value::Combo(inner) if plain_data(inner) => self.closed_arrows_written_back(inner),
                 Value::Combo(inner) if closed_arrow(inner) && fv.effect().is_pure() => {
@@ -2726,6 +2727,16 @@ impl Ouroboros {
                 // node, meets there — not before the met node exists.
                 // The universe's own meets (a working set, a write over the
                 // root) meet at once: the root is the met node (D110).
+                // Q-190 R-5: `x & _` is x, as written: worked out to meet it,
+                // `x` would be what its names are at this moment.
+                if crate::UNMETERED_MERGE.with(|c| c.get()) {
+                    let top_beside = |t: &Value, x: &Value| is_written_top(t) && matches!(x, Value::Thunk { context: None, .. });
+                    let kept = if top_beside(&vb, &va) { Some(va.clone()) } else if top_beside(&va, &vb) { Some(vb.clone()) } else { None };
+                    if let Some(x) = kept {
+                        out.insert(key.clone(), x);
+                        continue;
+                    }
+                }
                 // D118: the same field written once, read in two versions of
                 // the node being met, is one field; the met node reads it.
                 if crate::UNMETERED_MERGE.with(|c| c.get())
@@ -2766,11 +2777,18 @@ impl Ouroboros {
                         continue;
                     }
                 }
+                // Beside a record it is met field by field, as it was.
+                let a_record = |v: &Value| {
+                    let mut parts = Vec::new();
+                    split_conjuncts(v, &mut parts);
+                    parts.iter().any(|p| record_as_written(p) || matches!(p, Value::Combo(c) if plain_data(c)))
+                };
+                let names = crate::UNMETERED_MERGE.with(|c| c.get()) && !a_record(&va) && !a_record(&vb);
                 if !va_is_top
                     && !vb_is_top
                     && va != vb
                     && (!crate::UNMETERED_MERGE.with(|c| c.get()) || IN_COORDINATE.with(|c| c.get()))
-                    && (reads_names_of(&va, &a, &b) || reads_names_of(&vb, &a, &b))
+                    && (reads_names_of(&va, &a, &b) || reads_names_of(&vb, &a, &b) || waits_above(&va, names) || waits_above(&vb, names))
                 {
                     if crate::UNMETERED_MERGE.with(|c| c.get()) {
                         SETTLE.with(|t| {
@@ -2785,11 +2803,13 @@ impl Ouroboros {
                     meet_sides(&va, &mut sides);
                     meet_sides(&vb, &mut sides);
                     let (reading, rest): (Vec<Value>, Vec<Value>) =
-                        sides.into_iter().partition(|s| reads_names_of(s, &a, &b));
+                        sides.into_iter().partition(|s| reads_names_of(s, &a, &b) || waits_above(s, names));
                     let mut kept: Vec<Value> = Vec::new();
                     for s in reading {
                         if !kept.iter().any(|k| {
-                            same_field_of(k, &s) || k.content_hash() == s.content_hash() || same_conjunct_in(k, &s, &a, &b)
+                            same_field_of(k, &s)
+                                || k.content_hash() == s.content_hash()
+                                || same_conjunct_in(k, &s, &a, &b)
                         }) {
                             kept.push(s);
                         }
@@ -3649,6 +3669,15 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
         r = c.clone();
         return (d, r);
     }
+    // Q-190 R-5: so is one with fields of other axes (`~a`, `@A`): its data
+    // may read them, and they are written with it.
+    if !(c.types.is_empty() && c.rules.is_empty() && c.local.is_empty()) {
+        d.types.clear();
+        d.rules.clear();
+        d.local.clear();
+        r = c.clone();
+        return (d, r);
+    }
     for (k, fv) in c.data.iter() {
         match fv {
             Value::Combo(inner) if plain_record(inner) => {
@@ -3909,6 +3938,21 @@ fn reads_a_node(v: &Value, depth: usize) -> bool {
         }),
         _ => false,
     }
+}
+
+/// Q-190 R-5: a record or list still as written: met with another before the
+/// node is there, its names would be read in frames that miss some of them.
+fn record_as_written(v: &Value) -> bool {
+    matches!(v, Value::Thunk { expr, .. } if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. } | nlang_parser::ast::ExprKind::List(_)))
+}
+
+/// Q-190 R-5: a field that reads what is above its record: `^.s`, and with
+/// `names` (in the universe) a name or a path too, of a record held field by
+/// field. Met now it would be what they are at this moment. A record or list
+/// written there is met field by field instead.
+fn waits_above(v: &Value, names: bool) -> bool {
+    matches!(v, Value::Thunk { expr, context: None, effect, .. }
+        if !record_as_written(v) && (reads_from_above(expr) || (names && effect.is_pure() && reads_a_name(v))))
 }
 
 /// Q-190 R-4: a name read from a node above (`^.s`) is in this code.
