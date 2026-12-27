@@ -1416,3 +1416,162 @@ fn g8_a_closed_record_that_declares_less_is_refused() {
     }
     verdict(bad, n);
 }
+
+/// `x` with `r` for `$`; the number takes the place of every name.
+fn named(x: &str, r: &str) -> String {
+    let x = x.replace('$', r);
+    if r == "30" { x.replace("^^.s", r).replace("^.s", r) } else { x }
+}
+
+/// Writes of `w.y`, `$` in them a reading of `w.s`: in one set with four
+/// values (the order the set is folded in is by what is written), at two
+/// names, after `w` in a file of its own, and each committed alone; `w.s` changed to 30 later. It reads what
+/// the same writes read with 30 written in the place of each name.
+fn as_with_the_number(test: &'static str, outer: &'static str, sets: &'static [&'static [&'static str]], readings: &'static [&'static str]) {
+    let mut bad = Vec::new();
+    let mut run: Vec<Box<dyn Fn() -> Vec<String> + Send + Sync>> = Vec::new();
+    for set in sets {
+        for r in readings {
+            run.push(Box::new(move || {
+                let mut bad = Vec::new();
+                let of = |v: u32, y: &str, r: &str| {
+                    let mut w = vec![format!("w: {{ s: {v} }}")];
+                    w.extend(set.iter().map(|x| format!("w.{y}: {}", named(x, r))));
+                    w
+                };
+                let read = |w: &Ws, y: &str| squash(&w.oo(&["eval", &format!("_.w.{y}")]).0);
+                let (w, refused) = placed(test, outer, &of(30, "y", "30"), "apart");
+                bad.extend(refused);
+                let want = read(&w, "y");
+                if !want.contains("30") {
+                    bad.push(format!("{set:?}: with the number it reads {want}"));
+                }
+                for (y, how, v) in
+                    [("y", "one set", 20), ("y", "one set", 21), ("y", "one set", 22), ("y", "one set", 23), ("y1", "one set", 24), ("y", "apart", 25), ("y", "after w", 20), ("y", "after w", 27)]
+                {
+                    let mut writes = of(v, y, r);
+                    if how == "after w" {
+                        // `w` in a file of its own, the rest in one.
+                        let rest = writes.split_off(1).join("\n");
+                        writes.push(rest);
+                    }
+                    let (w, refused) = placed(test, outer, &writes, how);
+                    bad.extend(refused);
+                    w.pin("w.s: 30");
+                    w.commit_pin();
+                    check(&mut bad, &format!("{set:?}, `$` is {r}, at w.{y}, {how}, {v} changed later"), read(&w, y), &want);
+                }
+                bad
+            }));
+        }
+    }
+    let n = cells(&mut bad, run) * 8;
+    verdict(bad, n);
+}
+
+/// A name read from above beside a closed record, on either side of it.
+#[test]
+fn r22_a_name_read_from_above_beside_a_closed_record() {
+    as_with_the_number(
+        "r22",
+        "s: 1",
+        &[
+            &["{ e: $ }", "{{ q: $, e: _ }}"],
+            &["{{ e: $, q: _ }} & { q: _ }", "{ q: 1 }"],
+            &["{{ e: $, q: _, m: _ }} & { q: _ }", "{ q: @int }"],
+            &["{{ e: $, q: _, m: _ }}", "{ q: s }", "{ m: $ }"],
+            &["{{ e: [$, 1], q: _, m: _ }}", "{ q: s }", "{ m: $ }"],
+            &["{{ e: $, q: _ }} | {{ e: $, q: _, k: 1 }}", "{ q: 1 }"],
+            &["{ e: ($, 1) }", "{{ q: s, e: _ }}"],
+            &["{ e: $ | #no }", "{{ q: 1, e: _ }}"],
+            &["{{ e: $, q: @int }}", "{{ q: s, e: _ }}"],
+        ],
+        &["s", "^.s", "_.w.s", "^.s + 0"],
+    );
+}
+
+/// A private field, a type or a rule of a record stays with the fields that
+/// read it: beside a union, and as a `&` of its own beside another write.
+#[test]
+fn r23_a_field_of_another_axis_stays_with_its_record() {
+    as_with_the_number(
+        "r23",
+        "s: 1",
+        &[
+            &["{ ~a: 7, e: a, k: $ }", "{ m: 0 } | { m: 1 }"],
+            &["{ ~a: $, e: a }", "{ m: 0 } | { m: 1 }"],
+            &["{ @A: $, e: @A }", "{ m: 0 } | { m: 1 }"],
+            &["{ ~g: (x -> x), e: g ($) }", "{ m: 0 } | { m: 1 }"],
+            &["{ ~a: { b: $ }, e: a.b }", "{ m: 0 } | { m: $ }"],
+            &["{ m: 0 } | { m: 1 }", "{ ...{ q: $ } }", "{ ~g: (x -> x + 0), e: g ($) }"],
+            &["{{ ~a: $, e: a, m: _ }}", "{ m: 0 } | { m: 1 }"],
+            &["{ d: { ~a: 7, e: a }, k: $ }", "{ m: 0 } | { m: 1 }"],
+            &["{ ~a: $ & @int, e: a }", "{ q: 1 }"],
+            &["{ @A: $ & @int, e: @A }", "{ q: 1 }"],
+            &["{{ ~a: $ & @int, e: a, q: _ }}", "{ q: s }"],
+        ],
+        &["s", "_.w.s", "s + 0"],
+    );
+}
+
+/// `x & _` is x: a field another write leaves open is not worked out.
+#[test]
+fn r24_a_field_left_open_by_another_write_follows() {
+    as_with_the_number(
+        "r24",
+        "s: 1",
+        &[
+            &["{ q: $ }", "{ q: _ }", "{ e: $ }"],
+            &["{ q: $ }", "{ q: _ }", "{ e: [$, 1] }"],
+            &["{ q: $ }", "{ m: 1 } & { q: _ }"],
+            &["{ q: $ } & { m: 1 }", "{ q: _ }"],
+            &["{{ e: $, q: _ }}", "{ e: _ }", "{ q: $ }"],
+            &["{ e: $ }", "{ e: _ }", "{ q: $ & @int }"],
+            &["{ e: $ }", "{ e: _, q: 1 }", "{ m: 0 } | { m: 1 }"],
+        ],
+        &["s", "^.s", "_.w.s", "s + 0"],
+    );
+}
+
+/// A record held field by field (two writes, or a `&`), and a type or a
+/// constraint for one of its fields written later.
+#[test]
+fn r25_a_type_written_later_does_not_fix_the_value() {
+    as_with_the_number(
+        "r25",
+        "s: 1",
+        &[
+            &["{ q: $ }", "{ m: 1 }", "{ q: @int }"],
+            &["{ q: $ } & { m: 1 }", "{ q: @int }"],
+            &["{ q: $, m: @int }", "{ m: 1 }", "{ q: @N }"],
+            &["{ q: $ } & { m: $ }", "{ q: @int }", "{ m: @int }"],
+            &["{ d: { q: $ } }", "{ d: { m: 1 } }", "{ d: { q: @int } }"],
+            &["{ q: $ }", "{ m: 1 }", "{ q: @int, m: @int }", "{ e: $ }"],
+            &["{{ q: $, m: _ }}", "{ m: 1 }", "{ q: @int }"],
+            &["{ q: [$, 1] }", "{ m: 1 }", "{ q: [@int, 1] }"],
+            &["{ q: 1 | $ }", "{ m: 1 }", "{ q: @int }"],
+        ],
+        &["s", "_.w.s", "s + 0"],
+    );
+}
+
+/// Three records as written, one of them reading from above: none of them is
+/// met with another before the record they are written in is there.
+#[test]
+fn r26_three_records_as_written_one_reading_from_above() {
+    as_with_the_number(
+        "r26",
+        "zz: 1",
+        &[
+            &["{ p: $, e: p }", "{ e: ^.s }", "{ e: @int }"],
+            &["{ p: $, e: p }", "{ e: $ }", "{ d: ^.s }"],
+            &["{ p: ^.s, e: p }", "{ e: $ }", "{ d: $ }"],
+            &["{ p: $, m: 1 }", "{ m: ^.s | 1 }", "{ p: @int }"],
+            &["{{ p: $, e: _, m: _ }}", "{ m: ^.s }", "{ e: 1 | $ }"],
+            &["{{ p: $, e: _ }}", "{ e: ^.s }", "{ e: _ }"],
+            &["{{ e: {{ z: ^^.s }}, q: _ }}", "{ q: $ }", "{ e: _ }"],
+            &["{ e: {{ z: ^^.s }} }", "{{ e: _, q: $ }}"],
+        ],
+        &["s", "_.w.s", "s + 0"],
+    );
+}
