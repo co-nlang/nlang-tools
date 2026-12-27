@@ -281,7 +281,17 @@ pub fn fold_over(
     injections: impl IntoIterator<Item = Injection>,
     head: &ComboVal,
 ) -> std::result::Result<ComboVal, BottomDetail> {
-    let (injections, _) = apply_absorbs(engine, injections.into_iter().collect());
+    let (mut injections, _) = apply_absorbs(engine, injections.into_iter().collect());
+    // Q-190 R-1: a member's id is drawn at random and members load in its
+    // order; folded in the order of what they write, one set has one root.
+    // Those that read a name go first: folded over a record that has the
+    // name already, each is worked out again.
+    injections.sort_by_cached_key(|i| {
+        let written = Value::Combo(i.combo.clone());
+        let mut read = std::collections::HashSet::new();
+        crate::universe::collect_reads(&written, &mut read);
+        (read.is_empty(), written.content_hash().to_string())
+    });
     let mut names = ComboVal::default();
     for injection in &injections {
         for (k, v) in injection.combo.all_fields_iter() {

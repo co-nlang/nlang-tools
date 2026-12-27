@@ -364,7 +364,7 @@ fn g1_roots_without_a_row_do_not_move() {
         ("...~%Math\n", "42eadc23e9f62a7d379800d33ed7b716f0b2471ef86df8f923679d91e020fe14"),
         ("...{ j: 5 }\n", "2ab0bdf24ff774cc7b769ba9981bb9bc53a2f46912b7c5466aa481b2b7582615"),
         ("c: { b: 2 }\nr: { a: 1, ...c }\n", "f2446107b13386511f674a193a558ee8223ec86b4f15ca6a6bc27f3144e47e40"), // AMENDED 2026-12-18 for Q-185 (the store form): was f6be66e9989ce17b864992b6223061d8503f196a74b26c6311f2921d7e30ab13
-        ("c: { b: 2 }\nr: { x: { a: 1, ...c } }\n", "46248fa54ae2f988272572b20f600e5636f9cda8d83b555ce7cf8b015dbaadb3"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2450d097f3e93f816e99a96c75ad3c7e6c78e6816f50f19886356f2deaf0f0b3
+        ("c: { b: 2 }\nr: { x: { a: 1, ...c } }\n", "35a4997966f7a8c2f97c40ce1849287277bb6049f901e68eb920b72881773dfc"), // AMENDED 2026-12-18 for Q-185 (the store form): was 2450d097f3e93f816e99a96c75ad3c7e6c78e6816f50f19886356f2deaf0f0b3 // AMENDED 2026-12-25 for Q-190 R-1: the frame that is this record is stored as its path, not as a copy of the record
         ("c: { b: 2 }\nb: c.b\n", "eff89b3a87264fdba1ac9b0ed6a16ef0423645210c93a36b2148adff9146ea85"),
         ("s: { j: 1 }\nj: s.j\n", "3c5c33274660ede1e845280deed19f644195a8da8ebc65b8ac6d744bf23fadf2"),
         ("~p: { b: 2 }\nq: ~p\n", "aabf08268f5a9fddba1aa6308e5c146c188759a7e44a363586a4804bebc00d9b"),

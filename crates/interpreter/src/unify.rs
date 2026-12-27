@@ -407,6 +407,15 @@ fn more_applications(a: &Value, b: &Value) -> Option<Value> {
     })
 }
 
+/// Q-190 R-2: `...{ k: n }`: a record literal spread where it is written,
+/// a field of it reading a name of the universe.
+fn a_literal_that_reads(e: &nlang_parser::ast::Expr) -> bool {
+    use nlang_parser::ast::ExprKind;
+    let core = if let ExprKind::Spread(inner) = &e.kind { inner.as_ref() } else { e };
+    matches!(core.kind, ExprKind::Combo { .. })
+        && crate::eval::names_read(core, &std::collections::HashSet::new()).iter().any(|n| of_the_universe(n))
+}
+
 /// P2e (store form): a spread that reads a universe name (`...c`, `...s.t`).
 pub(crate) fn spread_reads_a_name(v: &Value) -> bool {
     use nlang_parser::ast::ExprKind;
@@ -430,8 +439,9 @@ pub(crate) fn spreads_a_literal(expr: &nlang_parser::ast::Expr) -> bool {
 fn spread_may_wait(v: &Value) -> bool {
     let Value::Thunk { expr, effect, .. } = v else { return false };
     // A record literal lands: its fields are definitions as they are. Not one
-    // that spreads something itself.
-    if spreads_a_literal(expr) {
+    // that spreads something itself, nor (R-2) one a field of which reads a
+    // name: landed, it would read what that name is at this moment.
+    if spreads_a_literal(expr) && !a_literal_that_reads(expr) {
         return false;
     }
     let mut root = std::collections::HashSet::new();
@@ -471,8 +481,35 @@ impl Ouroboros {
                 let before = own();
                 let out = crate::bookkeeping(|| self.expand_combo_pending(alone, &mut c));
                 // A source that is ⊥ is judged at this write, as before.
-                matches!(out, Value::Combo(_)) && own() == before && nothing_left_to_do(&out)
+                matches!(out, Value::Combo(_)) && own() == before && {
+                    if matches!(v, Value::Thunk { expr, .. } if a_literal_that_reads(expr)) {
+                        // R-2: a literal's fields are not worked out by
+                        // spreading it. They are asked by working them out: a
+                        // label says what a field reads, not what it does.
+                        // R-3: a cell worked out before is not counted again; one
+                        // whose own code does an effect says so.
+                        let quiet = !self.a_field_does_an_effect(&out, &c);
+                        crate::bookkeeping(|| self.force_each_cell(out, &mut c));
+                        quiet && own() == before
+                    } else {
+                        nothing_left_to_do(&out)
+                    }
+                }
             })
+    }
+
+    /// Q-190 R-3: a field of `v` whose own code, not what it reads, does an
+    /// effect (`own_effect`, D131).
+    fn a_field_does_an_effect(&self, v: &Value, ctx: &EvalContext) -> bool {
+        match v {
+            Value::Thunk { expr, closure, effect, .. } => !effect.is_pure() && {
+                let mut at = ctx.clone();
+                at.scopes = closure.clone();
+                !self.own_effect(expr, &at).is_pure()
+            },
+            Value::Combo(c) => c.data.values().chain(c.pending_spreads.iter()).any(|x| self.a_field_does_an_effect(x, ctx)),
+            _ => false,
+        }
     }
 
     fn any_waits(&self, side: &ComboVal, ctx: &EvalContext) -> bool {
@@ -626,7 +663,9 @@ impl Ouroboros {
         let Value::Thunk { context: None, .. } = new else { return false };
         let mut parts = Vec::new();
         split_conjuncts(new, &mut parts);
-        if parts.len() < 2 || !parts.iter().all(|p| holds_conjunct(held, p)) {
+        // Q-190 R-4: one closed record written again is as good as several.
+        let closed = |p: &Value| matches!(p, Value::Thunk { expr, .. } if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { closed: true, .. }));
+        if (parts.len() < 2 && !parts.iter().any(closed)) || !parts.iter().all(|p| holds_conjunct(held, p)) {
             return false;
         }
         let Some(bare) = self.without_read_labels(new, ctx) else { return false };
@@ -751,6 +790,8 @@ impl Ouroboros {
         let mut codes: Vec<Value> = Vec::new();
         // R-1: unions of data, met into the record's data below.
         let mut unions: Vec<Value> = Vec::new();
+        // Q-190 R-1: records alone, a spread waiting in one, stay as written.
+        let mut spreads = false;
         // Decided conjuncts that are not records: (what they answer, as written).
         let mut decided: Vec<(Value, Value)> = Vec::new();
         for p in parts {
@@ -780,9 +821,11 @@ impl Ouroboros {
             match built {
                 // Q-189: a list is met element by element here as well.
                 Some(Value::Combo(c)) if plain_data(&c) => {
-                    if !c.pending_spreads.is_empty() || crate::universe::holds_an_effect_recipe(&Value::Combo(c.clone())) {
+                    // Q-190 R-1: at any depth; printed, the spread is gone.
+                    if crate::universe::holds_an_effect_recipe(&Value::Combo(c.clone())) {
                         return (v, false);
                     }
+                    spreads |= holds_a_waiting_spread(&c);
                     records.push(c);
                 }
                 // A closed pure union of records or atoms is its value, each
@@ -824,12 +867,23 @@ impl Ouroboros {
                 }
             }
         }
+        if spreads && codes.is_empty() && unions.is_empty() {
+            return (v, false);
+        }
         records.sort_by_key(|c| Value::Combo(c.clone()).content_hash().to_string());
         let mut merged: Option<Value> = None;
         for mut c in records {
             merged = Some(match merged {
                 None => Value::Combo(c),
-                Some(Value::Combo(m)) => {
+                Some(Value::Combo(mut m)) => {
+                    // Q-190 R-1: their spreads wait in the met record as they
+                    // did in each; landed here, one would read this moment.
+                    let mut waiting = std::mem::take(&mut m.pending_spreads);
+                    for x in std::mem::take(&mut c.pending_spreads) {
+                        if !waiting.iter().any(|w| same_spread(w, &x)) {
+                            waiting.push(x);
+                        }
+                    }
                     // A key both write differently: its two values wait for the
                     // node; the projection writes that field's normal form.
                     let mut both: Vec<(String, Value)> = Vec::new();
@@ -857,6 +911,7 @@ impl Ouroboros {
                             for (k, w) in both {
                                 r.data.insert(k, w);
                             }
+                            r.pending_spreads.append(&mut waiting);
                             *r.cache_id.write().unwrap() = None;
                             Value::Combo(r)
                         }
@@ -876,11 +931,15 @@ impl Ouroboros {
             let mut vals = unions;
             let mut reading: Option<ComboVal> = None;
             if let Some(Value::Combo(m)) = merged.take() {
+                // Q-190: its code names the nodes it is written in first: a
+                // frame that stands for one binds nothing, as a call's does.
+                let mut m = m;
+                names_its_nodes(&mut m, at);
                 let (d, r) = split_reading(&m);
                 if !d.data.is_empty() {
                     vals.push(Value::Combo(d));
                 }
-                if !r.data.is_empty() {
+                if !r.data.is_empty() || !r.pending_spreads.is_empty() {
                     reading = Some(r);
                 }
             }
@@ -933,7 +992,9 @@ impl Ouroboros {
             if crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped {
                 return (v, false);
             }
-            match self.answer_syntax(&Value::Combo(m2.clone())) {
+            // R-1: a field may be a record in which a spread waits.
+            let whole = Value::Combo(m2.clone());
+            match self.answer_syntax(&whole).or_else(|| prints_in_part(&whole).then(|| literal_of_stored(m2.clone(), at)).flatten()) {
                 Some(e) => exprs.push(e),
                 None => {
                     printed = false;
@@ -1062,7 +1123,8 @@ impl Ouroboros {
     /// function whose syntax reads no name is that syntax, so the record
     /// prints as written and a reader in it stays a reader.
     fn closed_arrows_written_back(&self, c: &mut ComboVal) {
-        for (_, fv) in c.data.iter_mut() {
+        // Q-190 R-5: a private function or a rule (`~g`, `/f`) as well.
+        for (_, fv) in c.data.iter_mut().chain(c.local.iter_mut()).chain(c.rules.iter_mut()).chain(c.types.iter_mut()) {
             match fv {
                 Value::Combo(inner) if plain_data(inner) => self.closed_arrows_written_back(inner),
                 Value::Combo(inner) if closed_arrow(inner) && fv.effect().is_pure() => {
@@ -1076,6 +1138,32 @@ impl Ouroboros {
         *c.cache_id.write().unwrap() = None;
     }
 
+    /// Q-190 R-1: a literal built without its spreads, and those landed that
+    /// read no name; the others wait in it. `None`: it spreads nothing.
+    fn built_beside_its_spreads(&self, v: &Value, c: &mut EvalContext) -> Option<Value> {
+        let (bare, spreads) = without_its_spreads(v, &|_| true)?;
+        Some(crate::bookkeeping(|| match self.force(bare, c) {
+            Value::Combo(mut m) => {
+                m.pending_spreads.extend(spreads);
+                *m.cache_id.write().unwrap() = None;
+                self.land_written_spreads(m, c)
+            }
+            other => other,
+        }))
+    }
+
+    /// R-2: a literal forced where it is met, the literals it spreads in
+    /// place that read a name waiting in it (what else it spreads is worked
+    /// out with it: a field may read what a spread brings). `None`: it has
+    /// none.
+    fn built_beside_waiting_literals(&self, v: &Value, c: &mut EvalContext) -> Option<Value> {
+        let (bare, spreads) = without_its_spreads(v, &a_literal_that_reads)?;
+        let Value::Combo(mut m) = crate::bookkeeping(|| self.force(bare, c)) else { return None };
+        m.pending_spreads.extend(spreads);
+        *m.cache_id.write().unwrap() = None;
+        Some(Value::Combo(m))
+    }
+
     /// Q-187: a conjunct built as P2b builds a record side: a record, a record
     /// literal (its fields stay as written), or a closed pure recipe forced.
     fn conjunct_built(&self, p: &Value, read: bool) -> Option<Value> {
@@ -1085,6 +1173,12 @@ impl Ouroboros {
                 if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }) =>
             {
                 let mut c = self.eval_context();
+                // Q-190 R-1: forced, its spreads land with what their names
+                // are at this moment. Built without them, those that read a
+                // name wait in it, as a record's do.
+                if let Some(built) = self.built_beside_its_spreads(p, &mut c) {
+                    return Some(built);
+                }
                 Some(crate::bookkeeping(|| self.force(p.clone(), &mut c)))
             }
             // Q-189: a list literal's elements stay as written, too.
@@ -1124,7 +1218,7 @@ impl Ouroboros {
                 // side holding an effect recipe is kept as written: forced
                 // here its effect reads `_`.
                 let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
-                let read = crate::READ_WORLD.with(|c| c.get());
+                let read = crate::READ_WORLD.with(|c| c.get()) || a_spread_waits_in(&full);
                 crate::READ_WORLD.with(|c| c.set(outer));
                 let horizon = full.contains_blur();
                 (read, horizon, if read || crate::universe::holds_an_effect_recipe(v) { v.clone() } else { full })
@@ -1144,8 +1238,8 @@ impl Ouroboros {
                 let outer = crate::READ_WORLD.with(|c| c.replace(false));
                 let mut ctx = self.eval_context();
                 // Q-120 / D113: deciding is bookkeeping; each cell its own budget.
-                let _ = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
-                let read = crate::READ_WORLD.with(|c| c.get());
+                let full = crate::bookkeeping(|| self.force_each_cell(v.clone(), &mut ctx));
+                let read = crate::READ_WORLD.with(|c| c.get()) || a_spread_waits_in(&full);
                 crate::READ_WORLD.with(|c| c.set(outer));
                 read
             }
@@ -1159,6 +1253,9 @@ impl Ouroboros {
             if closure.is_empty() {
                 return Some((**expr).clone());
             }
+        }
+        if prints_in_part(v) {
+            return None;
         }
         let src = v.to_nlang(0);
         let e = nlang_parser::parse_stored_expr(&src).ok()?;
@@ -1249,7 +1346,7 @@ impl Ouroboros {
     /// A record or a list as its source, when that reads in its node as it
     /// does here.
     fn source_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
-        if has_a_list_printed_in_part(v) {
+        if prints_in_part(v) {
             return None;
         }
         // P2a (store form): code read in its node binds no call's names.
@@ -1275,7 +1372,7 @@ impl Ouroboros {
     pub(crate) fn answer_syntax(&self, v: &Value) -> Option<nlang_parser::ast::Expr> {
         // A pin of one element leaves a list with a gap there until the pin's
         // own is met in; printed, it would end at the gap.
-        if has_a_list_printed_in_part(v) {
+        if prints_in_part(v) {
             return None;
         }
         if let Some(e) = self.source_syntax(v) {
@@ -1285,7 +1382,10 @@ impl Ouroboros {
         // Q-168: as in made_in_a_call.
         let full = crate::bookkeeping(|| crate::with_own_cells(|| self.force_each_cell(v.clone(), &mut ctx)));
         let held = full.content_hash();
-        [v.to_nlang(0), full.to_nlang(0)].into_iter().find_map(|src| {
+        // Q-190 R-1: a field not yet forced may hold a spread that waits once
+        // it is: the full answer then prints without it.
+        let whole = if prints_in_part(&full) { None } else { Some(full.to_nlang(0)) };
+        std::iter::once(v.to_nlang(0)).chain(whole).find_map(|src| {
             let e = nlang_parser::parse_stored_expr(&src).ok()?;
             let mut c = self.eval_context();
             let read = crate::bookkeeping(|| self.eval(&e, &mut c));
@@ -1300,6 +1400,9 @@ impl Ouroboros {
             (back.content_hash() == held).then_some(e)
         })
         .or_else(|| {
+            if prints_in_part(&full) {
+                return None;
+            }
             // Q-177: an arrow that binds nothing prints back as written.
             let w = arrows_as_written(&without_restated_effects(&full))?;
             let e = nlang_parser::parse_stored_expr(&w.to_nlang(0)).ok()?;
@@ -1378,6 +1481,13 @@ impl Ouroboros {
         if matches!(a, Value::Bottom(_) | Value::Top | Value::TopCaused { .. })
             || matches!(b, Value::Bottom(_) | Value::Top | Value::TopCaused { .. })
         {
+            // R-2, R-3: `x & _` is x: expanded here, a spread waiting in a met
+            // record would land with what its names are at this moment.
+            if let (Value::Top, Value::Combo(m)) | (Value::Combo(m), Value::Top) = (&a, &b) {
+                if m.effect.is_pure() && !m.pending_spreads.is_empty() && m.pending_spreads.iter().all(spread_may_wait) {
+                    return Value::Combo(m.clone());
+                }
+            }
             return self.unify_internal(a, b, ctx);
         }
         let (ra, ha) = self.reads_world_or_horizon(&a);
@@ -1420,12 +1530,17 @@ impl Ouroboros {
             // side of its own.
             let mut keyed: Vec<(bool, String, Value)> = Vec::new();
             let mut decided: Option<Value> = None;
+            // Q-190 R-1: beside a union, a side that reads the names of nodes
+            // waits as well: decided here, it is worked out in each branch.
+            let beside_a_union = !(ha || hb) && sides.iter().any(|v| matches!(self.conjunct_built(v, false), Some(Value::Union(_))));
             for v in sides {
                 let (read, horizon, forced) = self.reads_world_or_horizon_full(&v);
                 // Q-186 (I-408): with no horizon, a conjunct is met as written,
                 // as the same two writes meet when they come first.
                 let v = if ha || hb { forced } else { v };
-                if read || horizon {
+                // Q-190 R-4: `^.s` reads the universe as `s` does.
+                let up = matches!(&v, Value::Thunk { expr, .. } if reads_from_above(expr));
+                if read || horizon || up || (beside_a_union && a_side_reads_a_node(&v)) {
                     keyed.push((!horizon, v.content_hash().to_string(), v));
                 } else {
                     decided = Some(match decided {
@@ -1439,6 +1554,13 @@ impl Ouroboros {
                     return d;
                 }
                 keyed.push((true, d.content_hash().to_string(), d));
+            }
+            if beside_a_union {
+                // No branch is left: refused now, as when the two meet first.
+                let met = keyed.iter().map(|(_, _, v)| v.clone()).reduce(|x, y| self.unify_internal(x, y, ctx));
+                if let Some(b @ Value::Bottom(_)) = met {
+                    return b;
+                }
             }
             keyed.sort_by(|x, y| (x.0, &x.1).cmp(&(y.0, &y.1)));
             keyed.dedup_by(|x, y| x.1 == y.1);
@@ -1529,6 +1651,22 @@ impl Ouroboros {
         {
             let as_record = |v: &Value| -> Option<Value> {
                 match v {
+                    // Q-190 R-4: a closed literal that reads a name, before
+                    // the node it reads is met: its fields stay as written.
+                    // Whatever its label: that says what it reads.
+                    Value::Thunk { expr, closure, context: None, .. }
+                        if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { closed: true, .. }) && reads_a_name(v) =>
+                    {
+                        let mut c = if closure.is_empty() { self.write_context().unwrap_or_else(|| self.eval_context()) } else { self.eval_context() };
+                        c.scopes = closure.clone();
+                        crate::HOLD_COCOON.with(|h| h.set(true));
+                        let built = crate::bookkeeping(|| self.eval(expr, &mut c));
+                        crate::HOLD_COCOON.with(|h| h.set(false));
+                        Some(match built {
+                            Value::Combo(m) if !m.pending_spreads.is_empty() => crate::bookkeeping(|| self.land_written_spreads(m, &mut c)),
+                            o => o,
+                        })
+                    }
                     Value::Combo(c)
                         if c.meta.get("morphism").is_none()
                             && c.get_field("%closure").is_none()
@@ -1566,6 +1704,8 @@ impl Ouroboros {
                     {
                         let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
                         // Q-153: building is bookkeeping (D46 (2)).
+                        // R-2: evaluated whole, a literal spread in place
+                        // lands with what its names are at this moment.
                         Some(crate::bookkeeping(|| match self.eval(expr, &mut c) {
                             Value::Combo(m) if !m.pending_spreads.is_empty() => self.land_written_spreads(m, &mut c),
                             o => o,
@@ -1578,7 +1718,7 @@ impl Ouroboros {
                             && matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. }) =>
                     {
                         let mut c = self.eval_context();
-                        Some(crate::bookkeeping(|| self.force(v.clone(), &mut c)))
+                        Some(self.built_beside_waiting_literals(v, &mut c).unwrap_or_else(|| crate::bookkeeping(|| self.force(v.clone(), &mut c))))
                     }
                     // Q-187 (I-408): a closed pure recipe that builds a record
                     // (an application) is a record side too, whichever write
@@ -1614,7 +1754,7 @@ impl Ouroboros {
                     side.pending_spreads = rest;
                     *side.cache_id.write().unwrap() = None;
                     for k in keep {
-                        if !readings.iter().any(|r| r.content_hash() == k.content_hash()) {
+                        if !readings.iter().any(|r| same_spread(r, &k)) {
                             readings.push(k);
                         }
                     }
@@ -1659,8 +1799,32 @@ impl Ouroboros {
         if framed_list(&a) || framed_list(&b) {
             return crate::value::pending_meet(a, b);
         }
+        // Q-190: a record or a list that reads the names of nodes, and a
+        // union. Spread over the branches it would be worked out in each.
+        let by_branch = |x: &Value, y: &Value| {
+            // R-4: or still as written, in the frames of its nodes.
+            (matches!(x, Value::Combo(c) if plain_data(c)) && reads_a_node(x, 1) || matches!(x, Value::Thunk { .. }) && a_side_reads_a_node(x)) && {
+                let v = self.conjunct_built(y, false);
+                matches!(v, Some(Value::Union(_)))
+            }
+        };
         if !(reads[0] || reads[1] || own[0] || own[1]) {
-            return self.unify_internal(a, b, ctx);
+            // R-1: nor is such a meet already waiting, when another write comes.
+            let waits_beside_a_union = |x: &Value| {
+                waits_on_a_node(x) && {
+                    let mut parts = Vec::new();
+                    split_conjuncts(x, &mut parts);
+                    parts.iter().any(|p| matches!(self.conjunct_built(p, false), Some(Value::Union(_))))
+                }
+            };
+            let keep = by_branch(&a, &b) || by_branch(&b, &a) || waits_beside_a_union(&a) || waits_beside_a_union(&b);
+            let sides = keep.then(|| (a.clone(), b.clone()));
+            let met = self.unify_internal(a, b, ctx);
+            return match sides {
+                // No branch is left: refused now, as it was.
+                Some((a, b)) if !matches!(met, Value::Bottom(_)) => crate::value::pending_meet(a, b),
+                _ => met,
+            };
         }
         fn flat(e: &nlang_parser::ast::Expr, out: &mut Vec<nlang_parser::ast::Expr>) {
             match &e.kind {
@@ -1797,6 +1961,11 @@ impl Ouroboros {
                 sides.push(built);
             }
             return sides.into_iter().fold(h, |acc, v| self.unify_internal(acc, v, ctx));
+        }
+        // Q-190 R-3: one `&` of syntax has no frame. A side that reads a name
+        // in the frames of its nodes keeps them: both wait, each in its own.
+        if [&a, &b].iter().any(|v| matches!(v, Value::Thunk { closure, context: None, .. } if !closure.is_empty()) && reads_a_name(v)) {
+            return crate::value::pending_meet(a, b);
         }
         let mut it = keyed.into_iter().map(|(_, e)| e);
         let Some(first) = it.next() else {
@@ -2392,7 +2561,7 @@ impl Ouroboros {
             side.pending_spreads = rest;
             *side.cache_id.write().unwrap() = None;
             for k in keep {
-                if !readings.iter().any(|r| r.content_hash() == k.content_hash()) {
+                if !readings.iter().any(|r| same_spread(r, &k)) {
                     readings.push(k);
                 }
             }
@@ -2558,6 +2727,16 @@ impl Ouroboros {
                 // node, meets there — not before the met node exists.
                 // The universe's own meets (a working set, a write over the
                 // root) meet at once: the root is the met node (D110).
+                // Q-190 R-5: `x & _` is x, as written: worked out to meet it,
+                // `x` would be what its names are at this moment.
+                if crate::UNMETERED_MERGE.with(|c| c.get()) {
+                    let top_beside = |t: &Value, x: &Value| is_written_top(t) && matches!(x, Value::Thunk { context: None, .. });
+                    let kept = if top_beside(&vb, &va) { Some(va.clone()) } else if top_beside(&va, &vb) { Some(vb.clone()) } else { None };
+                    if let Some(x) = kept {
+                        out.insert(key.clone(), x);
+                        continue;
+                    }
+                }
                 // D118: the same field written once, read in two versions of
                 // the node being met, is one field; the met node reads it.
                 if crate::UNMETERED_MERGE.with(|c| c.get())
@@ -2598,11 +2777,18 @@ impl Ouroboros {
                         continue;
                     }
                 }
+                // Beside a record it is met field by field, as it was.
+                let a_record = |v: &Value| {
+                    let mut parts = Vec::new();
+                    split_conjuncts(v, &mut parts);
+                    parts.iter().any(|p| record_as_written(p) || matches!(p, Value::Combo(c) if plain_data(c)))
+                };
+                let names = crate::UNMETERED_MERGE.with(|c| c.get()) && !a_record(&va) && !a_record(&vb);
                 if !va_is_top
                     && !vb_is_top
                     && va != vb
                     && (!crate::UNMETERED_MERGE.with(|c| c.get()) || IN_COORDINATE.with(|c| c.get()))
-                    && (reads_names_of(&va, &a, &b) || reads_names_of(&vb, &a, &b))
+                    && (reads_names_of(&va, &a, &b) || reads_names_of(&vb, &a, &b) || waits_above(&va, names) || waits_above(&vb, names))
                 {
                     if crate::UNMETERED_MERGE.with(|c| c.get()) {
                         SETTLE.with(|t| {
@@ -2617,11 +2803,13 @@ impl Ouroboros {
                     meet_sides(&va, &mut sides);
                     meet_sides(&vb, &mut sides);
                     let (reading, rest): (Vec<Value>, Vec<Value>) =
-                        sides.into_iter().partition(|s| reads_names_of(s, &a, &b));
+                        sides.into_iter().partition(|s| reads_names_of(s, &a, &b) || waits_above(s, names));
                     let mut kept: Vec<Value> = Vec::new();
                     for s in reading {
                         if !kept.iter().any(|k| {
-                            same_field_of(k, &s) || k.content_hash() == s.content_hash() || same_conjunct_in(k, &s, &a, &b)
+                            same_field_of(k, &s)
+                                || k.content_hash() == s.content_hash()
+                                || same_conjunct_in(k, &s, &a, &b)
                         }) {
                             kept.push(s);
                         }
@@ -2674,7 +2862,9 @@ impl Ouroboros {
                     }
                     return Err(*detail);
                 }
-                if !matches!(&merged, Value::Top) {
+                // Q-190 R-4: what a closed record declares stays declared, also
+                // as `_`: left out, a later write of it would be refused.
+                if !matches!(&merged, Value::Top) || a.closed || b.closed {
                     out.insert(key.clone(), merged);
                 }
             }
@@ -3260,6 +3450,17 @@ fn split_conjuncts(v: &Value, out: &mut Vec<Value>) {
     out.push(v.clone());
 }
 
+/// Q-190 R-3: worked out, a record in `v` still has a spread waiting that
+/// reads a name: it is no answer, whatever was looked up to work it out.
+fn a_spread_waits_in(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) => {
+            c.pending_spreads.iter().any(spread_may_wait) || c.data.values().any(a_spread_waits_in)
+        }
+        _ => false,
+    }
+}
+
 /// Q-187 R-4: conjunct `p`, as written, is one of `held`'s (see
 /// `adds_nothing`). A frame that binds a name `p` reads is a call's unless
 /// it is a node: code bound by a call is not compared.
@@ -3289,9 +3490,9 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
     };
     let field_of = |v: &Value, name: &str| -> Option<Value> {
         match v {
-            Value::Combo(c) if plain_data(c) && !c.closed => c.data.get(name).cloned(),
+            Value::Combo(c) if plain_data(c) => c.data.get(name).cloned(),
             Value::Thunk { expr, closure, context: None, effect } => match &expr.kind {
-                ExprKind::Combo { fields, closed: false, .. } => {
+                ExprKind::Combo { fields, .. } => {
                     fields.iter().find(|f| data_key(&f.key).as_deref() == Some(name)).map(|f| Value::Thunk {
                         expr: std::sync::Arc::new(f.value.clone()),
                         closure: closure.clone(),
@@ -3364,9 +3565,18 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
                 ws.iter().all(|x| mine.iter().any(|m| holds_conjunct(m, x)))
             });
     }
-    let ExprKind::Combo { fields, relations, closed: false } = &expr.kind else { return false };
+    let ExprKind::Combo { fields, relations, closed } = &expr.kind else { return false };
+    // Q-190 R-4: a closed record also says what may be there: one held
+    // already declares no more.
+    let declares_no_more = |h: &Value| match h {
+        Value::Combo(c) if c.closed && plain_data(c) => {
+            c.data.keys().all(|k| fields.iter().any(|f| data_key(&f.key).as_deref() == Some(k.as_str())))
+        }
+        _ => false,
+    };
     !fields.is_empty()
         && relations.is_empty()
+        && (!closed || holds.iter().any(declares_no_more))
         && fields.iter().all(|f| {
             let Some(name) = data_key(&f.key) else { return false };
             let w = Value::Thunk {
@@ -3452,17 +3662,37 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
     r.types.clear();
     r.rules.clear();
     r.local.clear();
+    // Q-190 R-1: a record that spreads a name is read as a whole: a field of
+    // its own may have the name it spreads (`{ ...b, b: 1 }`).
+    if !c.pending_spreads.is_empty() {
+        d.pending_spreads.clear();
+        r = c.clone();
+        return (d, r);
+    }
+    // Q-190 R-5: so is one with fields of other axes (`~a`, `@A`): its data
+    // may read them, and they are written with it.
+    if !(c.types.is_empty() && c.rules.is_empty() && c.local.is_empty()) {
+        d.types.clear();
+        d.rules.clear();
+        d.local.clear();
+        r = c.clone();
+        return (d, r);
+    }
     for (k, fv) in c.data.iter() {
         match fv {
             Value::Combo(inner) if plain_record(inner) => {
                 let (di, ri) = split_reading(inner);
-                let reads = !ri.data.is_empty();
+                let reads = !ri.data.is_empty() || !ri.pending_spreads.is_empty();
                 if !di.data.is_empty() || !reads {
                     d.data.insert(k.clone(), Value::Combo(di));
                 }
                 if reads {
                     r.data.insert(k.clone(), Value::Combo(ri));
                 }
+            }
+            // Q-190: a list is read or data as a whole.
+            Value::Combo(inner) if is_list(inner) && lists_a_reader(inner) => {
+                r.data.insert(k.clone(), fv.clone());
             }
             x if reads_unbound(x) => {
                 r.data.insert(k.clone(), x.clone());
@@ -3477,11 +3707,39 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
     (d, r)
 }
 
+/// Q-190: `frames_to_paths` for a record or a list written at `at`, and
+/// for each one in it.
+fn names_its_nodes(c: &mut ComboVal, at: &[String]) {
+    let node = c.clone();
+    for (k, v) in c.data.iter_mut() {
+        if let Value::Combo(inner) = v {
+            if plain_data(inner) {
+                let mut here = at.to_vec();
+                here.push(k.clone());
+                names_its_nodes(inner, &here);
+            }
+        }
+    }
+    crate::value::frames_to_paths(c, &node, at);
+    *c.cache_id.write().unwrap() = None;
+}
+
+/// Q-190: some element of this list, at any depth, reads a name no call
+/// bound.
+fn lists_a_reader(c: &ComboVal) -> bool {
+    c.data.values().any(|x| match x {
+        Value::Combo(inner) => lists_a_reader(inner),
+        x => reads_unbound(x),
+    })
+}
+
 /// Q-187 R-1: a recipe that reads a name no frame of its own binds (a
 /// call's frame binds its arguments; a node's path frame and a meet frame
 /// bind nothing here).
 fn reads_unbound(v: &Value) -> bool {
     match v {
+        Value::Thunk { expr, .. } if literal_spreads(expr) => true,
+        Value::Combo(c) if !c.pending_spreads.is_empty() => true,
         Value::Thunk { expr, closure, .. } => crate::eval::names_read(expr, &std::collections::HashSet::new())
             .iter()
             .filter(|n| of_the_universe(n))
@@ -3508,14 +3766,16 @@ fn union_of_data(v: &Value) -> bool {
     }
 }
 
-/// Whether a list in `v` holds more than it prints: `[…]` spells the elements
-/// from 0 up to the first one missing, and no other field.
-fn has_a_list_printed_in_part(v: &Value) -> bool {
+/// Whether something in `v` holds more than it prints: `[…]` spells the
+/// elements from 0 up to the first one missing, and no other field; a spread
+/// still waiting for its name is not spelled at all (Q-190 R-1).
+fn prints_in_part(v: &Value) -> bool {
     match v {
         Value::Combo(c) => {
-            (is_list(c) && (0..c.data.len()).any(|i| !c.data.contains_key(&i.to_string()))) || c.data.values().any(has_a_list_printed_in_part)
+            !c.pending_spreads.is_empty()
+                || (is_list(c) && (0..c.data.len()).any(|i| !c.data.contains_key(&i.to_string()))) || c.data.values().any(prints_in_part)
         }
-        Value::Union(vs) => vs.iter().any(has_a_list_printed_in_part),
+        Value::Union(vs) => vs.iter().any(prints_in_part),
         _ => false,
     }
 }
@@ -3565,6 +3825,208 @@ fn holds_a_framed_reader(v: &Value) -> bool {
         }),
         _ => false,
     }
+}
+
+/// Q-190 R-1: the record `m` at `at`, as a commit stores it, as a literal.
+fn literal_of_stored(mut m: ComboVal, at: &[String]) -> Option<nlang_parser::ast::Expr> {
+    spell_the_spreads(&mut m, at).then_some(())?;
+    let mut expr = nlang_parser::parse_stored_expr(&Value::Combo(m).to_nlang(0)).ok()?;
+    spread_keys(&mut expr);
+    Some(expr)
+}
+
+/// Q-190 R-1: a record or list literal with a spread in it, at any depth.
+fn literal_spreads(e: &nlang_parser::ast::Expr) -> bool {
+    use nlang_parser::ast::{ExprKind, FieldKey};
+    match &e.kind {
+        ExprKind::Combo { fields, .. } => fields.iter().any(|f| matches!(&f.key, FieldKey::Quoted(k) if k == "...") || literal_spreads(&f.value)),
+        ExprKind::List(items) => items.iter().any(literal_spreads),
+        _ => false,
+    }
+}
+
+/// Q-190 R-1: two spreads waiting in one record that read alike: the same
+/// source, in frames that are the nodes above it.
+fn same_spread(a: &Value, b: &Value) -> bool {
+    fn in_nodes(v: &Value) -> bool {
+        matches!(v, Value::Thunk { closure, context: None, .. }
+            if closure.iter().all(|f| crate::value::frame_path(f).is_some() || f.node_id != 0))
+    }
+    // Written alike: a label is what the source read, not what was written.
+    let alike = matches!((a, b), (Value::Thunk { expr: x, .. }, Value::Thunk { expr: y, .. }) if x.to_nlang(0) == y.to_nlang(0));
+    a.content_hash() == b.content_hash() || (alike && in_nodes(a) && in_nodes(b))
+}
+
+/// Q-190 R-1: every spread field of the literal `e` under the one key a
+/// spread has.
+fn spread_keys(e: &mut nlang_parser::ast::Expr) {
+    use nlang_parser::ast::{ExprKind, FieldKey};
+    match &mut e.kind {
+        ExprKind::Combo { fields, .. } => {
+            for f in fields.iter_mut() {
+                match &mut f.key {
+                    FieldKey::Quoted(k) if k.starts_with("...") && k[3..].trim().is_empty() => k.truncate(3),
+                    _ => spread_keys(&mut f.value),
+                }
+            }
+        }
+        ExprKind::List(items) => items.iter_mut().for_each(spread_keys),
+        _ => {}
+    }
+}
+
+/// Q-190 R-1: the record at `at` with each waiting spread as the field its
+/// literal spells it as. False when some code in it is not pure, or is read
+/// in a frame that is not the node it is written in.
+fn spell_the_spreads(c: &mut ComboVal, at: &[String]) -> bool {
+    fn in_place(v: &Value, at: &[String]) -> bool {
+        let Value::Thunk { closure, context: None, effect, .. } = v else { return false };
+        let n = closure.len();
+        effect.is_pure()
+            && n <= at.len()
+            && closure.iter().enumerate().all(|(i, f)| crate::value::frame_path(f).is_some_and(|p| p == at[..at.len() - (n - 1 - i)]))
+    }
+    let own = std::mem::take(&mut c.pending_spreads);
+    // `[…]` spells its elements and nothing else.
+    let whole_list = own.is_empty() && (0..c.data.len()).all(|i| c.data.contains_key(&i.to_string()));
+    if !plain_data(c) || (is_list(c) && !whole_list) || !own.iter().all(|s| in_place(s, &at[..at.len() - 1])) {
+        return false;
+    }
+    let mut data = IndexMap::new();
+    for (i, s) in own.into_iter().enumerate() {
+        // Told apart by blanks, which `spread_keys` takes off again.
+        data.insert(format!("...{}", " ".repeat(i)), s);
+    }
+    for (k, mut v) in std::mem::take(&mut c.data) {
+        if k.starts_with("...") {
+            return false;
+        }
+        let mut here = at.to_vec();
+        here.push(k.clone());
+        let ok = match &mut v {
+            Value::Combo(x) => spell_the_spreads(x, &here),
+            Value::Thunk { .. } => in_place(&v, at),
+            Value::Atom(..) => v.effect().is_pure(),
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+        data.insert(k, v);
+    }
+    c.data = data.into();
+    *c.cache_id.write().unwrap() = None;
+    true
+}
+
+/// Q-190 R-1: a spread of a name waits in this record or list, at any depth.
+fn holds_a_waiting_spread(c: &ComboVal) -> bool {
+    !c.pending_spreads.is_empty() || c.data.values().any(|x| matches!(x, Value::Combo(i) if holds_a_waiting_spread(i)))
+}
+
+/// Q-190: some code in this record or list, `depth` nodes down from where it
+/// is written, reads a name a node gives. A name a call's frame gives (no
+/// literal: it has no `node_id`) is the same in every branch and does not
+/// move.
+fn reads_a_node(v: &Value, depth: usize) -> bool {
+    match v {
+        // R-1: a spread still waiting is a reading of the name it spreads.
+        Value::Combo(c) => !c.pending_spreads.is_empty() || c.data.values().any(|x| match x {
+            // R-1: or a field that is itself a meet waiting (`s & _`).
+            Value::Thunk { .. } => names_a_node(x, depth) || waits_on_a_node(x),
+            _ => reads_a_node(x, depth + 1),
+        }),
+        _ => false,
+    }
+}
+
+/// Q-190 R-5: a record or list still as written: met with another before the
+/// node is there, its names would be read in frames that miss some of them.
+fn record_as_written(v: &Value) -> bool {
+    matches!(v, Value::Thunk { expr, .. } if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { .. } | nlang_parser::ast::ExprKind::List(_)))
+}
+
+/// Q-190 R-5: a field that reads what is above its record: `^.s`, and with
+/// `names` (in the universe) a name or a path too, of a record held field by
+/// field. Met now it would be what they are at this moment. A record or list
+/// written there is met field by field instead.
+fn waits_above(v: &Value, names: bool) -> bool {
+    matches!(v, Value::Thunk { expr, context: None, effect, .. }
+        if !record_as_written(v) && (reads_from_above(expr) || (names && effect.is_pure() && reads_a_name(v))))
+}
+
+/// Q-190 R-4: a name read from a node above (`^.s`) is in this code.
+fn reads_from_above(expr: &nlang_parser::ast::Expr) -> bool {
+    crate::eval::paths_read(expr, &std::collections::HashSet::new()).iter().any(|e| {
+        matches!(&e.kind, nlang_parser::ast::ExprKind::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Parent(_)))
+    })
+}
+
+/// Q-190: `reads_a_node` for one piece of code.
+fn names_a_node(x: &Value, depth: usize) -> bool {
+    let Value::Thunk { expr, closure, .. } = x else { return false };
+    if literal_spreads(expr) {
+        return true;
+    }
+    closure.len() > depth
+        && crate::eval::names_read(expr, &std::collections::HashSet::new()).iter().filter(|n| of_the_universe(n)).any(|n| {
+            let gives = |f: &std::sync::Arc<ComboVal>| f.data.keys().chain(f.local.keys()).any(|k| k.trim_start_matches('~') == n.as_str());
+            match closure.iter().rposition(gives) {
+                Some(i) => closure[i].node_id != 0,
+                None => true,
+            }
+        })
+}
+
+/// Q-190 R-1: a record literal without its spreads, and they, each read where
+/// the literal is. `None` when it spreads nothing.
+fn without_its_spreads(v: &Value, taken: &dyn Fn(&nlang_parser::ast::Expr) -> bool) -> Option<(Value, Vec<Value>)> {
+    use nlang_parser::ast::ExprKind;
+    let Value::Thunk { expr, closure, context, effect } = v else { return None };
+    let at = |e: &nlang_parser::ast::Expr| Value::Thunk {
+        expr: std::sync::Arc::new(e.clone()),
+        closure: closure.clone(),
+        context: context.clone(),
+        effect: *effect,
+    };
+    let mut bare = expr.as_ref().clone();
+    let ExprKind::Combo { fields, .. } = &mut bare.kind else { return None };
+    let (spread, kept): (Vec<_>, Vec<_>) =
+        std::mem::take(fields).into_iter().partition(|f| matches!(f.value.kind, ExprKind::Spread(_)) && taken(&f.value));
+    if spread.is_empty() {
+        return None;
+    }
+    *fields = kept;
+    Some((at(&bare), spread.iter().map(|f| at(&f.value)).collect()))
+}
+
+/// Q-190 R-1: a record or list as its literal.
+fn a_literal(v: &Value) -> bool {
+    use nlang_parser::ast::ExprKind;
+    matches!(v, Value::Thunk { expr, context: None, .. } if matches!(expr.kind, ExprKind::Combo { .. } | ExprKind::List(_)))
+}
+
+/// Q-190 R-1: this side of a meet, built or as its literal, or a meet kept
+/// as written, reads the names of nodes.
+fn a_side_reads_a_node(v: &Value) -> bool {
+    match v {
+        Value::Thunk { .. } if a_literal(v) => names_a_node(v, 0),
+        Value::Thunk { .. } => waits_on_a_node(v),
+        _ => reads_a_node(v, 1),
+    }
+}
+
+/// Q-190 R-1: a meet kept as written, one of whose sides reads the names of
+/// nodes.
+fn waits_on_a_node(v: &Value) -> bool {
+    let Value::Thunk { expr, closure, context: None, .. } = v else { return false };
+    if let Some(f) = closure.first().filter(|f| crate::value::is_meet_frame(f)) {
+        return f.local.values().any(|side| match side {
+            Value::Thunk { closure, .. } if !closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => names_a_node(side, 0),
+            _ => a_side_reads_a_node(side),
+        });
+    }
+    matches!(expr.kind, nlang_parser::ast::ExprKind::Meet(..)) && names_a_node(v, 0)
 }
 
 /// Q-189: `%kind` says `#list`, worked out or still as written by hand.
@@ -3625,8 +4087,8 @@ fn of_the_universe(n: &str) -> bool {
         && !n.strip_prefix('@').is_some_and(crate::type_constraint::TypeConstraint::is_builtin_type_name)
 }
 
-/// Q-187 R-4: a closed record, or a record literal spread in place, somewhere
-/// in this conjunct reads a name. It is built whole where it is met (its
+/// Q-187 R-4: a closed record somewhere in this conjunct reads a name (a
+/// record literal spread in place waits instead: Q-190 R-2). It is built whole where it is met (its
 /// fields do not wait for the node, or carry the frames of the literal they
 /// came from), so a normal form cannot say what it reads: such a meet stays
 /// as written.
@@ -3640,11 +4102,7 @@ fn closed_reader(v: &Value) -> bool {
             }
             K::List(xs) | K::Tuple(xs) => xs.iter().any(in_expr),
             K::Meet(a, b) | K::Join(a, b) => in_expr(a) || in_expr(b),
-            K::Spread(a) => {
-                in_expr(a)
-                    || (matches!(a.kind, K::Combo { .. })
-                        && crate::eval::names_read(a, &std::collections::HashSet::new()).iter().any(|n| of_the_universe(n)))
-            }
+            K::Spread(a) => in_expr(a),
             _ => false,
         }
     }

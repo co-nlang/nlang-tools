@@ -546,7 +546,7 @@ impl PartialEq for Value {
                     context: c2,
                     effect: ef2,
                 },
-            ) => ex1.without_spans() == ex2.without_spans() && cl1 == cl2 && c1 == c2 && ef1 == ef2,
+            ) => same_frames(cl1, cl2) && ex1.without_spans() == ex2.without_spans() && c1 == c2 && ef1 == ef2,
             (Value::Bottom(b1), Value::Bottom(b2)) => b1 == b2,
             (Value::Blur(b1), Value::Blur(b2)) => b1 == b2,
             (
@@ -1678,10 +1678,18 @@ pub fn rebind_in(c: &ComboVal, v: Value, views: &mut MetViews) -> Value {
                 *fv = rebind_in(c, std::mem::replace(fv, Value::Top), views);
             }
         }
+        // Q-190 R-3: a spread still waiting in it as well.
+        for sv in x.pending_spreads.iter_mut() {
+            *sv = rebind_in(c, std::mem::replace(sv, Value::Top), views);
+        }
         return Value::Combo(x);
     }
+    // Q-190 R-3: so does what each branch of a union was written with.
+    if let Value::Union(branches) = v {
+        return Value::Union(branches.into_iter().map(|b| rebind_in(c, b, views)).collect());
+    }
     // Only a field that reads a name of the met node needs it.
-    if !crate::unify::reads_name_in(&v, c) {
+    if !crate::unify::reads_name_in(&v, c) && !a_side_waits_on(&v, c) {
         return v;
     }
     match v {
@@ -1740,19 +1748,38 @@ fn waits_on(x: &ComboVal, c: &ComboVal) -> bool {
     fn framed(closure: &[std::sync::Arc<ComboVal>], c: &ComboVal) -> bool {
         closure.iter().any(|f| {
             if is_meet_frame(f) {
-                f.local.values().any(|side| matches!(side, Value::Thunk { closure, .. } if framed(closure, c)))
+                f.local.values().any(|side| match side {
+                    Value::Thunk { closure, .. } => framed(closure, c),
+                    side => waits_in(side, c),
+                })
             } else {
                 f.node_id != 0 && c.merged_from.contains(&f.node_id)
             }
         })
     }
-    [&x.data, &x.local, &x.rules, &x.types, &x.meta, &x.system].iter().any(|axis| {
-        axis.iter().any(|(_, v)| match v {
-            Value::Thunk { closure, .. } => framed(closure, c) && crate::unify::reads_name_in(v, c),
-            Value::Combo(y) => waits_on(y, c),
-            _ => false,
-        })
-    })
+    let waits = |v: &Value| match v {
+        Value::Thunk { closure, .. } => framed(closure, c) && (crate::unify::reads_name_in(v, c) || a_side_waits_on(v, c)),
+        other => waits_in(other, c),
+    };
+    [&x.data, &x.local, &x.rules, &x.types, &x.meta, &x.system].iter().any(|axis| axis.iter().any(|(_, v)| waits(v)))
+        || x.pending_spreads.iter().any(waits)
+}
+
+/// Q-190 R-3: `waits_on` for a record, or for a branch of a union.
+fn waits_in(v: &Value, c: &ComboVal) -> bool {
+    match v {
+        Value::Combo(y) => waits_on(y, c),
+        Value::Union(bs) => bs.iter().any(|b| waits_in(b, c)),
+        _ => false,
+    }
+}
+
+/// Q-190 R-3: `v` is a meet waiting for its node, one side of which is a
+/// record already built that waits on `c`.
+fn a_side_waits_on(v: &Value, c: &ComboVal) -> bool {
+    matches!(v, Value::Thunk { closure, .. } if closure.iter().filter(|f| is_meet_frame(f)).any(|f| {
+        f.local.values().any(|side| waits_in(side, c) || a_side_waits_on(side, c))
+    }))
 }
 
 /// A field of a met node's view that reads the node's names, without the
@@ -2105,6 +2132,8 @@ fn writes_there(held: &Value, path: &[String], v: &Value) -> bool {
     }
     match held {
         _ if path.is_empty() => same_written(held, v),
+        // R-1: a record's own spread, still waiting.
+        Value::Combo(c) if path.len() == 1 && path[0] == "..." => c.pending_spreads.iter().any(|h| same_written(h, v)),
         Value::Combo(c) => c.get_field(&path[0]).is_some_and(|h| writes_there(h, &path[1..], v)),
         Value::Thunk { expr, closure, .. } => match closure.first() {
             Some(m) if is_meet_frame(m) => m.local.values().any(|side| writes_there(side, path, v)),
@@ -2155,6 +2184,12 @@ pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
         for (name, v) in axis.iter_mut() {
             let written = v.clone();
             let Value::Thunk { closure, .. } = v else { continue };
+            // Q-190 R-1: each side of a meet waiting for the node is a write of
+            // this field, in the frames it was written in.
+            if closure.first().is_some_and(|f| is_meet_frame(f)) {
+                closure[0] = sides_to_paths(&closure[0], node, at, name);
+                continue;
+            }
             let n = closure.len();
             if n == 0 || n > at.len() {
                 continue;
@@ -2192,6 +2227,61 @@ pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
             }
         }
     }
+    // Q-190 R-1: a spread still waiting reads its name outside the record it
+    // is written in: its last frame is the record one level out.
+    for v in c.pending_spreads.iter_mut() {
+        let written = v.clone();
+        let Value::Thunk { closure, .. } = v else { continue };
+        let n = closure.len();
+        if n == 0 || n >= at.len() {
+            continue;
+        }
+        let stands = closure.iter().enumerate().all(|(i, f)| {
+            let depth = at.len() - (n - i);
+            let mut path = at[depth..].to_vec();
+            path.push(String::from("..."));
+            frame_path(f).is_some() || (!is_meet_frame(f) && stands_at(depth, f, &path, &written))
+        });
+        if stands {
+            *closure = (0..n).map(|i| path_frame(&at[..at.len() - (n - i)])).collect();
+        }
+    }
+}
+
+/// Q-190 R-1: `frames_to_paths` for the sides of a meet waiting at the field
+/// `name` of the node at `at`, at any depth of such meets.
+fn sides_to_paths(meet: &Arc<ComboVal>, node: &ComboVal, at: &[String], name: &str) -> Arc<ComboVal> {
+    let mut f = (**meet).clone();
+    for side in f.local.values_mut() {
+        let written = side.clone();
+        let Value::Thunk { closure, .. } = side else { continue };
+        let n = closure.len();
+        if closure.first().is_some_and(|f| is_meet_frame(f)) {
+            closure[0] = sides_to_paths(&closure[0], node, at, name);
+            continue;
+        }
+        if n == 0 || n > at.len() {
+            continue;
+        }
+        let stands = closure.iter().enumerate().all(|(i, f)| {
+            if frame_path(f).is_some() {
+                return true;
+            }
+            let depth = at.len() - (n - 1 - i);
+            let mut path = at[depth..].to_vec();
+            path.push(name.to_string());
+            if i == n - 1 {
+                stands_for(node, f) || wrote_field(node, f, &path, &written)
+            } else {
+                stands_at(depth, f, &path, &written)
+            }
+        });
+        if stands {
+            *closure = (0..n).map(|i| path_frame(&at[..at.len() - (n - 1 - i)])).collect();
+        }
+    }
+    *f.cache_id.write().unwrap() = None;
+    Arc::new(f)
 }
 
 /// P2g (store form): a member is written as a commit writes a root: in each
@@ -2233,6 +2323,19 @@ pub fn frames_from_paths_here(c: &mut ComboVal) -> bool {
     }
     fn visit(v: &mut Value, d: usize, snap: Option<&Arc<ComboVal>>, hit: &mut bool) {
         match v {
+            // Q-190 R-1: each side of a waiting meet, where the meet is.
+            Value::Thunk { closure, .. } if closure.first().is_some_and(|f| is_meet_frame(f)) => {
+                let mut f = (*closure[0]).clone();
+                let mut here = false;
+                for side in f.local.values_mut().filter(|s| matches!(s, Value::Thunk { .. })) {
+                    visit(side, d, snap, &mut here);
+                }
+                if here {
+                    *hit = true;
+                    *f.cache_id.write().unwrap() = None;
+                    closure[0] = Arc::new(f);
+                }
+            }
             Value::Thunk { closure, .. } => {
                 let n = closure.len();
                 if n > d && frame_path(&closure[n - 1 - d]).is_some() {
@@ -2259,6 +2362,17 @@ pub fn frames_from_paths_here(c: &mut ComboVal) -> bool {
             }
         }
     }
+    fn unsealed(w: &mut Value) {
+        let Value::Thunk { closure, .. } = w else { return };
+        if closure.first().is_some_and(|f| is_meet_frame(f)) {
+            let mut f = (*closure[0]).clone();
+            f.local.values_mut().for_each(unsealed);
+            *f.cache_id.write().unwrap() = None;
+            closure[0] = Arc::new(f);
+        } else if closure.last().is_some_and(|f| frame_path(f).is_some()) {
+            closure.pop();
+        }
+    }
     let mut hit = false;
     walk(c, None, &mut hit);
     if !hit {
@@ -2269,11 +2383,7 @@ pub fn frames_from_paths_here(c: &mut ComboVal) -> bool {
     let mut before = c.clone();
     for axis in [&mut before.data, &mut before.local, &mut before.rules, &mut before.types, &mut before.meta, &mut before.system] {
         for (_, w) in axis.iter_mut() {
-            if let Value::Thunk { closure, .. } = w {
-                if closure.last().is_some_and(|f| frame_path(f).is_some()) {
-                    closure.pop();
-                }
-            }
+            unsealed(w);
         }
     }
     let snap = Arc::new(before);
@@ -2289,6 +2399,16 @@ pub fn frames_from_paths(c: &mut ComboVal) {
         match v {
             Value::Combo(x) if !(x.meta.get("morphism").is_some() || x.get_field("%closure").is_some()) => {
                 frames_from_paths(x);
+            }
+            // Q-190 R-1: a record that is a side of a waiting meet, likewise:
+            // the node at its path is the meet, not a record its code reads in.
+            Value::Thunk { closure, .. } if closure.first().is_some_and(|f| is_meet_frame(f)) => {
+                let mut f = (*closure[0]).clone();
+                for side in f.local.values_mut() {
+                    inner(side);
+                }
+                *f.cache_id.write().unwrap() = None;
+                closure[0] = Arc::new(f);
             }
             _ => {}
         }
@@ -2717,6 +2837,13 @@ impl ComboVal {
         }
         b
     }
+}
+
+/// Q-190 R-2: the frames of two thunks, one frame held twice being one. Two
+/// fields of a record hold the same frame, each field of which holds it
+/// again: compared by what they hold, that is worked through at every depth.
+fn same_frames(a: &[Arc<ComboVal>], b: &[Arc<ComboVal>]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
 }
 
 impl PartialEq for ComboVal {
