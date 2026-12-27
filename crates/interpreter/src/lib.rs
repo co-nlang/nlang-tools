@@ -248,6 +248,9 @@ thread_local! {
     /// Q-127 step 19: the effects-off depth the definition is evolved at; a
     /// look taken deeper (bookkeeping) is not its reading.
     pub(crate) static SEEN_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Q-190 R-4: the closed literal evaluated next keeps its fields as
+    /// written: it is a side of a meet, and reads the met node (D118).
+    pub(crate) static HOLD_COCOON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-127 step 16: the nodes of the cocoons now solidifying their own fields.
     pub(crate) static SOLIDIFYING: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -7053,11 +7056,15 @@ impl Ouroboros {
                 let frame = if hops < len {
                     ctx.scopes[len - 1 - hops].clone()
                 } else if hops == len {
+                    // Q-190 R-4: the universe, as `_.p` reads it.
+                    crate::READ_WORLD.with(|c| c.set(true));
                     ctx.root.clone()
                 } else {
                     // Past root.
                     return BottomCause::OutOfHorizon.into();
                 };
+                // Q-190 R-4: a stored frame says by path which node it is.
+                let frame = if crate::value::frame_path(&frame).is_some() { self.scope_view(frame, ctx) } else { frame };
                 // Q-170: the frame is read where it lies, not copied per read.
                 if !path.segments.is_empty() {
                     return self.navigate_frame(&frame, &path.segments, ctx);

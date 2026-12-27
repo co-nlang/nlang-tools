@@ -663,7 +663,9 @@ impl Ouroboros {
         let Value::Thunk { context: None, .. } = new else { return false };
         let mut parts = Vec::new();
         split_conjuncts(new, &mut parts);
-        if parts.len() < 2 || !parts.iter().all(|p| holds_conjunct(held, p)) {
+        // Q-190 R-4: one closed record written again is as good as several.
+        let closed = |p: &Value| matches!(p, Value::Thunk { expr, .. } if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { closed: true, .. }));
+        if (parts.len() < 2 && !parts.iter().any(closed)) || !parts.iter().all(|p| holds_conjunct(held, p)) {
             return false;
         }
         let Some(bare) = self.without_read_labels(new, ctx) else { return false };
@@ -1535,7 +1537,9 @@ impl Ouroboros {
                 // Q-186 (I-408): with no horizon, a conjunct is met as written,
                 // as the same two writes meet when they come first.
                 let v = if ha || hb { forced } else { v };
-                if read || horizon || (beside_a_union && a_side_reads_a_node(&v)) {
+                // Q-190 R-4: `^.s` reads the universe as `s` does.
+                let up = matches!(&v, Value::Thunk { expr, .. } if reads_from_above(expr));
+                if read || horizon || up || (beside_a_union && a_side_reads_a_node(&v)) {
                     keyed.push((!horizon, v.content_hash().to_string(), v));
                 } else {
                     decided = Some(match decided {
@@ -1646,6 +1650,22 @@ impl Ouroboros {
         {
             let as_record = |v: &Value| -> Option<Value> {
                 match v {
+                    // Q-190 R-4: a closed literal that reads a name, before
+                    // the node it reads is met: its fields stay as written.
+                    // Whatever its label: that says what it reads.
+                    Value::Thunk { expr, closure, context: None, .. }
+                        if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { closed: true, .. }) && reads_a_name(v) =>
+                    {
+                        let mut c = if closure.is_empty() { self.write_context().unwrap_or_else(|| self.eval_context()) } else { self.eval_context() };
+                        c.scopes = closure.clone();
+                        crate::HOLD_COCOON.with(|h| h.set(true));
+                        let built = crate::bookkeeping(|| self.eval(expr, &mut c));
+                        crate::HOLD_COCOON.with(|h| h.set(false));
+                        Some(match built {
+                            Value::Combo(m) if !m.pending_spreads.is_empty() => crate::bookkeeping(|| self.land_written_spreads(m, &mut c)),
+                            o => o,
+                        })
+                    }
                     Value::Combo(c)
                         if c.meta.get("morphism").is_none()
                             && c.get_field("%closure").is_none()
@@ -1781,7 +1801,8 @@ impl Ouroboros {
         // Q-190: a record or a list that reads the names of nodes, and a
         // union. Spread over the branches it would be worked out in each.
         let by_branch = |x: &Value, y: &Value| {
-            matches!(x, Value::Combo(c) if plain_data(c)) && reads_a_node(x, 1) && {
+            // R-4: or still as written, in the frames of its nodes.
+            (matches!(x, Value::Combo(c) if plain_data(c)) && reads_a_node(x, 1) || matches!(x, Value::Thunk { .. }) && a_side_reads_a_node(x)) && {
                 let v = self.conjunct_built(y, false);
                 matches!(v, Some(Value::Union(_)))
             }
@@ -2821,7 +2842,9 @@ impl Ouroboros {
                     }
                     return Err(*detail);
                 }
-                if !matches!(&merged, Value::Top) {
+                // Q-190 R-4: what a closed record declares stays declared, also
+                // as `_`: left out, a later write of it would be refused.
+                if !matches!(&merged, Value::Top) || a.closed || b.closed {
                     out.insert(key.clone(), merged);
                 }
             }
@@ -3447,9 +3470,9 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
     };
     let field_of = |v: &Value, name: &str| -> Option<Value> {
         match v {
-            Value::Combo(c) if plain_data(c) && !c.closed => c.data.get(name).cloned(),
+            Value::Combo(c) if plain_data(c) => c.data.get(name).cloned(),
             Value::Thunk { expr, closure, context: None, effect } => match &expr.kind {
-                ExprKind::Combo { fields, closed: false, .. } => {
+                ExprKind::Combo { fields, .. } => {
                     fields.iter().find(|f| data_key(&f.key).as_deref() == Some(name)).map(|f| Value::Thunk {
                         expr: std::sync::Arc::new(f.value.clone()),
                         closure: closure.clone(),
@@ -3522,9 +3545,18 @@ fn holds_conjunct(held: &Value, p: &Value) -> bool {
                 ws.iter().all(|x| mine.iter().any(|m| holds_conjunct(m, x)))
             });
     }
-    let ExprKind::Combo { fields, relations, closed: false } = &expr.kind else { return false };
+    let ExprKind::Combo { fields, relations, closed } = &expr.kind else { return false };
+    // Q-190 R-4: a closed record also says what may be there: one held
+    // already declares no more.
+    let declares_no_more = |h: &Value| match h {
+        Value::Combo(c) if c.closed && plain_data(c) => {
+            c.data.keys().all(|k| fields.iter().any(|f| data_key(&f.key).as_deref() == Some(k.as_str())))
+        }
+        _ => false,
+    };
     !fields.is_empty()
         && relations.is_empty()
+        && (!closed || holds.iter().any(declares_no_more))
         && fields.iter().all(|f| {
             let Some(name) = data_key(&f.key) else { return false };
             let w = Value::Thunk {
@@ -3877,6 +3909,13 @@ fn reads_a_node(v: &Value, depth: usize) -> bool {
         }),
         _ => false,
     }
+}
+
+/// Q-190 R-4: a name read from a node above (`^.s`) is in this code.
+fn reads_from_above(expr: &nlang_parser::ast::Expr) -> bool {
+    crate::eval::paths_read(expr, &std::collections::HashSet::new()).iter().any(|e| {
+        matches!(&e.kind, nlang_parser::ast::ExprKind::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Parent(_)))
+    })
 }
 
 /// Q-190: `reads_a_node` for one piece of code.

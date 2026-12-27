@@ -2252,6 +2252,8 @@ impl Ouroboros {
                 relations,
                 closed,
             } => {
+                // Q-190 R-4: this literal's own; one inside it is worked out.
+                let hold = crate::HOLD_COCOON.with(|h| h.replace(false));
                 // Literal construction is bounded by the supplied AST. Dynamic
                 // spread expansion is charged later, at its semantic reads and
                 // merges; this check remains for non-fuel horizon gates.
@@ -2522,7 +2524,7 @@ impl Ouroboros {
                 // ceiling on a *flat* cocoon (no nested Combo), skip force so
                 // `{{b:1}} & depth_blur` does not mint a co-horizon.
                 // Nested cocoons still solidify (and mint blur when deep).
-                if *closed {
+                if *closed && !hold {
                     let would_hit_ceiling =
                         (ctx.depth as u32).saturating_add(1) > ctx.max_unification_depth as u32;
                     // Flat = no nested structure in data (Combo, or Thunk of
