@@ -449,6 +449,87 @@ type HashSet<T> = std::collections::HashSet<T>;
 /// thunks with no open term, horizons (Q-130), and records and unions of
 /// them. Not `_` (a meet drops a field that is `_`), not ⊥ (a meet keeps a
 /// bare `#conflict`, D117), not an anchor or a pending spread.
+/// Q-191: which coordinates `new` writes: the fields of `read`, which is it
+/// worked out; one that reads `_` there is still written.
+fn fields_written(new: &Value, read: &Value) -> Value {
+    match read {
+        Value::Combo(c) if !c.meta.contains_key("kind") => {
+            let mut c = c.clone();
+            for axis in [&mut c.data, &mut c.types, &mut c.rules, &mut c.meta, &mut c.local] {
+                for v in axis.values_mut() {
+                    *v = fields_written(new, v);
+                }
+            }
+            Value::Combo(c)
+        }
+        Value::Union(bs) if bs.iter().all(|b| matches!(b, Value::Combo(_))) => {
+            Value::Union(bs.iter().map(|b| fields_written(new, b)).collect())
+        }
+        _ => new.clone(),
+    }
+}
+
+/// Q-191: where one side is closed and the other brings a field it does not
+/// declare, by what that field reads in the met node (`_` brings nothing).
+/// The meet itself cannot tell while a name in the field is not read yet.
+fn undeclared(a: &Value, b: &Value, read: &Value) -> Option<Vec<String>> {
+    if let Value::Union(branches) = read {
+        let mut all = branches.iter().map(|r| undeclared(a, b, r));
+        let first = all.next()??;
+        return all.all(|x| x.is_some()).then_some(first);
+    }
+    let (Value::Combo(a), Value::Combo(b), Value::Combo(r)) = (a, b, read) else { return None };
+    if [a, b, r].iter().any(|c| c.meta.contains_key("kind")) {
+        return None;
+    }
+    fn axes(c: &ComboVal) -> [&IndexMap<String, Value>; 5] {
+        [&c.data, &c.types, &c.rules, &c.meta, &c.local]
+    }
+    for ((x, y), r) in axes(a).into_iter().zip(axes(b)).zip(axes(r)) {
+        let brings = |from: &IndexMap<String, Value>, to: &IndexMap<String, Value>| {
+            from.keys().any(|k| k != "effect" && !to.contains_key(k) && r.get(k).is_some_and(|v| !v.is_top()))
+        };
+        if (a.closed && brings(y, x)) || (b.closed && brings(x, y)) {
+            return Some(Vec::new());
+        }
+        for (k, v) in x {
+            if let (Some(w), Some(r)) = (y.get(k), r.get(k)) {
+                if let Some(mut p) = undeclared(v, w, r) {
+                    p.insert(0, k.clone());
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Q-191: whether some coordinate is written by both, as far as they are
+/// records written out; anything else may write any.
+fn both_write(a: &Value, b: &Value) -> bool {
+    let (Value::Combo(a), Value::Combo(b)) = (a, b) else { return true };
+    let written_out = |c: &ComboVal| !c.closed && c.pending_spreads.is_empty() && !c.meta.contains_key("kind");
+    if !written_out(a) || !written_out(b) {
+        return true;
+    }
+    let (few, many) = if a.data.len() <= b.data.len() { (a, b) } else { (b, a) };
+    [(&few.data, &many.data), (&few.types, &many.types), (&few.rules, &many.rules), (&few.meta, &many.meta), (&few.local, &many.local)]
+        .into_iter()
+        .any(|(x, y)| x.iter().any(|(k, v)| y.get(k).is_some_and(|w| both_write(v, w))))
+}
+
+/// Q-191: whether a value holds something not worked out, at any depth.
+fn holds_a_recipe(v: &Value) -> bool {
+    match v {
+        Value::Thunk { .. } => true,
+        Value::Combo(c) => {
+            [&c.data, &c.types, &c.meta, &c.local].into_iter().any(|m| m.values().any(holds_a_recipe))
+        }
+        Value::Union(items) => items.iter().any(holds_a_recipe),
+        _ => false,
+    }
+}
+
 /// Q-169: a reference is stored as itself (SYNTAX_07 §2 #4) and read
 /// through when it is read: a coordinate that arrives leaves it as it is,
 /// and it carries no label to settle.
@@ -2114,7 +2195,10 @@ impl Universe {
                         || read_ours
                         || matches!(existing, Value::Thunk { .. })
                         || matches!(val, Value::Thunk { .. });
-                    if !recipe_side {
+                    // Q-191: a side that reads only names of its own node
+                    // (`^.s`) is judged in the met node, not by the meet below.
+                    let in_its_node = both_write(&existing, &val) && (holds_a_recipe(&existing) || holds_a_recipe(&val));
+                    if !recipe_side && !in_its_node {
                         continue;
                     }
                     // Q-092 R-2: the meet that observe and commit will make
@@ -2122,7 +2206,7 @@ impl Universe {
                     // what it reads (an older engine kept a record a call
                     // built) is refused now, where the write is, not at
                     // commit. What this engine staged prints back.
-                    let kept = if from_root {
+                    let kept = if from_root && recipe_side {
                         let outer = crate::DEFER_RECIPES.with(|c| c.replace(2));
                         // Q-180: commit makes this meet in the write's universe.
                         let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
@@ -2141,7 +2225,8 @@ impl Universe {
                     // D118: a field that reads the node's names reads it in
                     // the met node, where each side's own reading above does
                     // not look (`r: <<k>>`, then `k: 5, r: 6`).
-                    if let (_, Some(mut d)) = engine.meet_clash(existing.clone(), val.clone(), &mut engine.eval_context()) {
+                    let clash = if recipe_side { engine.meet_clash(existing.clone(), val.clone(), &mut engine.eval_context()).1 } else { None };
+                    if let Some(mut d) = clash {
                         let leaf = d.path.take().filter(|s| !s.is_empty());
                         d.path = Some(match leaf {
                             Some(p) if p == *c || p.starts_with(&format!("{c}.")) => p,
@@ -2155,11 +2240,15 @@ impl Universe {
                     if matches!(theirs, Value::Bottom(_) | Value::Thunk { .. })
                         || matches!(ours, Value::Bottom(_) | Value::Thunk { .. })
                         || !theirs.bottom_leaves().is_empty()
-                        || !ours.bottom_leaves().is_empty()
                     {
                         continue;
                     }
-                    if let (_, Some(mut d)) = engine.meet_clash(theirs, ours, &mut engine.eval_context()) {
+                    // Q-191: not each side read alone: a name of a node this
+                    // write does not hold would be read outside of it.
+                    if !both_write(&existing, &val) {
+                        continue;
+                    }
+                    if let Some(mut d) = self.clash_when_met(engine, c, &val, &theirs, &ours) {
                         let leaf = d.path.take().filter(|s| !s.is_empty());
                         d.path = Some(match leaf {
                             Some(p) if p == *c || p.starts_with(&format!("{c}.")) => p,
@@ -2695,6 +2784,56 @@ impl Universe {
                 ..Default::default()
             }),
         }
+    }
+
+    /// Q-191 (I-437): the conflict a write makes at `c`, read in the met node
+    /// as an observation of the universe after the write would read it.
+    fn clash_when_met(
+        &self,
+        engine: &Ouroboros,
+        c: &str,
+        new: &Value,
+        theirs: &Value,
+        ours: &Value,
+    ) -> Option<crate::value::BottomDetail> {
+        let one = |v: &Value| {
+            let mut r = ComboVal::default();
+            r.insert_field(c, v.clone());
+            Value::Combo(r)
+        };
+        // Both what is committed and what is staged are there.
+        let mut met = one(new);
+        for held in [&*self.root, &*self.staged] {
+            let Some(v) = held.get_field(c) else { continue };
+            let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
+            met = crate::in_write(seat, || crate::bookkeeping(|| engine.unify_universe(one(v), met)));
+        }
+        let met = match met {
+            Value::Combo(m) => m,
+            Value::Bottom(d) => return Some(*d),
+            _ => return None,
+        };
+        let met = met.get_field(c).cloned()?;
+        let mut staged = (*self.staged).clone();
+        staged.insert_field(c, met.clone());
+        *staged.cache_id.write().unwrap() = None;
+        *staged.cycle_frame_id.write().unwrap() = None;
+        let staged = std::sync::Arc::new(staged);
+        let mut ctx = self.write_frame(engine);
+        ctx.staged = Some(staged.clone());
+        ctx.memo_enabled = false;
+        // An effect not done yet reads `_`: what only it can tell is the commit's.
+        let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(staged) };
+        let read = crate::in_write(seat, || crate::bookkeeping(|| engine.force_each_cell(met, &mut ctx)));
+        if let Some(path) = undeclared(theirs, ours, &read) {
+            return Some(crate::value::BottomDetail {
+                cause: BottomCause::MissingKey,
+                path: Some(path.join(".")).filter(|p| !p.is_empty()),
+                ..Default::default()
+            });
+        }
+        crate::unify::conflict_made_in(&[theirs, &fields_written(new, ours)], &read, true)
+            .filter(|d| matches!(d.cause, BottomCause::Conflict | BottomCause::MissingKey))
     }
 
     /// Flatten a top-level `...X` into staged with the same laws Combo
