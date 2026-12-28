@@ -1747,8 +1747,6 @@ impl Ouroboros {
             };
             if let (Some(Value::Combo(x)), Some(Value::Combo(y))) = (as_record(&a), as_record(&b)) {
                 // Each field a coordinate, as the root's fields are (Q-092).
-                let reading = [&x, &y].iter().any(|side| self.any_waits(side, ctx));
-                let sides = reading.then(|| (x.clone(), y.clone()));
                 // P2e: the readings wait in the met record, each name once.
                 let (mut x, mut y) = (x, y);
                 let mut readings: Vec<Value> = Vec::new();
@@ -1771,23 +1769,6 @@ impl Ouroboros {
                     if !readings.is_empty() {
                         m.pending_spreads.extend(readings);
                         *m.cache_id.write().unwrap() = None;
-                    }
-                }
-                // P2e: a spread kept as a reading is judged now (r6): the met
-                // record expanded as bookkeeping against the sides expanded.
-                if let (Some((x, y)), Value::Combo(m)) = (sides, &r) {
-                    let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
-                    let (xe, ye, me) = crate::bookkeeping(|| {
-                        (
-                            self.expand_combo_pending(x, &mut c),
-                            self.expand_combo_pending(y, &mut c),
-                            self.expand_combo_pending(m.clone(), &mut c),
-                        )
-                    });
-                    // Q-191: while a working set is folded the node may still
-                    // miss a name; each member was judged when it was written.
-                    if !crate::FOLDING.with(|c| c.get()) && conflict_made(&[&xe, &ye], &me).is_some() {
-                        return me;
                     }
                 }
                 return r;
@@ -3494,22 +3475,24 @@ fn a_spread_waits_in(v: &Value) -> bool {
     }
 }
 
+/// The name of a field of the data axis, as a literal writes it.
+pub(crate) fn data_key(k: &nlang_parser::ast::FieldKey) -> Option<String> {
+    use nlang_parser::ast::{FieldKey, Prefix};
+    let n = match k {
+        FieldKey::Named { prefix: None | Some(Prefix::Data), name } | FieldKey::Quoted(name) => name.trim(),
+        FieldKey::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Bare) && p.segments.len() == 1 => {
+            p.segments[0].trim()
+        }
+        _ => return None,
+    };
+    (!n.starts_with(['@', '~', '%', '/', '_'])).then(|| n.to_string())
+}
+
 /// Q-187 R-4: conjunct `p`, as written, is one of `held`'s (see
 /// `adds_nothing`). A frame that binds a name `p` reads is a call's unless
 /// it is a node: code bound by a call is not compared.
 fn holds_conjunct(held: &Value, p: &Value) -> bool {
-    use nlang_parser::ast::{ExprKind, FieldKey, Prefix};
-    // A data field written with one plain name.
-    let data_key = |k: &FieldKey| -> Option<String> {
-        let n = match k {
-            FieldKey::Named { prefix: None | Some(Prefix::Data), name } | FieldKey::Quoted(name) => name.trim(),
-            FieldKey::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Bare) && p.segments.len() == 1 => {
-                p.segments[0].trim()
-            }
-            _ => return None,
-        };
-        (!n.starts_with(['@', '~', '%', '/', '_'])).then(|| n.to_string())
-    };
+    use nlang_parser::ast::ExprKind;
     let in_nodes = |v: &Value| match v {
         Value::Thunk { expr, closure, context: None, .. } => {
             let names = crate::eval::names_read(expr, &std::collections::HashSet::new());

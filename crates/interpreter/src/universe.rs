@@ -449,23 +449,67 @@ type HashSet<T> = std::collections::HashSet<T>;
 /// thunks with no open term, horizons (Q-130), and records and unions of
 /// them. Not `_` (a meet drops a field that is `_`), not ⊥ (a meet keeps a
 /// bare `#conflict`, D117), not an anchor or a pending spread.
-/// Q-191: which coordinates `new` writes: the fields of `read`, which is it
-/// worked out; one that reads `_` there is still written.
-fn fields_written(new: &Value, read: &Value) -> Value {
+/// Q-191: which coordinates a side writes: the fields of `read`, which is it
+/// worked out. A field stands for all below it; one that is written and reads
+/// `_` is still written.
+fn fields_written(read: &Value) -> Value {
     match read {
         Value::Combo(c) if !c.meta.contains_key("kind") => {
             let mut c = c.clone();
             for axis in [&mut c.data, &mut c.types, &mut c.rules, &mut c.meta, &mut c.local] {
                 for v in axis.values_mut() {
-                    *v = fields_written(new, v);
+                    *v = fields_written(v);
                 }
             }
             Value::Combo(c)
         }
         Value::Union(bs) if bs.iter().all(|b| matches!(b, Value::Combo(_))) => {
-            Value::Union(bs.iter().map(|b| fields_written(new, b)).collect())
+            Value::Union(bs.iter().map(fields_written).collect())
         }
-        _ => new.clone(),
+        _ => written(),
+    }
+}
+
+/// A coordinate with something written in it, whatever it is.
+fn written() -> Value {
+    Value::Atom(AtomKind::Unit, EffectTag::Pure, None)
+}
+
+/// Q-191: what is held, worked out as `read`: a name that reads `_` is
+/// written (`q: e` beside `e: _`), a bare `_` is not.
+fn read_as_written(held: &Value, read: &Value) -> Value {
+    match (held, read) {
+        (Value::Combo(h), Value::Combo(r)) if !r.meta.contains_key("kind") => {
+            let mut r = r.clone();
+            for (h, r) in [(&h.data, &mut r.data), (&h.types, &mut r.types), (&h.rules, &mut r.rules), (&h.meta, &mut r.meta), (&h.local, &mut r.local)] {
+                for (k, v) in r.iter_mut() {
+                    if let Some(h) = h.get(k) {
+                        *v = read_as_written(h, v);
+                    }
+                }
+            }
+            Value::Combo(r)
+        }
+        // A record as it was written, its fields not yet made.
+        (Value::Thunk { expr, .. }, Value::Combo(r)) => {
+            let ExprKind::Combo { fields, .. } = &expr.kind else { return read.clone() };
+            let mut r = r.clone();
+            for f in fields {
+                let Some(k) = crate::unify::data_key(&f.key) else { continue };
+                if let Some(v) = r.data.get_mut(&k) {
+                    let field = Value::Thunk {
+                        expr: std::sync::Arc::new(f.value.clone()),
+                        closure: Vec::new(),
+                        context: None,
+                        effect: EffectTag::Pure,
+                    };
+                    *v = read_as_written(&field, v);
+                }
+            }
+            Value::Combo(r)
+        }
+        (Value::Thunk { expr, .. }, r) if r.is_top() && expr.to_nlang(0).trim() != "_" => written(),
+        _ => read.clone(),
     }
 }
 
@@ -504,18 +548,45 @@ fn undeclared(a: &Value, b: &Value, read: &Value) -> Option<Vec<String>> {
     None
 }
 
+/// Q-191: a record literal not built yet, as the data fields it writes; none
+/// if it writes anything else (a spread, another axis, a closed record).
+fn literal_fields(v: &Value) -> Option<Value> {
+    let Value::Thunk { expr, closure, context: None, .. } = v else { return None };
+    let ExprKind::Combo { fields, relations, closed: false } = &expr.kind else { return None };
+    if !relations.is_empty() {
+        return None;
+    }
+    let mut c = ComboVal::default();
+    for f in fields {
+        if matches!(f.value.kind, ExprKind::Spread(_)) {
+            return None;
+        }
+        let name = crate::unify::data_key(&f.key)?;
+        let field = Value::Thunk {
+            expr: std::sync::Arc::new(f.value.clone()),
+            closure: closure.clone(),
+            context: None,
+            effect: EffectTag::Pure,
+        };
+        c.data.insert(name, field);
+    }
+    Some(Value::Combo(c))
+}
+
 /// Q-191: whether some coordinate is written by both, as far as they are
-/// records written out; anything else may write any.
+/// records written out, their fields made or not; anything else may write any.
 fn both_write(a: &Value, b: &Value) -> bool {
-    let (Value::Combo(a), Value::Combo(b)) = (a, b) else { return true };
+    let (la, lb) = (literal_fields(a), literal_fields(b));
+    let (Value::Combo(a), Value::Combo(b)) = (la.as_ref().unwrap_or(a), lb.as_ref().unwrap_or(b)) else { return true };
     let written_out = |c: &ComboVal| !c.closed && c.pending_spreads.is_empty() && !c.meta.contains_key("kind");
     if !written_out(a) || !written_out(b) {
         return true;
     }
     let (few, many) = if a.data.len() <= b.data.len() { (a, b) } else { (b, a) };
-    [(&few.data, &many.data), (&few.types, &many.types), (&few.rules, &many.rules), (&few.meta, &many.meta), (&few.local, &many.local)]
+    let both = [(&few.data, &many.data), (&few.types, &many.types), (&few.rules, &many.rules), (&few.meta, &many.meta), (&few.local, &many.local)]
         .into_iter()
-        .any(|(x, y)| x.iter().any(|(k, v)| y.get(k).is_some_and(|w| both_write(v, w))))
+        .any(|(x, y)| x.iter().any(|(k, v)| y.get(k).is_some_and(|w| both_write(v, w))));
+    both
 }
 
 /// Q-191: whether a value holds something not worked out, at any depth.
@@ -2171,10 +2242,43 @@ impl Universe {
                     if nlang_parser::tier::has_free_dollar(expr))
             };
             for c in &evolved_coords {
-                let held = [
+                let mut held = [
                     self.staged.get_field(c).cloned().or_else(|| self.staged.get_local_field(c).cloned()),
                     self.root.get_field(c).cloned().or_else(|| self.root.get_local_field(c).cloned()),
                 ];
+                // What each allows with the write, the three may not.
+                let both_layers = held.iter().all(|h| h.is_some());
+                let mut node: Option<crate::EvalContext> = None;
+                let (mut read_the_node, mut read_our) = (false, false);
+                // Q-191 R-1: what is staged beside a committed record is a
+                // part of it, and reads that record's names; it is judged as
+                // the node the two make.
+                if let [Some(part), Some(whole)] = &held {
+                    if matches!((part, whole), (Value::Combo(_), Value::Combo(_))) && (both_write(part, &val) || both_write(whole, &val)) {
+                        let one = |v: &Value| {
+                            let mut r = ComboVal::default();
+                            r.insert_field(c, v.clone());
+                            Value::Combo(r)
+                        };
+                        let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
+                        let met = crate::in_write(seat, || {
+                            crate::bookkeeping(|| engine.unify_universe(one(whole), one(part)))
+                        });
+                        if let Value::Combo(m) = met {
+                            if let Some(v) = m.get_field(c) {
+                                held[0] = Some(v.clone());
+                                let mut staged = (*self.staged).clone();
+                                staged.insert_field(c, v.clone());
+                                *staged.cache_id.write().unwrap() = None;
+                                *staged.cycle_frame_id.write().unwrap() = None;
+                                let mut there = self.write_frame(engine);
+                                there.staged = Some(std::sync::Arc::new(staged));
+                                there.memo_enabled = false;
+                                node = Some(there);
+                            }
+                        }
+                    }
+                }
                 for (from_root, existing) in held
                     .into_iter()
                     .enumerate()
@@ -2183,13 +2287,25 @@ impl Universe {
                     if open(&existing) || open(&val) {
                         continue;
                     }
-                    let (theirs, read_theirs) = read_here(&existing, &mut ctx);
-                    let (ours, read_ours) = match &answer {
-                        Some(a) if !matches!(a, Value::Thunk { .. } | Value::Bottom(_)) => {
-                            read_here(a, &mut ctx)
-                        }
-                        _ => read_here(&val, &mut ctx),
+                    // The node the two make was judged; what is left is
+                    // whether commit can keep the meet with the committed.
+                    let whole = node.is_some();
+                    let judged = from_root && whole;
+                    let ctx = match &mut node {
+                        Some(there) => there,
+                        _ => &mut ctx,
                     };
+                    let (theirs, read_theirs) =
+                        if judged { (Value::Top, read_the_node) } else { read_here(&existing, ctx) };
+                    read_the_node = read_theirs;
+                    let (ours, read_ours) = match &answer {
+                        _ if judged => (Value::Top, read_our),
+                        Some(a) if !matches!(a, Value::Thunk { .. } | Value::Bottom(_)) => {
+                            read_here(a, ctx)
+                        }
+                        _ => read_here(&val, ctx),
+                    };
+                    read_our = read_ours;
                     let recipe_side = read_theirs
                         || read_world
                         || read_ours
@@ -2197,7 +2313,7 @@ impl Universe {
                         || matches!(val, Value::Thunk { .. });
                     // Q-191: a side that reads only names of its own node
                     // (`^.s`) is judged in the met node, not by the meet below.
-                    let in_its_node = both_write(&existing, &val) && (holds_a_recipe(&existing) || holds_a_recipe(&val));
+                    let in_its_node = both_write(&existing, &val) && (both_layers || holds_a_recipe(&existing) || holds_a_recipe(&val));
                     if !recipe_side && !in_its_node {
                         continue;
                     }
@@ -2221,6 +2337,9 @@ impl Universe {
                             d.path = Some(c.clone());
                             return Err(*d);
                         }
+                    }
+                    if judged {
+                        continue;
                     }
                     // D118: a field that reads the node's names reads it in
                     // the met node, where each side's own reading above does
@@ -2248,7 +2367,7 @@ impl Universe {
                     if !both_write(&existing, &val) {
                         continue;
                     }
-                    if let Some(mut d) = self.clash_when_met(engine, c, &val, &theirs, &ours) {
+                    if let Some(mut d) = self.clash_when_met(engine, c, &val, (&existing, whole), &theirs, &ours) {
                         let leaf = d.path.take().filter(|s| !s.is_empty());
                         d.path = Some(match leaf {
                             Some(p) if p == *c || p.starts_with(&format!("{c}.")) => p,
@@ -2793,6 +2912,7 @@ impl Universe {
         engine: &Ouroboros,
         c: &str,
         new: &Value,
+        (held, whole): (&Value, bool),
         theirs: &Value,
         ours: &Value,
     ) -> Option<crate::value::BottomDetail> {
@@ -2801,10 +2921,11 @@ impl Universe {
             r.insert_field(c, v.clone());
             Value::Combo(r)
         };
-        // Both what is committed and what is staged are there.
+        // Both what is committed and what is staged are there: `held`, when
+        // it is `whole`.
         let mut met = one(new);
-        for held in [&*self.root, &*self.staged] {
-            let Some(v) = held.get_field(c) else { continue };
+        let layers = if whole { [Some(held), None] } else { [self.root.get_field(c), self.staged.get_field(c)] };
+        for v in layers.into_iter().flatten() {
             let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
             met = crate::in_write(seat, || crate::bookkeeping(|| engine.unify_universe(one(v), met)));
         }
@@ -2832,7 +2953,7 @@ impl Universe {
                 ..Default::default()
             });
         }
-        crate::unify::conflict_made_in(&[theirs, &fields_written(new, ours)], &read, true)
+        crate::unify::conflict_made_in(&[&read_as_written(held, theirs), &fields_written(ours)], &read, true)
             .filter(|d| matches!(d.cause, BottomCause::Conflict | BottomCause::MissingKey))
     }
 
