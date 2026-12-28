@@ -886,19 +886,23 @@ impl Ouroboros {
                     }
                     // A key both write differently: its two values wait for the
                     // node; the projection writes that field's normal form.
-                    let mut both: Vec<(String, Value)> = Vec::new();
-                    let keys: Vec<String> = c.data.keys().cloned().collect();
-                    for k in keys {
-                        if let Some(mv) = m.data.get(&k) {
-                            let mut here = at.to_vec();
-                            here.push(k.clone());
-                            if same_written(mv, &c.data[&k], &here) {
-                                c.data.shift_remove(&k);
-                                continue;
-                            }
-                            if mv.content_hash() != c.data[&k].content_hash() {
-                                let cv = c.data.shift_remove(&k).unwrap_or(Value::Top);
-                                both.push((k, crate::value::pending_meet(mv.clone(), cv)));
+                    // Q-191: a type, a meta field or a private one as well.
+                    let mut both: [Vec<(String, Value)>; 4] = Default::default();
+                    let axes = [("", &m.data, &mut c.data), ("@", &m.types, &mut c.types), ("%", &m.meta, &mut c.meta), ("~", &m.local, &mut c.local)];
+                    for ((axis, ms, cs), both) in axes.into_iter().zip(both.iter_mut()) {
+                        let keys: Vec<String> = cs.keys().cloned().collect();
+                        for k in keys {
+                            if let Some(mv) = ms.get(&k) {
+                                let mut here = at.to_vec();
+                                here.push(if k.starts_with(axis) { k.clone() } else { format!("{axis}{k}") });
+                                if same_written(mv, &cs[&k], &here) {
+                                    cs.shift_remove(&k);
+                                    continue;
+                                }
+                                if mv.content_hash() != cs[&k].content_hash() {
+                                    let cv = cs.shift_remove(&k).unwrap_or(Value::Top);
+                                    both.push((k, crate::value::pending_meet(mv.clone(), cv)));
+                                }
                             }
                         }
                     }
@@ -908,8 +912,9 @@ impl Ouroboros {
                     crate::DEFER_RECIPES.with(|d| d.set(level));
                     match r {
                         Value::Combo(mut r) => {
-                            for (k, w) in both {
-                                r.data.insert(k, w);
+                            let r_axes = [&mut r.data, &mut r.types, &mut r.meta, &mut r.local];
+                            for (into, both) in r_axes.into_iter().zip(both) {
+                                into.extend(both);
                             }
                             r.pending_spreads.append(&mut waiting);
                             *r.cache_id.write().unwrap() = None;
@@ -939,7 +944,7 @@ impl Ouroboros {
                 if !d.data.is_empty() {
                     vals.push(Value::Combo(d));
                 }
-                if !r.data.is_empty() || !r.pending_spreads.is_empty() {
+                if holds_a_field(&r) {
                     reading = Some(r);
                 }
             }
@@ -1742,8 +1747,6 @@ impl Ouroboros {
             };
             if let (Some(Value::Combo(x)), Some(Value::Combo(y))) = (as_record(&a), as_record(&b)) {
                 // Each field a coordinate, as the root's fields are (Q-092).
-                let reading = [&x, &y].iter().any(|side| self.any_waits(side, ctx));
-                let sides = reading.then(|| (x.clone(), y.clone()));
                 // P2e: the readings wait in the met record, each name once.
                 let (mut x, mut y) = (x, y);
                 let mut readings: Vec<Value> = Vec::new();
@@ -1766,21 +1769,6 @@ impl Ouroboros {
                     if !readings.is_empty() {
                         m.pending_spreads.extend(readings);
                         *m.cache_id.write().unwrap() = None;
-                    }
-                }
-                // P2e: a spread kept as a reading is judged now (r6): the met
-                // record expanded as bookkeeping against the sides expanded.
-                if let (Some((x, y)), Value::Combo(m)) = (sides, &r) {
-                    let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
-                    let (xe, ye, me) = crate::bookkeeping(|| {
-                        (
-                            self.expand_combo_pending(x, &mut c),
-                            self.expand_combo_pending(y, &mut c),
-                            self.expand_combo_pending(m.clone(), &mut c),
-                        )
-                    });
-                    if conflict_made(&[&xe, &ye], &me).is_some() {
-                        return me;
                     }
                 }
                 return r;
@@ -3147,6 +3135,13 @@ pub(crate) fn order_free(d: BottomDetail) -> BottomDetail {
 /// walked. A whole ⊥ is a conflict at the root. The first coordinate in
 /// order is named, so the answer does not depend on the order of the sides.
 pub(crate) fn conflict_made(sides: &[&Value], met: &Value) -> Option<BottomDetail> {
+    conflict_made_in(sides, met, false)
+}
+
+/// Q-191: `conflict_made`, a union too: with `unions`, one no branch of which
+/// is left (each holds a conflict the meet made) is a conflict where it is.
+/// The sides are worked out: a union writes what a branch of it writes.
+pub(crate) fn conflict_made_in(sides: &[&Value], met: &Value, unions: bool) -> Option<BottomDetail> {
     fn axes(c: &ComboVal) -> [(&'static str, &IndexMap<String, Value>); 6] {
         [
             ("", &c.data),
@@ -3157,7 +3152,10 @@ pub(crate) fn conflict_made(sides: &[&Value], met: &Value) -> Option<BottomDetai
             ("~", &c.local),
         ]
     }
-    fn walk(met: &Value, sides: &[Option<&Value>], path: &str, out: &mut Vec<BottomDetail>) {
+    fn field<'a>(c: &'a ComboVal, prefix: &str, k: &str) -> Option<&'a Value> {
+        axes(c).into_iter().find(|(p, _)| *p == prefix).and_then(|(_, m)| m.get(k))
+    }
+    fn walk(met: &Value, sides: &[Option<&Value>], path: &str, unions: bool, out: &mut Vec<BottomDetail>) {
         match met {
             Value::Bottom(d) => {
                 let held = sides
@@ -3179,10 +3177,11 @@ pub(crate) fn conflict_made(sides: &[&Value], met: &Value) -> Option<BottomDetai
                         let child: Vec<Option<&Value>> = sides
                             .iter()
                             .map(|s| match s {
-                                Some(Value::Combo(sc)) => axes(sc)
-                                    .into_iter()
-                                    .find(|(p, _)| *p == prefix)
-                                    .and_then(|(_, m)| m.get(k)),
+                                Some(Value::Combo(sc)) => field(sc, prefix, k),
+                                Some(Value::Union(bs)) if unions => bs.iter().find_map(|b| match b {
+                                    Value::Combo(bc) => field(bc, prefix, k),
+                                    _ => None,
+                                }),
                                 // An opaque value (a recipe, an atom) holds
                                 // every coordinate below it.
                                 Some(other) if !other.is_top() => Some(*other),
@@ -3194,8 +3193,23 @@ pub(crate) fn conflict_made(sides: &[&Value], met: &Value) -> Option<BottomDetai
                         } else {
                             format!("{path}.{prefix}{k}")
                         };
-                        walk(v, &child, &p, out);
+                        walk(v, &child, &p, unions, out);
                     }
+                }
+            }
+            Value::Union(branches) if unions => {
+                let mut first = None;
+                for b in branches {
+                    let mut made = Vec::new();
+                    walk(b, sides, path, unions, &mut made);
+                    match made.into_iter().next() {
+                        Some(d) => first = first.or(Some(d)),
+                        None => return,
+                    }
+                }
+                if let Some(mut d) = first {
+                    d.path = Some(path.to_string()).filter(|p| !p.is_empty());
+                    out.push(d);
                 }
             }
             _ => {}
@@ -3206,7 +3220,7 @@ pub(crate) fn conflict_made(sides: &[&Value], met: &Value) -> Option<BottomDetai
     }
     let mut out = Vec::new();
     let sides: Vec<Option<&Value>> = sides.iter().map(|s| Some(*s)).collect();
-    walk(met, &sides, "", &mut out);
+    walk(met, &sides, "", unions, &mut out);
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out.into_iter().next()
 }
@@ -3461,22 +3475,24 @@ fn a_spread_waits_in(v: &Value) -> bool {
     }
 }
 
+/// The name of a field of the data axis, as a literal writes it.
+pub(crate) fn data_key(k: &nlang_parser::ast::FieldKey) -> Option<String> {
+    use nlang_parser::ast::{FieldKey, Prefix};
+    let n = match k {
+        FieldKey::Named { prefix: None | Some(Prefix::Data), name } | FieldKey::Quoted(name) => name.trim(),
+        FieldKey::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Bare) && p.segments.len() == 1 => {
+            p.segments[0].trim()
+        }
+        _ => return None,
+    };
+    (!n.starts_with(['@', '~', '%', '/', '_'])).then(|| n.to_string())
+}
+
 /// Q-187 R-4: conjunct `p`, as written, is one of `held`'s (see
 /// `adds_nothing`). A frame that binds a name `p` reads is a call's unless
 /// it is a node: code bound by a call is not compared.
 fn holds_conjunct(held: &Value, p: &Value) -> bool {
-    use nlang_parser::ast::{ExprKind, FieldKey, Prefix};
-    // A data field written with one plain name.
-    let data_key = |k: &FieldKey| -> Option<String> {
-        let n = match k {
-            FieldKey::Named { prefix: None | Some(Prefix::Data), name } | FieldKey::Quoted(name) => name.trim(),
-            FieldKey::Path(p) if matches!(p.anchor, nlang_parser::ast::PathAnchor::Bare) && p.segments.len() == 1 => {
-                p.segments[0].trim()
-            }
-            _ => return None,
-        };
-        (!n.starts_with(['@', '~', '%', '/', '_'])).then(|| n.to_string())
-    };
+    use nlang_parser::ast::ExprKind;
     let in_nodes = |v: &Value| match v {
         Value::Thunk { expr, closure, context: None, .. } => {
             let names = crate::eval::names_read(expr, &std::collections::HashSet::new());
@@ -3651,6 +3667,16 @@ fn named_type_as_written(v: &Value) -> Option<Value> {
     Some(Value::Thunk { expr: std::sync::Arc::new(e), closure: Vec::new(), context: None, effect: EffectTag::Pure })
 }
 
+/// Q-190 R-6: a record with fields of other axes than data.
+fn other_axes(c: &ComboVal) -> bool {
+    !(c.types.is_empty() && c.rules.is_empty() && c.local.is_empty() && c.meta.keys().all(|k| k == "effect"))
+}
+
+/// Q-190 R-6: a record with a field of any axis, or a spread that waits.
+fn holds_a_field(c: &ComboVal) -> bool {
+    !c.data.is_empty() || !c.pending_spreads.is_empty() || other_axes(c)
+}
+
 /// Q-187 R-1: a met record as two: the fields that read no name (data, at
 /// any depth of records) and the fields that read one or are a key two
 /// wrote differently (waiting for the node).
@@ -3671,10 +3697,11 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
     }
     // Q-190 R-5: so is one with fields of other axes (`~a`, `@A`): its data
     // may read them, and they are written with it.
-    if !(c.types.is_empty() && c.rules.is_empty() && c.local.is_empty()) {
+    if other_axes(c) {
         d.types.clear();
         d.rules.clear();
         d.local.clear();
+        d.meta.retain(|k, _| k == "effect");
         r = c.clone();
         return (d, r);
     }
@@ -3682,7 +3709,7 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
         match fv {
             Value::Combo(inner) if plain_record(inner) => {
                 let (di, ri) = split_reading(inner);
-                let reads = !ri.data.is_empty() || !ri.pending_spreads.is_empty();
+                let reads = holds_a_field(&ri);
                 if !di.data.is_empty() || !reads {
                     d.data.insert(k.clone(), Value::Combo(di));
                 }

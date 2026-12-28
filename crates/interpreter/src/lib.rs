@@ -6279,7 +6279,9 @@ impl Ouroboros {
                                 continue;
                             }
                             let p = parent_c.and_then(|pc| pc.meta.get(&k));
+                            at_own_path('%', &k, true);
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
+                            at_own_path('%', &k, false);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
