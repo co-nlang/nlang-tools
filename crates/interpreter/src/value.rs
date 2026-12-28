@@ -1646,6 +1646,28 @@ pub(crate) fn pending_meet_as_given(l: Value, r: Value) -> Value {
     }
 }
 
+/// D118: code found on a frame reads in that frame, unless it holds the frame,
+/// or a version of it, a literal it was met from (P2g). Q-192: so does each
+/// side of a meet waiting for the node.
+pub(crate) fn found_on(closure: &mut Vec<Arc<ComboVal>>, f: &Arc<ComboVal>) {
+    if closure.first().is_some_and(|m| is_meet_frame(m)) {
+        let mut m = (*closure[0]).clone();
+        for side in m.local.values_mut() {
+            if let Value::Thunk { closure, .. } = side {
+                found_on(closure, f);
+            }
+        }
+        *m.cache_id.write().unwrap() = None;
+        closure[0] = Arc::new(m);
+    }
+    let has_node = closure.iter().any(|l| {
+        Arc::ptr_eq(l, f) || (f.node_id != 0 && l.node_id == f.node_id) || (l.node_id != 0 && f.merged_from.contains(&l.node_id))
+    });
+    if !has_node {
+        closure.push(Arc::clone(f));
+    }
+}
+
 pub fn is_meet_frame(f: &ComboVal) -> bool {
     f.local.contains_key(MEET_L) && f.local.contains_key(MEET_R)
 }

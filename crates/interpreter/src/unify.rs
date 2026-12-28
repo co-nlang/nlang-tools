@@ -929,6 +929,15 @@ impl Ouroboros {
         if merged.as_ref().is_some_and(|m| !matches!(m, Value::Combo(_))) {
             return (v, false);
         }
+        // Q-190: its code names the nodes it is written in first: a frame that
+        // stands for one binds nothing, as a call's does. Q-192: whatever it
+        // is met with — but not where an effect is still to be done: it is
+        // done on the way to the store, before any path leads to its node.
+        if !unions.is_empty() || !merged.as_ref().is_some_and(|m| self.may_do_an_effect(m, ctx)) {
+            if let Some(Value::Combo(m)) = &mut merged {
+                names_its_nodes(m, at);
+            }
+        }
         if !unions.is_empty() {
             // R-1: the record's data and the unions met by value, as the
             // universe meets them apart; the reading fields stay a record.
@@ -936,10 +945,6 @@ impl Ouroboros {
             let mut vals = unions;
             let mut reading: Option<ComboVal> = None;
             if let Some(Value::Combo(m)) = merged.take() {
-                // Q-190: its code names the nodes it is written in first: a
-                // frame that stands for one binds nothing, as a call's does.
-                let mut m = m;
-                names_its_nodes(&mut m, at);
                 let (d, r) = split_reading(&m);
                 if !d.data.is_empty() {
                     vals.push(Value::Combo(d));
@@ -1062,8 +1067,15 @@ impl Ouroboros {
             }
             match fv {
                 Value::Combo(inner) if plain_data(inner) => self.closed_fields_answered(inner),
-                Value::Thunk { expr, closure, effect, .. } if effect.is_pure() => {
+                Value::Thunk { expr, closure, context: open, effect } if effect.is_pure() => {
                     let names = crate::eval::names_read(expr, &std::collections::HashSet::new());
+                    // Q-192: code that reads no name of the universe (`@int`,
+                    // `1 | 2`) says the same in any frame: those of a literal
+                    // it was spread from would keep the record from printing.
+                    let in_any_frame = open.is_none()
+                        && !names.iter().any(|n| of_the_universe(n))
+                        && !matches!(expr.kind, nlang_parser::ast::ExprKind::Morphism { .. })
+                        && !closure.first().is_some_and(|f| crate::value::is_meet_frame(f));
                     let bound = |n: &String| {
                         closure.iter().any(|f| {
                             crate::value::frame_path(f).is_none()
@@ -1072,6 +1084,9 @@ impl Ouroboros {
                         })
                     };
                     if !names.iter().all(bound) {
+                        if in_any_frame {
+                            closure.clear();
+                        }
                         continue;
                     }
                     if names.is_empty() && matches!(expr.kind, nlang_parser::ast::ExprKind::Atom(_)) {
@@ -1084,6 +1099,10 @@ impl Ouroboros {
                     let got = crate::bookkeeping(|| self.force(fv.clone(), &mut ctx));
                     if matches!(&got, Value::Atom(k, _, _) if !matches!(k, AtomKind::Top | AtomKind::Bottom)) {
                         *fv = got;
+                    } else if in_any_frame {
+                        if let Value::Thunk { closure, .. } = fv {
+                            closure.clear();
+                        }
                     }
                 }
                 _ => {}
@@ -1389,7 +1408,10 @@ impl Ouroboros {
         let held = full.content_hash();
         // Q-190 R-1: a field not yet forced may hold a spread that waits once
         // it is: the full answer then prints without it.
-        let whole = if prints_in_part(&full) { None } else { Some(full.to_nlang(0)) };
+        // Q-192: nor is its answer what was written, when a name in it is not
+        // read here: `_ & @int` is @int, and the name would be gone.
+        let answered = !holds_an_unbound_reader(v);
+        let whole = if !answered || prints_in_part(&full) { None } else { Some(full.to_nlang(0)) };
         std::iter::once(v.to_nlang(0)).chain(whole).find_map(|src| {
             let e = nlang_parser::parse_stored_expr(&src).ok()?;
             let mut c = self.eval_context();
@@ -1405,7 +1427,7 @@ impl Ouroboros {
             (back.content_hash() == held).then_some(e)
         })
         .or_else(|| {
-            if prints_in_part(&full) {
+            if !answered || prints_in_part(&full) {
                 return None;
             }
             // Q-177: an arrow that binds nothing prints back as written.
@@ -1419,6 +1441,20 @@ impl Ouroboros {
                 || one_durable_value(&without_empty_frames(&back), &without_empty_frames(&full)))
             .then_some(e)
         })
+    }
+
+    /// Q-192: some field of `v`, or a function it holds once it is applied,
+    /// does an effect.
+    fn may_do_an_effect(&self, v: &Value, ctx: &EvalContext) -> bool {
+        match v {
+            Value::Thunk { expr, effect, .. } => !effect.is_pure() || !self.called(expr, ctx).is_pure(),
+            Value::Combo(c) => {
+                !c.effect.is_pure()
+                    || [&c.data, &c.rules, &c.types, &c.meta, &c.local].iter().any(|a| a.values().any(|x| self.may_do_an_effect(x, ctx)))
+            }
+            Value::Union(ms) => ms.iter().any(|x| self.may_do_an_effect(x, ctx)),
+            _ => false,
+        }
     }
 
     /// One coordinate of two universe writes. Neither side reads the
@@ -2771,7 +2807,7 @@ impl Ouroboros {
                     split_conjuncts(v, &mut parts);
                     parts.iter().any(|p| record_as_written(p) || matches!(p, Value::Combo(c) if plain_data(c)))
                 };
-                let names = crate::UNMETERED_MERGE.with(|c| c.get()) && !a_record(&va) && !a_record(&vb);
+                let names = !a_record(&va) && !a_record(&vb);
                 if !va_is_top
                     && !vb_is_top
                     && va != vb
@@ -3248,7 +3284,9 @@ impl Ouroboros {
                         let pend = is_pend(&cur);
                         *f = if pend {
                             let snap = snap.as_ref().expect("a pending field was seen");
-                            self.force(crate::value::rebind_to_met(snap, cur), ctx)
+                            // Q-192: the record it makes may hold others.
+                            let met = self.force(crate::value::rebind_to_met(snap, cur), ctx);
+                            if matches!(met, Value::Combo(_)) { self.settle_pending(met, ctx) } else { met }
                         } else if matches!(cur, Value::Combo(_)) {
                             self.settle_pending(cur, ctx)
                         } else { cur };
@@ -3781,6 +3819,19 @@ fn reads_unbound(v: &Value) -> bool {
     }
 }
 
+/// Q-192: `reads_unbound` of a field at any depth of records and lists, or of
+/// a side of a meet that waits there.
+fn holds_an_unbound_reader(v: &Value) -> bool {
+    match v {
+        Value::Combo(c) if plain_data(c) => c.data.values().any(holds_an_unbound_reader),
+        Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => {
+            closure[0].local.values().any(holds_an_unbound_reader)
+        }
+        Value::Thunk { .. } => reads_unbound(v),
+        _ => false,
+    }
+}
+
 /// Q-187: a union whose branches are records that are data, or atoms.
 fn union_of_data(v: &Value) -> bool {
     match v {
@@ -4136,6 +4187,22 @@ fn closed_reader(v: &Value) -> bool {
     match v {
         Value::Thunk { expr, .. } => in_expr(expr),
         Value::Combo(c) if plain_record(c) => c.data.values().any(|x| (c.closed && reads_a_name(x)) || closed_reader(x)),
+        _ => false,
+    }
+}
+
+/// Q-192: some code in `v`, at any depth, reads a name of the universe.
+pub(crate) fn reads_a_name_within(v: &Value) -> bool {
+    match v {
+        Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => {
+            closure[0].local.values().any(reads_a_name_within)
+        }
+        Value::Thunk { .. } => reads_a_name(v),
+        Value::Combo(c) => {
+            [&c.data, &c.types, &c.rules, &c.meta, &c.local].iter().any(|a| a.values().any(reads_a_name_within))
+                || c.pending_spreads.iter().any(reads_a_name_within)
+        }
+        Value::Union(bs) => bs.iter().any(reads_a_name_within),
         _ => false,
     }
 }
