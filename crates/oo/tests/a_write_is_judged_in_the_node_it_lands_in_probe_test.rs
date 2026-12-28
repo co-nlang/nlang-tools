@@ -9,6 +9,11 @@
 // The oracle needs no older engine: every write is taken or refused as the
 // same write with the names replaced by their value, and reads the same.
 //
+// AMENDED (R-1): r1-r5 also write into a `w` committed before the set
+// (`How::Beside`); r8 (lists), r9 (what is there reads `_`, or a name this set
+// writes), r10 (three writes no two of which clash) and r11 (spreads) are new. Read alone, the part of `w` the set holds has no `s`:
+// the write was not judged, and a clash was taken.
+//
 // Every `oo` here runs under a 3 GB address-space cap and a kill inside
 // the probe (90 s). The delivery may NOT edit this file.
 
@@ -156,6 +161,8 @@ enum How {
     Set,
     /// A commit after every write.
     Apart,
+    /// `w` is committed first; the writes are one working set beside it.
+    Beside,
 }
 
 /// What each write of `writes` into `w.y` is answered, and `_.w.y` after.
@@ -168,13 +175,13 @@ fn said(tag: &str, outer: &str, how: How, writes: &[&str], name: &str, value: &s
     let mut rc = 0;
     let mut all = vec![format!("w: {{ s: {value} }}")];
     all.extend(writes.iter().map(|w| if w.starts_with("w.") || w.starts_with("k:") { w.replace('$', name) } else { format!("w.y: {}", w.replace('$', name)) }));
-    for w in &all {
+    for (i, w) in all.iter().enumerate() {
         out.push(ws.evolve(w));
-        if how == How::Apart {
+        if how == How::Apart || how == How::Beside && i == 0 {
             ws.commit();
         }
     }
-    if how == How::Set {
+    if how != How::Apart {
         rc = ws.commit();
     }
     let r = ws.read("_.w.y");
@@ -191,8 +198,10 @@ fn as_the_number(probe: &str, names: &[&str], forms: &[&[&str]], follows: bool) 
     for form in forms {
         for name in names {
             for outer in OUTER {
-                for how in [How::Set, How::Apart] {
-                    cells.push((form.to_vec(), *name, *outer, how));
+                for how in [How::Set, How::Apart, How::Beside] {
+                    if how != How::Beside || ["s: 1", "zz: 1"].contains(outer) {
+                        cells.push((form.to_vec(), *name, *outer, how));
+                    }
                 }
             }
         }
@@ -323,7 +332,7 @@ fn r5_a_record_of_other_axes_only_keeps_them() {
         for name in ["s", "_.w.s", "s + 0"] {
             for other in ["{ m: 0 } | { m: 1 }", "{ m: 0 } | { m: s }", "{ m: 1 }"] {
                 for first in [true, false] {
-                    for how in [How::Set, How::Apart] {
+                    for how in [How::Set, How::Apart, How::Beside] {
                         cells.push((field, at, name, other, first, how));
                     }
                 }
@@ -380,6 +389,132 @@ fn r7_an_effect_not_done_yet_refuses_nothing() {
         }
         let r = ws.read("_.w.y.e");
         (!r.starts_with('"')).then_some(r)
+    });
+}
+
+/// A list clashes where its element does, and is taken when none does.
+#[test]
+fn r8_a_list_is_judged_by_its_elements() {
+    as_the_number(
+        "r8",
+        &["s", "_.w.s", "s + 0"],
+        &[
+            &["{ l: [$] }", "{ l: [2] }"],
+            &["{ l: [$] }", "{ l: [s + 1] }"],
+            &["{ l: [$] }", "{ l: [1 | 2] }"],
+            &["{ l: [$] }", "{ l: [20] }"],
+            &["{ l: [20] }", "{ l: [$] }"],
+            &["{ l: [2] }", "{ l: [$] }"],
+            &["{ l: [1, $] }", "{ l: [1, 2] }"],
+            &["{ l: [{ e: $ }] }", "{ l: [{ e: 2 }] }"],
+            &["{ e: $, l: [e] }", "{ l: [2] }"],
+            &["[$]", "[2]"],
+            &["[$]", "[20]"],
+        ],
+        false,
+    );
+}
+
+/// What is there reads `_`, or a name that only this set writes: it is
+/// written all the same, and clashes.
+#[test]
+fn r9_what_is_there_is_written_whatever_it_reads() {
+    as_the_number(
+        "r9",
+        NAMES,
+        &[
+            &["{ e: _, q: e }", "{ q: $, e: 1 }"],
+            &["{ e: _, q: e }", "{ q: $, e: 20 }"],
+            &["{ e: _, q: e }", "{ q: $ & 2 }"],
+            &["{ d: { e: _, q: e } }", "{ d: { q: _.w.s, e: 1 }, m: $ }"],
+        ],
+        false,
+    );
+    let mut cells = Vec::new();
+    for outer in OUTER {
+        for name in ["s", "^.s", "_.w.s"] {
+            for (last, clash) in [("w.y.e: 21", true), ("w.y.e: 20", false), ("w.y: { ...{ e: 21 } }", true)] {
+                cells.push((*outer, name, last, clash));
+            }
+        }
+    }
+    each("r9b", &cells, |i, (outer, name, last, clash)| {
+        let ws = Ws::new(&format!("r9b-{i}"));
+        for w in [*outer, "w: { k: 1 }", format!("w.y: {{ e: {name} }}").as_str()] {
+            ws.evolve(w);
+            ws.commit();
+        }
+        let got = (ws.evolve("w.s: 20"), ws.evolve(last), ws.commit(), ws.read("_.w.y"));
+        let want = (None, clash.then(|| "w.y.e".to_string()), 0, "{ e: 20 }".to_string());
+        (got != want).then(|| format!("got {got:?}"))
+    });
+    let mut cells = Vec::new();
+    for outer in ["zz: 1", "s: 1"] {
+        for name in ["s", "_.w.s", "s + 0"] {
+            for last in ["w.y: { l: [21] }", "w.y: { l: [s + 1] }", "w.y: { l: [@str] }"] {
+                cells.push((outer, name, last));
+            }
+        }
+    }
+    each("r9c", &cells, |i, (outer, name, last)| {
+        let ws = Ws::new(&format!("r9c-{i}"));
+        for w in [*outer, format!("w: {{ k: 1, y: {{ l: [{name}] }} }}").as_str()] {
+            ws.evolve(w);
+            ws.commit();
+        }
+        let got = (ws.evolve("w: { s: 20 }"), ws.evolve(last), ws.commit(), ws.read("_.w.y"));
+        let want = (None, Some("w.y.l.0".to_string()), 0, "{ l: [20] }".to_string());
+        (got != want).then(|| format!("got {got:?}"))
+    });
+}
+
+/// The committed, the set and the write each meet the others, and the three
+/// do not: there is nothing left, and the write is refused.
+#[test]
+fn r10_three_that_meet_two_by_two_are_judged_as_three() {
+    let mut cells = Vec::new();
+    for (at, open, close) in [("a", "", ""), ("w.y.e", "w.y.e: ", ""), ("w.y.e", "w: { y: { e: ", " } }"), ("w.y.l.0", "w: { y: { l: [", "] } }")] {
+        for one in ["1 | 9", "s | 9", "9 | (s + 0)"] {
+            for (last, clash) in [("9 | 2", true), ("9 | (s + 1)", true), ("9 | 1", false)] {
+                cells.push((at, open, close, one, last, clash));
+            }
+        }
+    }
+    each("r10", &cells, |i, (at, open, close, one, last, clash)| {
+        let ws = Ws::new(&format!("r10-{i}"));
+        let put = |v: &str| if open.is_empty() { format!("a: {v}") } else { format!("{open}{v}{close}") };
+        for w in ["s: 1", "w: { k: 1 }", &put("1 | 2 | 3")] {
+            ws.evolve(w);
+            ws.commit();
+        }
+        let got = (ws.evolve(&put(one)), ws.evolve(&put(last)), ws.commit(), ws.read(&format!("_.{at}")));
+        let want = (None, clash.then(|| at.to_string()), 0, "1".to_string());
+        (got != want).then(|| format!("got {got:?}"))
+    });
+}
+
+/// Spreads of one set beside a committed field that reads the same: nothing
+/// clashes, before the commit and after, whatever the name is outside.
+#[test]
+fn r11_spreads_of_a_set_meet_what_is_committed() {
+    let mut cells = Vec::new();
+    for outer in OUTER {
+        for first in ["{ e: s }", "{ e: _.w.s }", "{ e: _.w.s, q: e }", "{ e: @int }"] {
+            for one in ["{ ...{ e: 20 | 21 } }", "{ e: 20 | 21 }", "{ ...{ e: 20 | 21 }, m: s }"] {
+                for two in ["{ ...{ e: s } }", "{ ...{ e: _.w.s } }", "{ ...{ e: (x -> x + 0) (s) } }"] {
+                    cells.push((*outer, first, one, two));
+                }
+            }
+        }
+    }
+    each("r11", &cells, |i, (outer, first, one, two)| {
+        let ws = Ws::new(&format!("r11-{i}"));
+        for w in [*outer, "w: { s: 20 }", format!("w.y: {first}").as_str()] {
+            ws.evolve(w);
+            ws.commit();
+        }
+        let got = (ws.evolve(&format!("w.y: {one}")), ws.evolve(&format!("w.y: {two}")), ws.commit(), ws.read("_.w.y.e"));
+        (got != (None, None, 0, "20".to_string())).then(|| format!("got {got:?}"))
     });
 }
 
