@@ -585,7 +585,7 @@ const PINS: [(&str, &str); 17] = [
     ("a: [b.v]\nb: { v: c }\nc: [p]", "d45642b18dfe27f45e20dbe82b26a8ed8fabef359bcebb13e51ac3b4003f50e2"), // AMENDED 2026-12-18 for Q-185 (the store form): was aaaba44d29c52c4b0f34da7dec4154be3c329c084ae5400b1cc43ee40d2d3333
     ("a: { x: { y: p } }", "a3c41030c5e1d3251070863c5ebf91c0f7889356edb169e73e2af73e22bb2ec0"), // AMENDED 2026-12-18 for Q-185 (the store form): was a1d29c50f5ddd910dc8f501727ae6df5227c1116ab9176fd4660c14263547236
     ("a: [{ x: p }]", "697e114031590bba59c4493c08a278113a46646ebb96d1a8755fd2236a40bf79"), // AMENDED 2026-12-18 for Q-185 (ruling 5): a reader in a record in a list is stored as the reader; was 7ab7424e83d33dffceaf412f87247a0878306ca0c7fd0066f3dcb9fa0cdb477c
-    ("m: [@T]\n@T: { x: p }", "70123300f51b41977a2840cc53158a08611ac624873a6d5f9aa1ed67ebe06ae9"),
+    ("m: [@T]\n@T: { x: p }", "82ecba8369b672effcca537176d65294770aea21fa46fefa1b8b887ef5f80853"), // AMENDED 2026-12-28 for Q-192: was 7012…6ae9; below a type, code that reads a name is stored with its path
 ];
 
 /// R-1 — records with a field that carries `#io` itself, beside a field that
