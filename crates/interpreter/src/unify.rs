@@ -451,6 +451,11 @@ fn spread_may_wait(v: &Value) -> bool {
     effect.is_pure() && (!root.is_empty() || crate::eval::spread_free_names(expr, &Default::default()).iter().any(named))
 }
 
+/// Q-192 R-2: a spread that may wait, read in a node named by its path.
+fn waits_for_a_path(v: &Value) -> bool {
+    spread_may_wait(v) && matches!(v, Value::Thunk { closure, .. } if closure.iter().any(|f| crate::value::frame_path(f).is_some()))
+}
+
 /// Q-188: no field of `v` is code that does an effect when it is read. An
 /// answer already stored carries its label and does nothing again.
 fn nothing_left_to_do(v: &Value) -> bool {
@@ -831,7 +836,8 @@ impl Ouroboros {
                 // A closed pure union of records or atoms is its value, each
                 // cell of it (D110); a type or a range is a constraint and
                 // stays as written.
-                Some(b @ Value::Union(_)) if !read && union_of_data(&b) => {
+                // Q-192 R-2: not one a branch of which reads its own field.
+                Some(b @ Value::Union(_)) if !read && union_of_data(&b) && !matches!(&p, Value::Thunk { expr, .. } if reads_a_sibling(expr)) => {
                     let mut c = self.eval_context();
                     let b = crate::bookkeeping(|| self.force_each_cell(b, &mut c));
                     if crate::EFFECTS_SKIPPED.with(|c| c.get()) != skipped {
@@ -1781,7 +1787,41 @@ impl Ouroboros {
                     _ => None,
                 }
             };
-            if let (Some(Value::Combo(x)), Some(Value::Combo(y))) = (as_record(&a), as_record(&b)) {
+            // Q-192 R-2: `{ .. } & { .. }` written at once is one record too,
+            // as the same fields in one literal are.
+            let as_records = |v: &Value| -> Option<Value> {
+                if !matches!(v, Value::Thunk { expr, context: None, effect, .. }
+                    if effect.is_pure() && matches!(expr.kind, nlang_parser::ast::ExprKind::Meet(..)))
+                {
+                    return as_record(v);
+                }
+                let mut parts = Vec::new();
+                split_conjuncts(v, &mut parts);
+                if !parts.iter().all(|p| matches!(p, Value::Thunk { expr, .. }
+                    if matches!(expr.kind, nlang_parser::ast::ExprKind::Combo { closed: false, .. })))
+                {
+                    return None;
+                }
+                let mut met: Option<Value> = None;
+                for p in parts {
+                    let p = as_record(&p)?;
+                    if crate::universe::holds_an_effect_recipe(&p) || matches!(&p, Value::Combo(c) if !c.pending_spreads.is_empty()) {
+                        return None;
+                    }
+                    met = Some(match met {
+                        None => p,
+                        Some(m) => {
+                            let mut c = self.write_context().unwrap_or_else(|| self.eval_context());
+                            let level = crate::DEFER_RECIPES.with(|c| c.replace(2));
+                            let r = self.unify_internal(m, p, &mut c);
+                            crate::DEFER_RECIPES.with(|c| c.set(level));
+                            r
+                        }
+                    });
+                }
+                met.filter(|m| matches!(m, Value::Combo(_)))
+            };
+            if let (Some(Value::Combo(x)), Some(Value::Combo(y))) = (as_records(&a), as_records(&b)) {
                 // Each field a coordinate, as the root's fields are (Q-092).
                 // P2e: the readings wait in the met record, each name once.
                 let (mut x, mut y) = (x, y);
@@ -2760,6 +2800,14 @@ impl Ouroboros {
                         out.insert(key.clone(), x);
                         continue;
                     }
+                }
+                // Q-192 R-2: so is a record whose spread waits for this node:
+                // its source reads the node, which is not met yet.
+                let waits_beside = |t: &Value, x: &Value| is_written_top(t)
+                    && matches!(x, Value::Combo(m) if m.effect.is_pure() && !m.pending_spreads.is_empty() && m.pending_spreads.iter().all(waits_for_a_path));
+                if waits_beside(&vb, &va) || waits_beside(&va, &vb) {
+                    out.insert(key.clone(), if va_is_top { vb } else { va });
+                    continue;
                 }
                 // D118: the same field written once, read in two versions of
                 // the node being met, is one field; the met node reads it.
@@ -3805,7 +3853,8 @@ fn lists_a_reader(c: &ComboVal) -> bool {
 /// bind nothing here).
 fn reads_unbound(v: &Value) -> bool {
     match v {
-        Value::Thunk { expr, .. } if literal_spreads(expr) => true,
+        // Q-192 R-2: a literal here may read its own fields.
+        Value::Thunk { expr, .. } if literal_spreads(expr) || reads_a_sibling(expr) => true,
         Value::Combo(c) if !c.pending_spreads.is_empty() => true,
         Value::Thunk { expr, closure, .. } => crate::eval::names_read(expr, &std::collections::HashSet::new())
             .iter()
@@ -4042,10 +4091,88 @@ fn reads_from_above(expr: &nlang_parser::ast::Expr) -> bool {
     })
 }
 
+/// Q-192 R-2: a record literal, at any depth, one field of which reads another
+/// that a later write may narrow (`{ q: e, e: @int }`). Its own names are names
+/// of the node it is met into (D118). A field written as a value (`e: 1`), or
+/// as the name of one, is not narrowed: what reads it is worked out as before.
+fn reads_a_sibling(e: &nlang_parser::ast::Expr) -> bool {
+    use nlang_parser::ast::{ExprKind, Field, FieldKey, PathAnchor};
+    // The records of one `&` are one record.
+    fn conjuncts<'a>(e: &'a nlang_parser::ast::Expr, fields: &mut Vec<&'a Field>, rest: &mut Vec<&'a nlang_parser::ast::Expr>) {
+        match &e.kind {
+            ExprKind::Meet(a, b) => {
+                conjuncts(a, fields, rest);
+                conjuncts(b, fields, rest);
+            }
+            ExprKind::Combo { fields: f, .. } => fields.extend(f.iter()),
+            _ => rest.push(e),
+        }
+    }
+    match &e.kind {
+        ExprKind::Combo { .. } | ExprKind::Meet(..) => {
+            let (mut fields, mut rest) = (Vec::new(), Vec::new());
+            conjuncts(e, &mut fields, &mut rest);
+            if rest.into_iter().any(reads_a_sibling) {
+                return true;
+            }
+            let mut open: std::collections::HashMap<String, Option<&str>> = std::collections::HashMap::new();
+            let mut fixed: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for f in &fields {
+                let key = match &f.key {
+                    FieldKey::Named { prefix, name } => crate::value::in_its_axis(*prefix, name),
+                    FieldKey::Quoted(n) => n.trim().to_string(),
+                    FieldKey::Path(p) => match p.segments.first() {
+                        Some(s) => s.trim().to_string(),
+                        None => continue,
+                    },
+                    FieldKey::Pattern(_) => continue,
+                };
+                let value = match &f.value.kind {
+                    ExprKind::Atom(AtomKind::Int(_) | AtomKind::Float(_) | AtomKind::Str(_)) => true,
+                    ExprKind::Atom(AtomKind::Tag(t)) => t.trim() != "_",
+                    _ => false,
+                };
+                let of = match &f.value.kind {
+                    // `e.f: 1` writes one field of the record `e`.
+                    _ if matches!(&f.key, FieldKey::Path(p) if p.segments.len() > 1) => None,
+                    _ if value => {
+                        fixed.insert(key);
+                        continue;
+                    }
+                    ExprKind::Path(p) if p.anchor == PathAnchor::Bare && p.segments.len() == 1 => Some(p.segments[0].trim()),
+                    _ => None,
+                };
+                open.insert(key, of);
+            }
+            // A name of a field that is not open is as good as its value.
+            let is_open = |n: &str| {
+                let mut at = n;
+                for _ in 0..64 {
+                    match open.get(at) {
+                        None => return false,
+                        Some(None) => return true,
+                        Some(Some(next)) if fixed.contains(*next) && !open.contains_key(*next) => return false,
+                        Some(Some(next)) if open.contains_key(*next) => at = *next,
+                        Some(Some(_)) => return true,
+                    }
+                }
+                true
+            };
+            fields.iter().any(|f| {
+                crate::eval::names_read(&f.value, &std::collections::HashSet::new()).iter().any(|n| is_open(n))
+                    || reads_a_sibling(&f.value)
+            })
+        }
+        ExprKind::List(items) => items.iter().any(reads_a_sibling),
+        ExprKind::Join(a, b) => reads_a_sibling(a) || reads_a_sibling(b),
+        _ => false,
+    }
+}
+
 /// Q-190: `reads_a_node` for one piece of code.
 fn names_a_node(x: &Value, depth: usize) -> bool {
     let Value::Thunk { expr, closure, .. } = x else { return false };
-    if literal_spreads(expr) {
+    if literal_spreads(expr) || reads_a_sibling(expr) {
         return true;
     }
     closure.len() > depth
@@ -4106,7 +4233,12 @@ fn waits_on_a_node(v: &Value) -> bool {
             _ => a_side_reads_a_node(side),
         });
     }
-    matches!(expr.kind, nlang_parser::ast::ExprKind::Meet(..)) && names_a_node(v, 0)
+    match &expr.kind {
+        nlang_parser::ast::ExprKind::Meet(..) => names_a_node(v, 0),
+        // Q-192 R-2: a union, a branch of which reads its own field.
+        nlang_parser::ast::ExprKind::Join(..) => reads_a_sibling(expr),
+        _ => false,
+    }
 }
 
 /// Q-189: `%kind` says `#list`, worked out or still as written by hand.
@@ -4199,7 +4331,9 @@ pub(crate) fn reads_a_name_within(v: &Value) -> bool {
         Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => {
             closure[0].local.values().any(reads_a_name_within)
         }
-        Value::Thunk { .. } => reads_a_name(v),
+        // Q-192 R-2: a literal binds the names of its own fields; the code in
+        // it reads them in its node all the same.
+        Value::Thunk { expr, .. } => reads_a_name(v) || reads_a_sibling(expr),
         Value::Combo(c) => {
             [&c.data, &c.types, &c.rules, &c.meta, &c.local].iter().any(|a| a.values().any(reads_a_name_within))
                 || c.pending_spreads.iter().any(reads_a_name_within)

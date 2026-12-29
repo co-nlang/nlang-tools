@@ -6777,10 +6777,24 @@ impl Ouroboros {
             Some(s) => Some(Value::Combo((**s).clone())),
             None => None,
         };
+        // Q-192 R-2: a node held as a meet waiting for the node above it is the
+        // record that meet makes, not an empty one.
+        let mut made = |v: Value| match &v {
+            Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => self.force(v, ctx),
+            _ => v,
+        };
+        let from_root = made(from_root);
+        let from_staged = from_staged.map(&mut made);
         let mut out = match from_root {
             Value::Combo(c) => c,
             _ => ComboVal::default(),
         };
+        // Q-192 R-2: the set's node may be HEAD's with the set met in already:
+        // it is the node then. Met with HEAD's once more, a field written
+        // once reads in two nodes, one without what the set wrote.
+        if matches!(&from_staged, Some(Value::Combo(s)) if out.node_id != 0 && s.merged_from.contains(&out.node_id)) {
+            out = ComboVal::default();
+        }
         if let Some(Value::Combo(s)) = from_staged {
             for (o, w) in [
                 (&mut out.data, &s.data),
