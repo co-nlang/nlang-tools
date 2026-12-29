@@ -4463,6 +4463,8 @@ impl Ouroboros {
                 let rules_dispatch = matches!(c.get_field("%rules"), Some(Value::Combo(_)))
                     && (WALK_KEPT.with(|k| k.borrow().is_some()) || ROOT_SPREAD.with(|r| r.get()));
                 if let (Value::Combo(ref ac), false) = (&arg, rules_dispatch) {
+                    // Q-192 R-1: a field is read in the record it is taken from.
+                    let node = std::sync::Arc::new(ac.clone());
                     for (k, v) in &ac.fields() {
                         if k.starts_with('%') {
                             continue;
@@ -4470,7 +4472,7 @@ impl Ouroboros {
                         if k.parse::<usize>().is_ok() {
                             continue;
                         }
-                        let forced = self.force(v.clone(), ctx);
+                        let forced = self.force(crate::value::rebind_shared(&node, v.clone()), ctx);
                         nf.insert(k.clone(), forced);
                     }
                 }
@@ -4614,6 +4616,12 @@ impl Ouroboros {
     pub fn eval_observed(&self, expr: &Expr, ctx: &mut EvalContext) -> Value {
         let v = self.eval(expr, ctx);
         self.force_recursive(v, ctx)
+    }
+
+    /// Q-192 R-1: `force` for a builtin: it takes the fields of a record one
+    /// by one, and each is read in the record it is taken from.
+    pub(crate) fn force_to_take(&self, val: Value, ctx: &mut EvalContext) -> Value {
+        crate::value::with_fields_read_on_it(self.force(val, ctx))
     }
 
     pub fn force(&self, val: Value, ctx: &mut EvalContext) -> Value {
@@ -6697,7 +6705,7 @@ impl Ouroboros {
     /// A scope frame whose spreads have not landed yet answers from what
     /// the spreads bring in. A frame being expanded answers from its
     /// literal fields only.
-    fn scope_view(
+    pub(crate) fn scope_view(
         &self,
         frame: std::sync::Arc<ComboVal>,
         ctx: &mut EvalContext,
@@ -7106,7 +7114,7 @@ impl Ouroboros {
                 let frame = if crate::value::frame_path(&frame).is_some() { self.scope_view(frame, ctx) } else { frame };
                 // Q-192: code found on the frame reads in it (D118), as a name does.
                 if hops < len {
-                    if let Some(seg) = path.segments.first().map(|s| s.trim()).filter(|s| !s.starts_with(['~', '%'])) {
+                    if let Some(seg) = path.segments.first().map(|s| s.trim()).filter(|s| !s.starts_with('~')) {
                         if let Some(v @ Value::Thunk { .. }) = frame.get_field(seg) {
                             let mut v = crate::value::rebind_to_met(&frame, v.clone());
                             if let Value::Thunk { closure, .. } = &mut v {
@@ -8083,6 +8091,11 @@ impl Ouroboros {
             ctx.cycle_chain.push(name.to_string());
         }
         let val = match &frame {
+            // Q-192 R-1: a path frame stands for the node as it is met now.
+            Some(f) if crate::value::frame_path(f).is_some() => {
+                let node = self.scope_view(f.clone(), ctx);
+                crate::value::rebind_shared(&node, val)
+            }
             Some(f) => crate::value::rebind_to_met(f, val),
             None => val,
         };

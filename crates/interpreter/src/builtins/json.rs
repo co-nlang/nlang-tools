@@ -160,7 +160,7 @@ pub fn register_json_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            if let Value::Atom(AtomKind::Str(s), _, _) = oo.force(v, ctx).collapse() {
+            if let Value::Atom(AtomKind::Str(s), _, _) = oo.force_to_take(v, ctx).collapse() {
                 // Q-114: as deep as the text is; past the depth a value may
                 // have, the horizon — not `#none`, which says "not JSON".
                 if let Some(h) = super::text_too_deep(json_nesting(s), ctx) {
@@ -204,8 +204,8 @@ pub fn register_json_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vk), Some(vv)) = (c.get_field("0"), c.get_field("1")) {
-                    let fk = oo.force(vk.clone(), ctx);
-                    let fv = oo.force(vv.clone(), ctx);
+                    let fk = oo.force_to_take(vk.clone(), ctx);
+                    let fv = oo.force_to_take(vv.clone(), ctx);
                     if let Value::Atom(AtomKind::Str(key), _, _) = fk.collapse() {
                         if key.starts_with('%') {
                             return Value::Atom(
@@ -245,7 +245,7 @@ pub fn register_json_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Combo(ref cv) = forced.collapse() {
                 let mut res = IndexMap::new();
                 let mut i = 0usize;

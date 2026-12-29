@@ -3409,6 +3409,8 @@ fn defines_one_of(c: &ComboVal, free: &std::collections::HashSet<String>) -> boo
     [(&c.data, ""), (&c.types, "@"), (&c.rules, "/"), (&c.local, "~")].iter().any(|(axis, prefix)| {
         free.iter().any(|n| axis.contains_key(n) || n.strip_prefix(prefix).is_some_and(|k| axis.contains_key(k)))
     })
+        // Q-192 R-1: `%y` is a name of the node like the others; `y` is not it.
+        || free.iter().any(|n| n.strip_prefix('%').is_some_and(|k| c.meta.contains_key(k)))
 }
 
 /// D118: two lazy fields that are one written field: the same source, read
@@ -4029,7 +4031,7 @@ fn record_as_written(v: &Value) -> bool {
 /// field. Met now it would be what they are at this moment. A record or list
 /// written there is met field by field instead.
 fn waits_above(v: &Value, names: bool) -> bool {
-    matches!(v, Value::Thunk { expr, context: None, effect, .. }
+    matches!(v, Value::Thunk { expr, effect, .. }
         if !record_as_written(v) && (reads_from_above(expr) || (names && effect.is_pure() && reads_a_name(v))))
 }
 

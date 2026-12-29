@@ -26,7 +26,7 @@ pub fn get_at_path(
     match val {
         Value::Combo(c) => {
             let field = c.get_field(&path[0])?;
-            let next = oo.force(field.clone(), ctx);
+            let next = oo.force_to_take(field.clone(), ctx);
             get_at_path(&next, &path[1..], oo, ctx)
         }
         _ => None,
@@ -61,7 +61,7 @@ fn extract_list_items(list: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Ve
         let mut items = Vec::new();
         for i in 0u32.. {
             if let Some(v) = c.get_field(&i.to_string()) {
-                items.push(oo.force(v.clone(), ctx));
+                items.push(oo.force_to_take(v.clone(), ctx));
             } else {
                 break;
             }
@@ -109,11 +109,11 @@ pub fn register_query_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return BottomCause::Conflict.into(),
             };
             let val = match c.get_field("0") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let path_str = match c.get_field("1").or_else(|| c.get_field("path")) {
-                Some(v) => oo.force(v.clone(), ctx).to_string_plain(),
+                Some(v) => oo.force_to_take(v.clone(), ctx).to_string_plain(),
                 None => return val,
             };
             let segments = parse_path(&path_str);
@@ -141,7 +141,7 @@ pub fn register_query_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 None => return Value::Top,
             };
             let list_val = match c.get_field("1") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return Value::Top,
             };
             if !oo.is_list(&list_val, ctx) {
@@ -175,11 +175,11 @@ pub fn register_query_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return BottomCause::Conflict.into(),
             };
             let combo_val = match c.get_field("0") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let key_list_val = match c.get_field("1") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let keys: Vec<String> = extract_list_items(&key_list_val, oo, ctx)
@@ -216,11 +216,11 @@ pub fn register_query_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return BottomCause::Conflict.into(),
             };
             let a = match c.get_field("0") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let b = match c.get_field("1") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             deep_merge_values(a, b, oo, ctx)

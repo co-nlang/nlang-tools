@@ -58,7 +58,7 @@ pub fn register_io_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            if let Value::Atom(AtomKind::Str(path), _, _) = oo.force(v, ctx).collapse() {
+            if let Value::Atom(AtomKind::Str(path), _, _) = oo.force_to_take(v, ctx).collapse() {
                 if crosses_store_boundary(path.as_str()) {
                     return store_boundary_refusal(path.as_str());
                 }
@@ -80,8 +80,8 @@ pub fn register_io_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vp), Some(vc)) = (c.get_field("0"), c.get_field("1")) {
-                    let fp = oo.force(vp.clone(), ctx);
-                    let fc = oo.force(vc.clone(), ctx);
+                    let fp = oo.force_to_take(vp.clone(), ctx);
+                    let fc = oo.force_to_take(vc.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Str(path), _, _),
                         Value::Atom(AtomKind::Str(content), _, _),
@@ -116,7 +116,7 @@ pub fn register_io_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            if let Value::Atom(AtomKind::Str(path), _, _) = oo.force(v, ctx).collapse() {
+            if let Value::Atom(AtomKind::Str(path), _, _) = oo.force_to_take(v, ctx).collapse() {
                 if crosses_store_boundary(path.as_str()) {
                     return store_boundary_refusal(path.as_str());
                 }
@@ -139,8 +139,8 @@ pub fn register_io_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vp), Some(vc)) = (c.get_field("0"), c.get_field("1")) {
-                    let fp = oo.force(vp.clone(), ctx);
-                    let fc = oo.force(vc.clone(), ctx);
+                    let fp = oo.force_to_take(vp.clone(), ctx);
+                    let fc = oo.force_to_take(vc.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Str(path), _, _),
                         Value::Atom(AtomKind::Str(content), _, _),

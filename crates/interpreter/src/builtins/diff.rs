@@ -117,7 +117,7 @@ fn extract_list_items(list: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Ve
         let mut items = Vec::new();
         for i in 0u32.. {
             if let Some(v) = c.get_field(&i.to_string()) {
-                items.push(oo.force(v.clone(), ctx));
+                items.push(oo.force_to_take(v.clone(), ctx));
             } else {
                 break;
             }
@@ -146,11 +146,11 @@ pub fn register_diff_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return BottomCause::Conflict.into(),
             };
             let a = match c.get_field("0") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let b = match c.get_field("1") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let mut entries = Vec::new();
@@ -168,23 +168,23 @@ pub fn register_diff_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return BottomCause::Conflict.into(),
             };
             let mut val = match c.get_field("0") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let diff_list = match c.get_field("1") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let entries = extract_list_items(&diff_list, oo, ctx);
             for entry in entries {
-                let entry = oo.force(entry, ctx);
+                let entry = oo.force_to_take(entry, ctx);
                 if let Value::Combo(ref ec) = entry {
                     let path_str = match ec.get_field("path") {
-                        Some(p) => oo.force(p.clone(), ctx).to_string_plain(),
+                        Some(p) => oo.force_to_take(p.clone(), ctx).to_string_plain(),
                         None => continue,
                     };
                     let new_val = match ec.get_field("to") {
-                        Some(v) => oo.force(v.clone(), ctx),
+                        Some(v) => oo.force_to_take(v.clone(), ctx),
                         None => continue,
                     };
                     let segments = parse_path(&path_str);
@@ -204,11 +204,11 @@ pub fn register_diff_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return BottomCause::Conflict.into(),
             };
             let a = match c.get_field("0") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let b = match c.get_field("1") {
-                Some(v) => oo.force(v.clone(), ctx),
+                Some(v) => oo.force_to_take(v.clone(), ctx),
                 None => return BottomCause::Conflict.into(),
             };
             let merged = deep_merge_values(a, b, oo, ctx);

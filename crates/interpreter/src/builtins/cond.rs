@@ -12,7 +12,7 @@ pub fn register_cond_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 if let (Some(cond), Some(then_b), Some(else_b)) =
                     (c.get_field("0"), c.get_field("1"), c.get_field("2"))
                 {
-                    let fc = oo.force(cond.clone(), ctx);
+                    let fc = oo.force_to_take(cond.clone(), ctx);
                     if let Value::Atom(AtomKind::Tag(ref t), ce, _) = fc.collapse() {
                         let branch = if t.trim_start_matches('#') == "true" {
                             then_b
@@ -40,17 +40,17 @@ pub fn register_cond_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let farg = oo.force(target, ctx);
+            let farg = oo.force_to_take(target, ctx);
             if let Value::Combo(ref cv) = farg.collapse() {
                 if oo.is_list(&farg, ctx) {
                     for (_k, pair_v) in &cv.fields() {
                         if _k.parse::<usize>().is_ok() {
-                            let fpair = oo.force(pair_v.clone(), ctx);
+                            let fpair = oo.force_to_take(pair_v.clone(), ctx);
                             if let Value::Combo(ref pc) = fpair.collapse() {
                                 if let (Some(cond_m), Some(action_m)) =
                                     (pc.get_field("0"), pc.get_field("1"))
                                 {
-                                    let fc = oo.force(cond_m.clone(), ctx);
+                                    let fc = oo.force_to_take(cond_m.clone(), ctx);
                                     if let Value::Atom(AtomKind::Tag(ref t), ce, _) = fc.collapse()
                                     {
                                         if t.trim_start_matches('#') == "true" {
@@ -77,12 +77,12 @@ pub fn register_cond_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(val_v), Some(pats_v)) = (c.get_field("0"), c.get_field("1")) {
-                    let val = oo.force(val_v.clone(), ctx);
-                    let pats = oo.force(pats_v.clone(), ctx);
+                    let val = oo.force_to_take(val_v.clone(), ctx);
+                    let pats = oo.force_to_take(pats_v.clone(), ctx);
                     if let Value::Combo(ref pc) = pats.collapse() {
                         let mut i = 0usize;
                         while let Some(pair_v) = pc.get_field(&i.to_string()) {
-                            let pair = oo.force(pair_v.clone(), ctx);
+                            let pair = oo.force_to_take(pair_v.clone(), ctx);
                             if let Value::Combo(ref pair_c) = pair.collapse() {
                                 if let (Some(pat), Some(action)) =
                                     (pair_c.get_field("0"), pair_c.get_field("1"))

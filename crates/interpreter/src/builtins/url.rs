@@ -59,7 +59,7 @@ fn extract_str_arg(v: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Option<S
     match v {
         Value::Atom(AtomKind::Str(s), _, _) => Some(s.clone()),
         Value::Combo(c) => match c.get_field("0") {
-            Some(v) => match oo.force(v.clone(), ctx) {
+            Some(v) => match oo.force_to_take(v.clone(), ctx) {
                 Value::Atom(AtomKind::Str(s), _, _) => Some(s),
                 _ => None,
             },
@@ -73,7 +73,7 @@ pub fn register_url_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "url.parse".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return conflict(),
@@ -106,7 +106,7 @@ pub fn register_url_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "url.encode".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return conflict(),
@@ -118,7 +118,7 @@ pub fn register_url_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "url.decode".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return conflict(),
@@ -135,10 +135,10 @@ pub fn register_url_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 _ => return conflict(),
             };
             let base_s =
-                extract_str(&oo.force(c.get_field("0").cloned().unwrap_or(Value::Top), ctx))
+                extract_str(&oo.force_to_take(c.get_field("0").cloned().unwrap_or(Value::Top), ctx))
                     .unwrap_or_default();
             let rel_s =
-                extract_str(&oo.force(c.get_field("1").cloned().unwrap_or(Value::Top), ctx))
+                extract_str(&oo.force_to_take(c.get_field("1").cloned().unwrap_or(Value::Top), ctx))
                     .unwrap_or_default();
             match ::url::Url::parse(&base_s).and_then(|base| base.join(&rel_s)) {
                 Ok(u) => str_atom(u.as_str()),
@@ -154,7 +154,7 @@ pub fn register_url_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "url.query_params".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return conflict(),

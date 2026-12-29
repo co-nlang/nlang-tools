@@ -1367,9 +1367,17 @@ impl Ouroboros {
     /// in the holder — including names other spreads bring in. Each source
     /// is forced once with the holder as its innermost frame; a source that
     /// finds nothing yet is retried against what has landed so far.
-    fn expand_combo_pending_inner(&self, c: ComboVal, ctx: &mut EvalContext) -> Value {
+    fn expand_combo_pending_inner(&self, mut c: ComboVal, ctx: &mut EvalContext) -> Value {
         if c.pending_spreads.is_empty() {
             return Value::Combo(c);
+        }
+        // Q-192 R-1: a record read back from the store is a node as well: what
+        // the sources bring reads in what it is met into (D118). The empty
+        // holder of a spread written at the root is none: its fields land in
+        // the root, and are stored as they are when written there.
+        let at_the_root = crate::ROOT_SPREAD.with(|r| r.get()) && c.field_keys().is_empty() && c.local.is_empty();
+        if c.node_id == 0 && !at_the_root {
+            c.node_id = crate::value::fresh_node_id();
         }
         let spreads = c.pending_spreads.clone();
         let holder = std::sync::Arc::new(c.clone());
@@ -1570,7 +1578,9 @@ impl Ouroboros {
             c.effect = c.effect.union(val.effect());
             match val {
                 Value::Combo(ref cv) => {
+                    let node = std::sync::Arc::new(cv.clone());
                     for (k, v) in cv.fields() {
+                        let v = crate::value::rebind_shared(&node, v);
                         if let Some(existing) = c.get_field(&k).cloned() {
                             let merged = self.meet_in_a_literal(existing, v, ctx);
                             c.insert_field(&k, merged);

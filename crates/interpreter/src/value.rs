@@ -1668,6 +1668,20 @@ pub(crate) fn found_on(closure: &mut Vec<Arc<ComboVal>>, f: &Arc<ComboVal>) {
     }
 }
 
+/// Q-192 R-1: a met record handed to a reader that takes its fields one by
+/// one (a builtin): each field is read in the record.
+pub(crate) fn with_fields_read_on_it(v: Value) -> Value {
+    let Value::Combo(mut c) = v else { return v };
+    if c.merged_from.is_empty() {
+        return Value::Combo(c);
+    }
+    let node = Arc::new(c.clone());
+    for (_, fv) in c.data.iter_mut() {
+        *fv = rebind_shared(&node, std::mem::replace(fv, Value::Top));
+    }
+    Value::Combo(c)
+}
+
 pub fn is_meet_frame(f: &ComboVal) -> bool {
     f.local.contains_key(MEET_L) && f.local.contains_key(MEET_R)
 }
@@ -1678,6 +1692,31 @@ pub fn is_meet_frame(f: &ComboVal) -> bool {
 /// values (Q2). Nothing stored changes.
 pub fn rebind_to_met(c: &ComboVal, v: Value) -> Value {
     rebind_in(c, v, &mut Vec::new())
+}
+
+thread_local! {
+    /// Q-192 R-1: the views of the nodes last read into, for `rebind_shared`.
+    static NODE_VIEWS: std::cell::RefCell<Vec<(Arc<ComboVal>, MetViews)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Q-192 R-1: `rebind_to_met` for a node many records are read into: M
+/// spreads in a record of M fields share its views, not M views of M fields.
+pub(crate) fn rebind_shared(c: &Arc<ComboVal>, v: Value) -> Value {
+    if c.merged_from.is_empty() {
+        return v;
+    }
+    let mut kept = NODE_VIEWS.with(|n| std::mem::take(&mut *n.borrow_mut()));
+    let mut entry = match kept.iter().position(|(n, _)| Arc::ptr_eq(n, c)) {
+        Some(i) => kept.remove(i),
+        None => (Arc::clone(c), Vec::new()),
+    };
+    let v = rebind_in(c, v, &mut entry.1);
+    if !entry.1.is_empty() {
+        kept.insert(0, entry);
+        kept.truncate(4);
+    }
+    NODE_VIEWS.with(|n| *n.borrow_mut() = kept);
+    v
 }
 
 /// The views of a met node, one per set of declared private keys. The

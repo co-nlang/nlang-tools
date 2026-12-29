@@ -37,7 +37,7 @@ pub fn register_env_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Atom(AtomKind::Str(name), _, _) = forced.collapse() {
                 return match std::env::var(name.as_str()) {
                     Ok(val) => Value::Atom(AtomKind::Str(val), EffectTag::IO, None),

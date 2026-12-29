@@ -196,7 +196,7 @@ fn extract_str_arg(v: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Option<S
     match v {
         Value::Atom(AtomKind::Str(s), _, _) => Some(s.clone()),
         Value::Combo(c) => match c.get_field("0") {
-            Some(v) => match oo.force(v.clone(), ctx) {
+            Some(v) => match oo.force_to_take(v.clone(), ctx) {
                 Value::Atom(AtomKind::Str(s), _, _) => Some(s),
                 _ => None,
             },
@@ -210,7 +210,7 @@ pub fn register_toml_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "toml.parse".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return conflict(),
@@ -234,7 +234,7 @@ pub fn register_toml_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "toml.stringify".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let target = match &v {
                 Value::Combo(c) => match c.get_field("0") {
                     Some(inner) => inner.clone(),
