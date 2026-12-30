@@ -951,7 +951,10 @@ impl Ouroboros {
             let mut vals = unions;
             let mut reading: Option<ComboVal> = None;
             if let Some(Value::Combo(m)) = merged.take() {
-                let (d, r) = split_reading(&m);
+                let (mut d, mut r) = split_reading(&m);
+                if !d.data.is_empty() && holds_a_field(&r) {
+                    both_declare(&mut d, &mut r);
+                }
                 if !d.data.is_empty() {
                     vals.push(Value::Combo(d));
                 }
@@ -2558,6 +2561,8 @@ impl Ouroboros {
             m.extend(from.iter().copied());
             d
         });
+        // D144: a closed record is ⊥ whole where a meet makes a conflict in it.
+        let sealed = ((a.closed || b.closed) && !crate::UNMETERED_MERGE.with(|c| c.get())).then(|| (a.clone(), b.clone()));
         SETTLE.with(|t| t.borrow_mut().push(Vec::new()));
         // Q-155: what of the meet is a name's record.
         let read_as = if a.read_as.is_some() || b.read_as.is_some() { crate::value::read_as_met(&a, &b) } else { None };
@@ -2601,10 +2606,54 @@ impl Ouroboros {
                         }
                     }
                 }
+                if let Some(b) = sealed.and_then(|(x, y)| self.conflict_made_sealed(&x, &y, &c, ctx)) {
+                    return Value::Bottom(Box::new(b));
+                }
                 Value::Combo(c)
             }
             other => other,
         }
+    }
+
+    /// D144: the fields of a closed record wait for the node, so a conflict
+    /// between them can come of a meet that writes neither. The record is ⊥
+    /// whole, as when both were values (D117); one written in it is its own.
+    fn conflict_made_sealed(&self, a: &ComboVal, b: &ComboVal, met: &ComboVal, ctx: &mut EvalContext) -> Option<BottomDetail> {
+        fn sealed_bottom(v: &Value) -> Option<BottomDetail> {
+            match v {
+                Value::Bottom(d) => Some((**d).clone()),
+                Value::Combo(c) if c.closed => c.data.iter().find_map(|(k, x)| {
+                    sealed_bottom(x).map(|mut d| {
+                        d.path = Some(d.path.map(|p| format!("{k}.{p}")).unwrap_or_else(|| k.clone()));
+                        d
+                    })
+                }),
+                _ => None,
+            }
+        }
+        // Only what two writes left for the node can clash there.
+        fn holds_a_pending_meet(v: &Value) -> bool {
+            match v {
+                Value::Thunk { closure, .. } => closure.first().is_some_and(|f| crate::value::is_meet_frame(f)),
+                Value::Combo(c) if c.closed => c.data.values().any(holds_a_pending_meet),
+                _ => false,
+            }
+        }
+        for (k, v) in met.data.iter() {
+            if !holds_a_pending_meet(v) {
+                continue;
+            }
+            let read = |c: &ComboVal, v: &Value, ctx: &mut EvalContext| {
+                crate::bookkeeping(|| self.force_recursive(crate::value::rebind_to_met(c, v.clone()), ctx))
+            };
+            let Some(mut d) = sealed_bottom(&read(met, v, ctx)) else { continue };
+            if [a, b].iter().any(|s| s.data.get(k).is_some_and(|x| sealed_bottom(&read(s, x, ctx)).is_some())) {
+                continue;
+            }
+            d.path = Some(d.path.map(|p| format!("{k}.{p}")).unwrap_or_else(|| k.clone()));
+            return Some(d);
+        }
+        None
     }
 
     fn unify_combo_inner(&self, a: ComboVal, b: ComboVal, ctx: &mut EvalContext) -> Value {
@@ -2793,8 +2842,12 @@ impl Ouroboros {
                 // root) meet at once: the root is the met node (D110).
                 // Q-190 R-5: `x & _` is x, as written: worked out to meet it,
                 // `x` would be what its names are at this moment.
-                if crate::UNMETERED_MERGE.with(|c| c.get()) {
-                    let top_beside = |t: &Value, x: &Value| is_written_top(t) && matches!(x, Value::Thunk { context: None, .. });
+                // D144: in an expression as well: a closed record brings `_`.
+                {
+                    let stored = crate::UNMETERED_MERGE.with(|c| c.get());
+                    let top_beside = |t: &Value, x: &Value| {
+                        is_written_top(t) && matches!(x, Value::Thunk { context: None, effect, .. } if stored || effect.is_pure())
+                    };
                     let kept = if top_beside(&vb, &va) { Some(va.clone()) } else if top_beside(&va, &vb) { Some(vb.clone()) } else { None };
                     if let Some(x) = kept {
                         out.insert(key.clone(), x);
@@ -3765,6 +3818,136 @@ fn holds_a_field(c: &ComboVal) -> bool {
     !c.data.is_empty() || !c.pending_spreads.is_empty() || other_axes(c)
 }
 
+/// D144: a field of the closed record `node` that a later write into the
+/// record may still change: it does no effect and reads the record it is in.
+fn waits_in_its_record(f: &Value, node: &ComboVal) -> bool {
+    let Value::Thunk { expr, effect, .. } = f else { return false };
+    effect.is_pure() && (reads_name_in(f, node) || reads_its_own(expr) || reads_from_above(expr))
+}
+
+/// D144: a record written in this code, at any depth, reads a field of its
+/// own, or may read one a spread or a name met with it brings. Unlike
+/// `reads_a_sibling`, a field written as a value counts, and what `&` and the
+/// branches of `|` put together is one record.
+fn reads_its_own(e: &nlang_parser::ast::Expr) -> bool {
+    use nlang_parser::ast::{ExprKind, Field, FieldKey};
+    fn parts<'a>(e: &'a nlang_parser::ast::Expr, fields: &mut Vec<&'a Field>, rest: &mut Vec<&'a nlang_parser::ast::Expr>) {
+        match &e.kind {
+            ExprKind::Meet(a, b) | ExprKind::Join(a, b) => {
+                parts(a, fields, rest);
+                parts(b, fields, rest);
+            }
+            ExprKind::Combo { fields: f, .. } => fields.extend(f.iter()),
+            ExprKind::Atom(_) => {}
+            _ => rest.push(e),
+        }
+    }
+    match &e.kind {
+        ExprKind::Combo { .. } | ExprKind::Meet(..) | ExprKind::Join(..) => {
+            let (mut fields, mut rest) = (Vec::new(), Vec::new());
+            parts(e, &mut fields, &mut rest);
+            let mut keys = std::collections::HashSet::new();
+            let mut brought = !rest.is_empty();
+            for f in &fields {
+                match &f.key {
+                    FieldKey::Quoted(k) if k == "..." => brought = true,
+                    FieldKey::Named { prefix, name } => {
+                        keys.insert(crate::value::in_its_axis(*prefix, name));
+                    }
+                    FieldKey::Quoted(n) => {
+                        keys.insert(n.trim().to_string());
+                    }
+                    FieldKey::Path(p) => keys.extend(p.segments.first().map(|s| s.trim().to_string())),
+                    FieldKey::Pattern(_) => {}
+                }
+            }
+            rest.into_iter().any(reads_its_own)
+                || fields.iter().any(|f| {
+                    let names = crate::eval::names_read(&f.value, &std::collections::HashSet::new());
+                    (brought && !names.is_empty()) || names.iter().any(|n| keys.contains(n)) || reads_its_own(&f.value)
+                })
+        }
+        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().any(reads_its_own),
+        _ => false,
+    }
+}
+
+/// D144: takes out of a closed record the fields that wait for its node;
+/// gives the record as it was written, when there is one.
+pub(crate) fn set_waiting_apart(c: &mut ComboVal) -> Option<ComboVal> {
+    let w = c.clone();
+    let mut any = false;
+    for (from, to) in [
+        (&w.data, &mut c.data),
+        (&w.types, &mut c.types),
+        (&w.rules, &mut c.rules),
+        (&w.meta, &mut c.meta),
+        (&w.local, &mut c.local),
+    ] {
+        for (k, f) in from.iter() {
+            if waits_in_its_record(f, &w) {
+                to.shift_remove(k);
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    *c.cache_id.write().unwrap() = None;
+    Some(w)
+}
+
+/// D144: a field set apart that reads one worked out with an effect.
+pub(crate) fn next_beside_an_effect(c: &ComboVal, w: &ComboVal) -> Option<(String, Value)> {
+    let did: std::collections::HashSet<&String> = c.data.iter().filter(|(_, v)| !v.effect().is_pure()).map(|(k, _)| k).collect();
+    if did.is_empty() {
+        return None;
+    }
+    w.data.iter().filter(|(k, _)| !c.data.contains_key(*k)).find_map(|(k, f)| {
+        let mut free = std::collections::HashSet::new();
+        read_names(f, &mut free);
+        free.iter().any(|n| did.contains(n)).then(|| (k.clone(), f.clone()))
+    })
+}
+
+/// D144: puts them back where they were, in the node they were written in.
+pub(crate) fn put_waiting_back(c: &mut ComboVal, w: ComboVal) {
+    let node = w.node_id;
+    for (from, to) in [
+        (w.data, &mut c.data),
+        (w.types, &mut c.types),
+        (w.rules, &mut c.rules),
+        (w.meta, &mut c.meta),
+        (w.local, &mut c.local),
+    ] {
+        let mut worked = std::mem::take(to);
+        for (k, f) in from {
+            let v = worked.shift_remove(&k).unwrap_or(f);
+            to.insert(k, v);
+        }
+        to.extend(worked);
+    }
+    c.node_id = node;
+    *c.cache_id.write().unwrap() = None;
+}
+
+/// D144: a closed record kept as two says in each which fields there are:
+/// one left out would be refused where the two meet.
+fn both_declare(d: &mut ComboVal, r: &mut ComboVal) {
+    if !d.closed {
+        return;
+    }
+    for k in r.data.keys() {
+        d.data.entry(k.clone()).or_insert(Value::Top);
+    }
+    for k in d.data.keys() {
+        r.data.entry(k.clone()).or_insert(Value::Top);
+    }
+    *d.cache_id.write().unwrap() = None;
+    *r.cache_id.write().unwrap() = None;
+}
+
 /// Q-187 R-1: a met record as two: the fields that read no name (data, at
 /// any depth of records) and the fields that read one or are a key two
 /// wrote differently (waiting for the node).
@@ -3796,8 +3979,11 @@ fn split_reading(c: &ComboVal) -> (ComboVal, ComboVal) {
     for (k, fv) in c.data.iter() {
         match fv {
             Value::Combo(inner) if plain_record(inner) => {
-                let (di, ri) = split_reading(inner);
+                let (mut di, mut ri) = split_reading(inner);
                 let reads = holds_a_field(&ri);
+                if reads && !di.data.is_empty() {
+                    both_declare(&mut di, &mut ri);
+                }
                 if !di.data.is_empty() || !reads {
                     d.data.insert(k.clone(), Value::Combo(di));
                 }
@@ -4163,7 +4349,8 @@ fn reads_a_sibling(e: &nlang_parser::ast::Expr) -> bool {
                     || reads_a_sibling(&f.value)
             })
         }
-        ExprKind::List(items) => items.iter().any(reads_a_sibling),
+        // D144: a tuple is a closed record; one in it reads its own names too.
+        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().any(reads_a_sibling),
         ExprKind::Join(a, b) => reads_a_sibling(a) || reads_a_sibling(b),
         _ => false,
     }

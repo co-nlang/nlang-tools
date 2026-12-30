@@ -2567,14 +2567,42 @@ impl Ouroboros {
                             Value::Combo(c) => c.node_id,
                             _ => 0,
                         };
+                        // D144: closed says which fields there are. One that
+                        // reads this record reads the node it lands in (D118),
+                        // as an open record's does: it is not worked out here.
                         crate::SOLIDIFYING.with(|s| s.borrow_mut().push(node));
+                        // What a spread brings are fields of it like the rest.
+                        res = match res {
+                            Value::Combo(c) if !c.pending_spreads.is_empty() => self.expand_combo_pending(c, ctx),
+                            other => other,
+                        };
+                        let written = match &mut res {
+                            Value::Combo(c) => crate::unify::set_waiting_apart(c),
+                            _ => None,
+                        };
                         res = self.force_recursive(res, ctx);
+                        // One that reads a field that did an effect is worked
+                        // out with it: read later, it would do it again.
+                        let written = match (&mut res, written) {
+                            (Value::Combo(c), Some(mut w)) => {
+                                while let Some((k, f)) = crate::unify::next_beside_an_effect(c, &w) {
+                                    let v = self.force_recursive(f, ctx);
+                                    w.data.shift_remove(&k);
+                                    c.data.insert(k, v);
+                                }
+                                Some(w)
+                            }
+                            (_, w) => w,
+                        };
                         crate::SOLIDIFYING.with(|s| {
                             s.borrow_mut().pop();
                         });
                         me = me.union(res.effect());
                         if let Value::Combo(ref mut cv) = res {
                             cv.effect = me;
+                            if let Some(w) = written {
+                                crate::unify::put_waiting_back(cv, w);
+                            }
                         }
                     }
                 }
