@@ -1829,11 +1829,13 @@ impl Ouroboros {
                 // P2e: the readings wait in the met record, each name once.
                 let (mut x, mut y) = (x, y);
                 let mut readings: Vec<Value> = Vec::new();
+                let mut declared: Vec<String> = Vec::new();
                 for side in [&mut x, &mut y] {
                     let whole = ComboVal { pending_spreads: Vec::new(), ..side.clone() };
                     let (keep, rest): (Vec<Value>, Vec<Value>) =
                         std::mem::take(&mut side.pending_spreads).into_iter().partition(|v| self.spread_waits(v, &whole, ctx));
                     side.pending_spreads = rest;
+                    declared.extend(declare_spread(side, &keep));
                     *side.cache_id.write().unwrap() = None;
                     for k in keep {
                         if !readings.iter().any(|r| same_spread(r, &k)) {
@@ -1846,6 +1848,7 @@ impl Ouroboros {
                 crate::DEFER_RECIPES.with(|c| c.set(level));
                 if let Value::Combo(m) = &mut r {
                     if !readings.is_empty() {
+                        undeclare(m, declared);
                         m.pending_spreads.extend(readings);
                         *m.cache_id.write().unwrap() = None;
                     }
@@ -2654,6 +2657,105 @@ impl Ouroboros {
             return Some(d);
         }
         None
+    }
+
+    /// D144: a field of a closed record that names or calls for a record: an
+    /// open one in what it comes to may still be given the names it reads, as
+    /// one written in place may (`reads_its_own`). Such a field waits as well.
+    /// `w` is the record as it was written, if some field of it waits already.
+    /// Asked beside the observation, it does no effect, spends nothing and
+    /// keeps nothing.
+    pub(crate) fn set_open_records_apart(&self, c: &mut ComboVal, w: Option<ComboVal>, ctx: &EvalContext) -> Option<ComboVal> {
+        let mut aside: Option<EvalContext> = None;
+        let mut open: Vec<(usize, String)> = Vec::new();
+        for (i, a) in [&c.data, &c.types, &c.rules, &c.meta, &c.local].iter().enumerate() {
+            for (k, f) in a.iter() {
+                let aside = aside.get_or_insert_with(|| EvalContext { memo_enabled: false, ..ctx.clone() });
+                if crate::asking(ctx.memo_enabled, || self.comes_to_an_open_reader(f, aside)) {
+                    open.push((i, k.clone()));
+                }
+            }
+        }
+        if open.is_empty() {
+            return w;
+        }
+        let whole = w.is_none().then(|| c.clone());
+        for (i, k) in open {
+            [&mut c.data, &mut c.types, &mut c.rules, &mut c.meta, &mut c.local][i].shift_remove(&k);
+        }
+        *c.cache_id.write().unwrap() = None;
+        w.or(whole)
+    }
+
+    /// Whether a name or a call in this code, not one inside a function, comes
+    /// to a record some field of which still reads a name its node may be
+    /// given. What a literal holds is asked, not the literal: it is written
+    /// here, and what it reads was asked of its text.
+    fn comes_to_an_open_reader(&self, f: &Value, ctx: &mut EvalContext) -> bool {
+        use nlang_parser::ast::{Expr, ExprKind};
+        fn leaves<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+            match &e.kind {
+                ExprKind::Combo { fields, .. } => fields.iter().for_each(|f| leaves(&f.value, out)),
+                ExprKind::List(xs) | ExprKind::Tuple(xs) => xs.iter().for_each(|x| leaves(x, out)),
+                ExprKind::Meet(a, b) | ExprKind::Join(a, b) => {
+                    leaves(a, out);
+                    leaves(b, out);
+                }
+                ExprKind::Atom(_) | ExprKind::Morphism { .. } => {}
+                _ => out.push(e),
+            }
+        }
+        let Value::Thunk { expr, closure, context, effect } = f else { return self.still_reads(f, ctx) };
+        if !effect.is_pure() || closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) {
+            return false;
+        }
+        // As deep as working it out would go: a call may give a record with
+        // no end.
+        if ctx.check_resources(0).is_err() {
+            crate::ASK_HORIZON.with(|c| c.set(true));
+            return false;
+        }
+        let mut asked = Vec::new();
+        leaves(expr, &mut asked);
+        ctx.depth += 1;
+        let reads = asked.into_iter().any(|e| {
+            let leaf = Value::Thunk { expr: std::sync::Arc::new(e.clone()), closure: closure.clone(), context: context.clone(), effect: *effect };
+            crate::asked_once(&leaf.clone(), ctx, |ctx| {
+                let v = self.force(leaf, ctx);
+                if v.contains_blur() {
+                    crate::ASK_HORIZON.with(|c| c.set(true));
+                }
+                v.effect().is_pure() && !matches!(v, Value::Thunk { .. }) && self.still_reads(&v, ctx)
+            })
+        });
+        ctx.depth -= 1;
+        reads
+    }
+
+    /// `comes_to_an_open_reader`, of what it came to.
+    fn still_reads(&self, v: &Value, ctx: &mut EvalContext) -> bool {
+        match v {
+            Value::Combo(c) if c.meta.contains_key("morphism") => false,
+            Value::Combo(c) => {
+                // A closed one's fields read the names it has, an open one's
+                // any it may be given.
+                [&c.data, &c.types, &c.rules, &c.meta, &c.local].iter().any(|a| {
+                        a.values().any(|x| match x {
+                            Value::Thunk { .. } if c.closed => waits_in_its_record(x, c) || self.comes_to_an_open_reader(x, ctx),
+                            Value::Thunk { effect, closure, .. } => {
+                                // What a call bound is settled: only a node may
+                                // still be given a name.
+                                let bare = closure.is_empty() || crate::value::is_meet_frame(&closure[0]);
+                                effect.is_pure()
+                                    && (if bare { reads_a_name_within(x) } else { names_a_node(x, 0) } || self.comes_to_an_open_reader(x, ctx))
+                            }
+                            x => self.still_reads(x, ctx),
+                        })
+                    })
+            }
+            Value::Union(bs) => bs.iter().any(|b| self.still_reads(b, ctx)),
+            _ => false,
+        }
     }
 
     fn unify_combo_inner(&self, a: ComboVal, b: ComboVal, ctx: &mut EvalContext) -> Value {
@@ -3828,16 +3930,20 @@ fn waits_in_its_record(f: &Value, node: &ComboVal) -> bool {
 /// D144: a record written in this code, at any depth, reads a field of its
 /// own, or may read one a spread or a name met with it brings. Unlike
 /// `reads_a_sibling`, a field written as a value counts, and what `&` and the
-/// branches of `|` put together is one record.
+/// branches of `|` put together is one record. An open one may still be given
+/// the name it reads: no field of that name need be there yet.
 fn reads_its_own(e: &nlang_parser::ast::Expr) -> bool {
     use nlang_parser::ast::{ExprKind, Field, FieldKey};
-    fn parts<'a>(e: &'a nlang_parser::ast::Expr, fields: &mut Vec<&'a Field>, rest: &mut Vec<&'a nlang_parser::ast::Expr>) {
+    fn parts<'a>(e: &'a nlang_parser::ast::Expr, fields: &mut Vec<&'a Field>, rest: &mut Vec<&'a nlang_parser::ast::Expr>, open: &mut bool) {
         match &e.kind {
             ExprKind::Meet(a, b) | ExprKind::Join(a, b) => {
-                parts(a, fields, rest);
-                parts(b, fields, rest);
+                parts(a, fields, rest, open);
+                parts(b, fields, rest, open);
             }
-            ExprKind::Combo { fields: f, .. } => fields.extend(f.iter()),
+            ExprKind::Combo { fields: f, closed, .. } => {
+                *open |= !closed;
+                fields.extend(f.iter());
+            }
             ExprKind::Atom(_) => {}
             _ => rest.push(e),
         }
@@ -3845,9 +3951,10 @@ fn reads_its_own(e: &nlang_parser::ast::Expr) -> bool {
     match &e.kind {
         ExprKind::Combo { .. } | ExprKind::Meet(..) | ExprKind::Join(..) => {
             let (mut fields, mut rest) = (Vec::new(), Vec::new());
-            parts(e, &mut fields, &mut rest);
+            let mut brought = false;
+            parts(e, &mut fields, &mut rest, &mut brought);
             let mut keys = std::collections::HashSet::new();
-            let mut brought = !rest.is_empty();
+            brought |= !rest.is_empty();
             for f in &fields {
                 match &f.key {
                     FieldKey::Quoted(k) if k == "..." => brought = true,
@@ -3864,11 +3971,52 @@ fn reads_its_own(e: &nlang_parser::ast::Expr) -> bool {
             rest.into_iter().any(reads_its_own)
                 || fields.iter().any(|f| {
                     let names = crate::eval::names_read(&f.value, &std::collections::HashSet::new());
-                    (brought && !names.is_empty()) || names.iter().any(|n| keys.contains(n)) || reads_its_own(&f.value)
+                    (brought && names.iter().any(|n| of_the_universe(n))) || names.iter().any(|n| keys.contains(n)) || reads_its_own(&f.value)
                 })
         }
         ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().any(reads_its_own),
         _ => false,
+    }
+}
+
+/// D144: the fields a literal spread writes, each with its axis.
+fn spread_fields(v: &Value) -> Vec<String> {
+    use nlang_parser::ast::{ExprKind, FieldKey};
+    let Value::Thunk { expr, .. } = v else { return Vec::new() };
+    let core = if let ExprKind::Spread(inner) = &expr.kind { inner.as_ref() } else { expr.as_ref() };
+    let ExprKind::Combo { fields, .. } = &core.kind else { return Vec::new() };
+    fields
+        .iter()
+        .filter_map(|f| match &f.key {
+            FieldKey::Quoted(k) if k == "..." => None,
+            FieldKey::Named { prefix, name } => Some(crate::value::in_its_axis(*prefix, name)),
+            FieldKey::Quoted(n) => Some(n.trim().to_string()),
+            FieldKey::Path(p) => p.segments.first().map(|s| s.trim().to_string()),
+            FieldKey::Pattern(_) => None,
+        })
+        .collect()
+}
+
+/// D144: a closed record has the fields of a literal whose spread waits: while
+/// it is met without the spread, they are there as `_`. Those added.
+fn declare_spread(c: &mut ComboVal, waiting: &[Value]) -> Vec<String> {
+    let mut added = Vec::new();
+    if c.closed {
+        for name in waiting.iter().flat_map(spread_fields) {
+            if c.get_field(&name).is_none() {
+                c.insert_field(&name, Value::Top);
+                added.push(name);
+            }
+        }
+    }
+    added
+}
+
+fn undeclare(c: &mut ComboVal, added: Vec<String>) {
+    for name in added {
+        if c.get_field(&name).is_some_and(|v| v.is_top()) {
+            c.remove_field(&name);
+        }
     }
 }
 

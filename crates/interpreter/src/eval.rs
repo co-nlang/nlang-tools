@@ -2271,7 +2271,7 @@ impl Ouroboros {
                 closed,
             } => {
                 // Q-190 R-4: this literal's own; one inside it is worked out.
-                let hold = crate::HOLD_COCOON.with(|h| h.replace(false));
+                let hold = crate::HOLD_COCOON.with(|h| h.replace(false)) || crate::ASKING.with(|a| a.get());
                 // Literal construction is bounded by the supplied AST. Dynamic
                 // spread expansion is charged later, at its semantic reads and
                 // merges; this check remains for non-fuel horizon gates.
@@ -2542,6 +2542,15 @@ impl Ouroboros {
                 // ceiling on a *flat* cocoon (no nested Combo), skip force so
                 // `{{b:1}} & depth_blur` does not mint a co-horizon.
                 // Nested cocoons still solidify (and mint blur when deep).
+                // Where the universe's names may be absent, one that spreads a
+                // literal that reads one waits whole.
+                if *closed && !hold && ctx.root_is_short {
+                    res = match res {
+                        Value::Combo(c) if !c.pending_spreads.is_empty() => self.land_written_spreads(c, ctx),
+                        other => other,
+                    };
+                }
+                let hold = hold || (ctx.root_is_short && matches!(&res, Value::Combo(c) if !c.pending_spreads.is_empty()));
                 if *closed && !hold {
                     let would_hit_ceiling =
                         (ctx.depth as u32).saturating_add(1) > ctx.max_unification_depth as u32;
@@ -2577,7 +2586,10 @@ impl Ouroboros {
                             other => other,
                         };
                         let written = match &mut res {
-                            Value::Combo(c) => crate::unify::set_waiting_apart(c),
+                            Value::Combo(c) => {
+                                let w = crate::unify::set_waiting_apart(c);
+                                self.set_open_records_apart(c, w, ctx)
+                            }
                             _ => None,
                         };
                         res = self.force_recursive(res, ctx);
