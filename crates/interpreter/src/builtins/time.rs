@@ -23,8 +23,8 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vfmt), Some(vms)) = (c.get_field("0"), c.get_field("1")) {
-                    let fmt_forced = oo.force(vfmt.clone(), ctx);
-                    let ms_forced = oo.force(vms.clone(), ctx);
+                    let fmt_forced = oo.force_to_take(vfmt.clone(), ctx);
+                    let ms_forced = oo.force_to_take(vms.clone(), ctx);
 
                     let fmt_str = match fmt_forced.collapse() {
                         Value::Atom(AtomKind::Str(s), _, _) => {
@@ -59,8 +59,8 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vt1), Some(vt2)) = (c.get_field("0"), c.get_field("1")) {
-                    let t1 = oo.force(vt1.clone(), ctx);
-                    let t2 = oo.force(vt2.clone(), ctx);
+                    let t1 = oo.force_to_take(vt1.clone(), ctx);
+                    let t2 = oo.force_to_take(vt2.clone(), ctx);
                     let to_i64 = |v: &Value| -> Option<i64> {
                         match v.collapse() {
                             Value::Atom(AtomKind::Int(n), _, _) => n.to_i64(),
@@ -87,8 +87,8 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(voffset), Some(vts)) = (c.get_field("0"), c.get_field("1")) {
-                    let offset = oo.force(voffset.clone(), ctx);
-                    let ts = oo.force(vts.clone(), ctx);
+                    let offset = oo.force_to_take(voffset.clone(), ctx);
+                    let ts = oo.force_to_take(vts.clone(), ctx);
                     let to_i64 = |v: &Value| -> Option<i64> {
                         match v.collapse() {
                             Value::Atom(AtomKind::Int(n), _, _) => n.to_i64(),
@@ -129,8 +129,8 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vs), Some(vf)) = (c.get_field("0"), c.get_field("1")) {
-                    let s = oo.force(vs.clone(), ctx);
-                    let f = oo.force(vf.clone(), ctx);
+                    let s = oo.force_to_take(vs.clone(), ctx);
+                    let f = oo.force_to_take(vf.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Str(s_str), _, _),
                         Value::Atom(AtomKind::Str(f_str), _, _),
@@ -159,7 +159,7 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let fv = oo.force(v, ctx);
+            let fv = oo.force_to_take(v, ctx);
             let ms_i64: i64 = match fv.collapse() {
                 Value::Atom(AtomKind::Int(n), _, _) => n.to_i64().unwrap_or(0),
                 Value::Atom(AtomKind::Float(f), _, _) => *f as i64,
@@ -179,8 +179,8 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vts), Some(vn)) = (c.get_field("0"), c.get_field("1")) {
-                    let ts = oo.force(vts.clone(), ctx);
-                    let n = oo.force(vn.clone(), ctx);
+                    let ts = oo.force_to_take(vts.clone(), ctx);
+                    let n = oo.force_to_take(vn.clone(), ctx);
                     let to_i64 = |v: &Value| -> Option<i64> {
                         match v.collapse() {
                             Value::Atom(AtomKind::Int(n), _, _) => n.to_i64(),
@@ -215,8 +215,8 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vts), Some(vn)) = (c.get_field("0"), c.get_field("1")) {
-                    let ts = oo.force(vts.clone(), ctx);
-                    let n = oo.force(vn.clone(), ctx);
+                    let ts = oo.force_to_take(vts.clone(), ctx);
+                    let n = oo.force_to_take(vn.clone(), ctx);
                     let to_i64 = |v: &Value| -> Option<i64> {
                         match v.collapse() {
                             Value::Atom(AtomKind::Int(n), _, _) => n.to_i64(),
@@ -254,7 +254,7 @@ pub fn register_time_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let fv = oo.force(v, ctx);
+            let fv = oo.force_to_take(v, ctx);
             let ms_i64: i64 = match fv.collapse() {
                 Value::Atom(AtomKind::Int(n), _, _) => n.to_i64().unwrap_or(0),
                 Value::Atom(AtomKind::Float(f), _, _) => *f as i64,

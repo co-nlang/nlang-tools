@@ -26,7 +26,7 @@ fn extract_list_items(list: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Ve
             let mut items = Vec::new();
             for i in 0u32.. {
                 if let Some(v) = c.get_field(&i.to_string()) {
-                    items.push(oo.force(v.clone(), ctx));
+                    items.push(oo.force_to_take(v.clone(), ctx));
                 } else {
                     break;
                 }
@@ -207,7 +207,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 let t = c.get_field("target").cloned().unwrap_or(Value::Top);
                 let m = c
                     .get_field("masa")
-                    .map(|v| oo.force(v.clone(), ctx).to_string_plain())
+                    .map(|v| oo.force_to_take(v.clone(), ctx).to_string_plain())
                     .unwrap_or_default();
                 (t, m)
             } else {
@@ -264,7 +264,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 return BottomCause::Conflict.into();
             };
-            let sections_forced = oo.force(sections_val, ctx);
+            let sections_forced = oo.force_to_take(sections_val, ctx);
             let raw_sections = extract_list_items(&sections_forced, oo, ctx);
             if raw_sections.is_empty() {
                 return Value::Top;
@@ -345,7 +345,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             let (a, b) = if let Value::Combo(ref c) = arg {
                 let a = c.get_field("a").cloned().unwrap_or(Value::Top);
                 let b = c.get_field("b").cloned().unwrap_or(Value::Top);
-                (oo.force(a, ctx), oo.force(b, ctx))
+                (oo.force_to_take(a, ctx), oo.force_to_take(b, ctx))
             } else {
                 return BottomCause::Conflict.into();
             };
@@ -410,7 +410,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(f), Some(opt_v)) = (c.get_field("0"), c.get_field("1")) {
                     let f = f.clone();
-                    let opt = oo.force(opt_v.clone(), ctx);
+                    let opt = oo.force_to_take(opt_v.clone(), ctx);
                     let was_none = match &opt {
                         Value::Atom(AtomKind::Tag(t), _, _) => t.trim_start_matches('#') == "none",
                         _ => false,
@@ -454,7 +454,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(f), Some(res_v)) = (c.get_field("0"), c.get_field("1")) {
                     let f = f.clone();
-                    let res = oo.force(res_v.clone(), ctx);
+                    let res = oo.force_to_take(res_v.clone(), ctx);
                     match &res {
                         Value::Combo(ref cv) => {
                             if let Some(inner) = cv.get_field("%val").cloned() {
@@ -491,7 +491,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(f), Some(res_v)) = (c.get_field("0"), c.get_field("1")) {
                     let f = f.clone();
-                    let res = oo.force(res_v.clone(), ctx);
+                    let res = oo.force_to_take(res_v.clone(), ctx);
                     match &res {
                         Value::Combo(ref cv) => {
                             if cv.get_field("%val").is_some() {
@@ -624,7 +624,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Atom(AtomKind::Str(caid_str), _, _) = forced.collapse() {
                 if let Ok(h) = ContentHash::parse(caid_str.as_str()) {
                     return match oo.follow_refine(&h) {
@@ -647,7 +647,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(f), Some(opt_v)) = (c.get_field("0"), c.get_field("1")) {
                     let f = f.clone();
-                    let opt = oo.force(opt_v.clone(), ctx);
+                    let opt = oo.force_to_take(opt_v.clone(), ctx);
                     let was_none = match &opt {
                         Value::Atom(AtomKind::Tag(t), _, _) => t.trim_start_matches('#') == "none",
                         _ => false,
@@ -683,7 +683,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(f), Some(res_v)) = (c.get_field("0"), c.get_field("1")) {
                     let f = f.clone();
-                    let res = oo.force(res_v.clone(), ctx);
+                    let res = oo.force_to_take(res_v.clone(), ctx);
                     match &res {
                         Value::Combo(ref cv) => {
                             if let Some(inner) = cv.get_field("%val").cloned() {
@@ -714,7 +714,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(default_v), Some(opt_v)) = (c.get_field("0"), c.get_field("1")) {
                     let default_v = default_v.clone();
-                    let opt = oo.force(opt_v.clone(), ctx);
+                    let opt = oo.force_to_take(opt_v.clone(), ctx);
                     return match opt.collapse() {
                         Value::Atom(AtomKind::Tag(ref t), _, _)
                             if t.trim_start_matches('#') == "none" =>
@@ -735,7 +735,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(default_v), Some(opt_v)) = (c.get_field("0"), c.get_field("1")) {
                     let default_v = default_v.clone();
-                    let opt = oo.force(opt_v.clone(), ctx);
+                    let opt = oo.force_to_take(opt_v.clone(), ctx);
                     let was_none = match &opt {
                         Value::Atom(AtomKind::Tag(ref t), _, _) => {
                             t.trim_start_matches('#') == "none"
@@ -763,7 +763,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         if let Value::Combo(ref c) = arg {
             if let (Some(pred_f), Some(opt_v)) = (c.get_field("0"), c.get_field("1")) {
                 let pred_f = pred_f.clone();
-                let opt = oo.force(opt_v.clone(), ctx);
+                let opt = oo.force_to_take(opt_v.clone(), ctx);
                 let is_none = match &opt {
                     Value::Atom(AtomKind::Tag(ref t), _, _) => t.trim_start_matches('#') == "none",
                     _ => false,
@@ -791,7 +791,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "result.unwrap".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let res = oo.force(arg, ctx);
+            let res = oo.force_to_take(arg, ctx);
             match &res {
                 Value::Combo(ref cv) => {
                     if let Some(inner) = cv.get_field("%val").cloned() {
@@ -821,8 +821,8 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(msg_v), Some(res_v)) = (c.get_field("0"), c.get_field("1")) {
-                    let msg = oo.force(msg_v.clone(), ctx).to_string_plain();
-                    let res = oo.force(res_v.clone(), ctx);
+                    let msg = oo.force_to_take(msg_v.clone(), ctx).to_string_plain();
+                    let res = oo.force_to_take(res_v.clone(), ctx);
                     match &res {
                         Value::Combo(ref cv) => {
                             if let Some(inner) = cv.get_field("%val").cloned() {
@@ -851,8 +851,8 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(msg_v), Some(opt_v)) = (c.get_field("0"), c.get_field("1")) {
-                    let msg = oo.force(msg_v.clone(), ctx).to_string_plain();
-                    let opt = oo.force(opt_v.clone(), ctx);
+                    let msg = oo.force_to_take(msg_v.clone(), ctx).to_string_plain();
+                    let opt = oo.force_to_take(opt_v.clone(), ctx);
                     match &opt {
                         Value::Atom(AtomKind::Tag(ref t), _, _)
                             if t.trim_start_matches('#') == "none" =>
@@ -882,8 +882,8 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert("option.zip".to_string(), Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
         if let Value::Combo(ref c) = arg {
             if let (Some(va), Some(vb)) = (c.get_field("0"), c.get_field("1")) {
-                let oa = oo.force(va.clone(), ctx);
-                let ob = oo.force(vb.clone(), ctx);
+                let oa = oo.force_to_take(va.clone(), ctx);
+                let ob = oo.force_to_take(vb.clone(), ctx);
                 let is_none = |v: &Value| matches!(v, Value::Atom(AtomKind::Tag(t), _, _) if t.trim_start_matches('#') == "none");
                 let inner = |v: &Value| -> Option<Value> {
                     match v { Value::Combo(ref cv) => cv.get_field("%val").cloned(), _ => None }
@@ -914,14 +914,14 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let outer = oo.force(v, ctx);
+            let outer = oo.force_to_take(v, ctx);
             let none = Value::Atom(AtomKind::Tag("none".to_string()), EffectTag::Pure, None);
             match &outer {
                 Value::Atom(AtomKind::Tag(t), _, _) if t.trim_start_matches('#') == "none" => none,
                 Value::Combo(ref cv) => match cv.get_field("%val") {
                     None => Value::Top,
                     Some(inner) => {
-                        let inner_forced = oo.force(inner.clone(), ctx);
+                        let inner_forced = oo.force_to_take(inner.clone(), ctx);
                         match &inner_forced {
                             Value::Atom(AtomKind::Tag(t), _, _)
                                 if t.trim_start_matches('#') == "none" =>
@@ -946,7 +946,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vb), Some(va)) = (c.get_field("0"), c.get_field("1")) {
-                    let ra = oo.force(va.clone(), ctx);
+                    let ra = oo.force_to_take(va.clone(), ctx);
                     return match &ra {
                         Value::Combo(ref cv) if cv.get_field("%val").is_some() => vb.clone(),
                         Value::Combo(ref cv) if cv.get_field("%cause").is_some() => ra.clone(),
@@ -964,7 +964,7 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vb), Some(va)) = (c.get_field("0"), c.get_field("1")) {
-                    let ra = oo.force(va.clone(), ctx);
+                    let ra = oo.force_to_take(va.clone(), ctx);
                     return match &ra {
                         Value::Combo(ref cv) if cv.get_field("%val").is_some() => ra.clone(),
                         Value::Combo(ref cv) if cv.get_field("%cause").is_some() => vb.clone(),
@@ -985,14 +985,14 @@ pub fn register_engine_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let outer = oo.force(v, ctx);
+            let outer = oo.force_to_take(v, ctx);
             match &outer {
                 Value::Combo(ref cv) => {
                     if cv.get_field("%cause").is_some() {
                         return outer.clone();
                     }
                     if let Some(inner) = cv.get_field("%val") {
-                        let inner_forced = oo.force(inner.clone(), ctx);
+                        let inner_forced = oo.force_to_take(inner.clone(), ctx);
                         match &inner_forced {
                             Value::Combo(ref icv)
                                 if icv.get_field("%val").is_some()

@@ -16,7 +16,7 @@ pub fn register_process_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             let code = match forced.collapse() {
                 Value::Atom(AtomKind::Int(n), _, _) => n.to_i32().unwrap_or(0),
                 _ => 0,

@@ -108,8 +108,8 @@ pub fn register_disc_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vname), Some(vpath)) = (c.get_field("0"), c.get_field("1")) {
-                    let name = oo.force(vname.clone(), ctx).to_string_plain();
-                    let path_str = oo.force(vpath.clone(), ctx).to_string_plain();
+                    let name = oo.force_to_take(vname.clone(), ctx).to_string_plain();
+                    let path_str = oo.force_to_take(vpath.clone(), ctx).to_string_plain();
                     // Non-filesystem peer address (leave alone).
                     //
                     // ACCEPTANCE REVERT: the delivery also began accepting a
@@ -175,11 +175,11 @@ pub fn register_disc_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             let (node_name, caid_str) = if let Value::Combo(ref c) = arg {
                 if let (Some(v0), Some(v1)) = (c.get_field("0"), c.get_field("1")) {
                     (
-                        Some(oo.force(v0.clone(), ctx).to_string_plain()),
-                        oo.force(v1.clone(), ctx).to_string_plain(),
+                        Some(oo.force_to_take(v0.clone(), ctx).to_string_plain()),
+                        oo.force_to_take(v1.clone(), ctx).to_string_plain(),
                     )
                 } else if let Some(v0) = c.get_field("0") {
-                    (None, oo.force(v0.clone(), ctx).to_string_plain())
+                    (None, oo.force_to_take(v0.clone(), ctx).to_string_plain())
                 } else {
                     return BottomCause::Conflict.into();
                 }
@@ -496,7 +496,7 @@ pub fn register_disc_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             // 2. Extract explicit target CAID (optional direct-lookup mode)
             let explicit_target: Option<String> = if let Value::Combo(ref c) = arg {
                 c.get_field("target")
-                    .map(|v| oo.force(v.clone(), ctx).to_string_plain())
+                    .map(|v| oo.force_to_take(v.clone(), ctx).to_string_plain())
             } else if let Value::Atom(AtomKind::Str(s), _, _) = &arg {
                 // find "hash:…" — treat the string as a direct fetch target as well
                 if ContentHash::parse(s).is_ok() {

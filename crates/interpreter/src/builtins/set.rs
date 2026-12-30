@@ -14,7 +14,7 @@ fn extract_items(v: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Vec<Value>
         let mut out = Vec::new();
         for i in 0u32.. {
             match c.get_field(&i.to_string()) {
-                Some(v) => out.push(oo.force(v.clone(), ctx)),
+                Some(v) => out.push(oo.force_to_take(v.clone(), ctx)),
                 None => break,
             }
         }
@@ -65,8 +65,8 @@ fn get_two_args(arg: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> (Value, V
         Value::Combo(ref c) => c.clone(),
         _ => return (Value::Top, Value::Top),
     };
-    let a = oo.force(c.get_field("0").cloned().unwrap_or(Value::Top), ctx);
-    let b = oo.force(c.get_field("1").cloned().unwrap_or(Value::Top), ctx);
+    let a = oo.force_to_take(c.get_field("0").cloned().unwrap_or(Value::Top), ctx);
+    let b = oo.force_to_take(c.get_field("1").cloned().unwrap_or(Value::Top), ctx);
     (a, b)
 }
 
@@ -74,7 +74,7 @@ pub fn register_set_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "set.from_list".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let list = oo.force(arg, ctx);
+            let list = oo.force_to_take(arg, ctx);
             build_set(extract_items(&list, oo, ctx))
         }) as Arc<BuiltinFn>,
     );

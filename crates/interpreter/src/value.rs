@@ -1646,6 +1646,42 @@ pub(crate) fn pending_meet_as_given(l: Value, r: Value) -> Value {
     }
 }
 
+/// D118: code found on a frame reads in that frame, unless it holds the frame,
+/// or a version of it, a literal it was met from (P2g). Q-192: so does each
+/// side of a meet waiting for the node.
+pub(crate) fn found_on(closure: &mut Vec<Arc<ComboVal>>, f: &Arc<ComboVal>) {
+    if closure.first().is_some_and(|m| is_meet_frame(m)) {
+        let mut m = (*closure[0]).clone();
+        for side in m.local.values_mut() {
+            if let Value::Thunk { closure, .. } = side {
+                found_on(closure, f);
+            }
+        }
+        *m.cache_id.write().unwrap() = None;
+        closure[0] = Arc::new(m);
+    }
+    let has_node = closure.iter().any(|l| {
+        Arc::ptr_eq(l, f) || (f.node_id != 0 && l.node_id == f.node_id) || (l.node_id != 0 && f.merged_from.contains(&l.node_id))
+    });
+    if !has_node {
+        closure.push(Arc::clone(f));
+    }
+}
+
+/// Q-192 R-1: a met record handed to a reader that takes its fields one by
+/// one (a builtin): each field is read in the record.
+pub(crate) fn with_fields_read_on_it(v: Value) -> Value {
+    let Value::Combo(mut c) = v else { return v };
+    if c.merged_from.is_empty() {
+        return Value::Combo(c);
+    }
+    let node = Arc::new(c.clone());
+    for (_, fv) in c.data.iter_mut() {
+        *fv = rebind_shared(&node, std::mem::replace(fv, Value::Top));
+    }
+    Value::Combo(c)
+}
+
 pub fn is_meet_frame(f: &ComboVal) -> bool {
     f.local.contains_key(MEET_L) && f.local.contains_key(MEET_R)
 }
@@ -1656,6 +1692,31 @@ pub fn is_meet_frame(f: &ComboVal) -> bool {
 /// values (Q2). Nothing stored changes.
 pub fn rebind_to_met(c: &ComboVal, v: Value) -> Value {
     rebind_in(c, v, &mut Vec::new())
+}
+
+thread_local! {
+    /// Q-192 R-1: the views of the nodes last read into, for `rebind_shared`.
+    static NODE_VIEWS: std::cell::RefCell<Vec<(Arc<ComboVal>, MetViews)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Q-192 R-1: `rebind_to_met` for a node many records are read into: M
+/// spreads in a record of M fields share its views, not M views of M fields.
+pub(crate) fn rebind_shared(c: &Arc<ComboVal>, v: Value) -> Value {
+    if c.merged_from.is_empty() {
+        return v;
+    }
+    let mut kept = NODE_VIEWS.with(|n| std::mem::take(&mut *n.borrow_mut()));
+    let mut entry = match kept.iter().position(|(n, _)| Arc::ptr_eq(n, c)) {
+        Some(i) => kept.remove(i),
+        None => (Arc::clone(c), Vec::new()),
+    };
+    let v = rebind_in(c, v, &mut entry.1);
+    if !entry.1.is_empty() {
+        kept.insert(0, entry);
+        kept.truncate(4);
+    }
+    NODE_VIEWS.with(|n| *n.borrow_mut() = kept);
+    v
 }
 
 /// The views of a met node, one per set of declared private keys. The
@@ -2106,6 +2167,21 @@ fn stands_for(node: &ComboVal, f: &ComboVal) -> bool {
     same_node || reads_as(node, f) || part_of(node, f)
 }
 
+/// Q-192 R-2: a field's name as a path writes it: with the mark of its axis.
+pub(crate) fn in_its_axis(prefix: Option<nlang_parser::ast::Prefix>, name: &str) -> String {
+    use nlang_parser::ast::Prefix;
+    let mark = match prefix {
+        None | Some(Prefix::Data) => "",
+        Some(Prefix::Private | Prefix::Local) => "~",
+        Some(Prefix::Logic) => "/",
+        Some(Prefix::Type) => "@",
+        Some(Prefix::Meta) => "%",
+        Some(Prefix::System) => "~%",
+    };
+    let name = name.trim();
+    if name.starts_with(mark) { name.to_string() } else { format!("{mark}{name}") }
+}
+
 /// Q-188: `held` writes, at `path` inside it, what `v` is.
 fn writes_there(held: &Value, path: &[String], v: &Value) -> bool {
     use nlang_parser::ast::{ExprKind, FieldKey};
@@ -2116,7 +2192,11 @@ fn writes_there(held: &Value, path: &[String], v: &Value) -> bool {
             ExprKind::Combo { fields, .. } => fields.iter().any(|f| {
                 let one;
                 let names: &[String] = match &f.key {
-                    FieldKey::Named { name, .. } | FieldKey::Quoted(name) => {
+                    FieldKey::Named { prefix, name } => {
+                        one = [in_its_axis(*prefix, name)];
+                        &one
+                    }
+                    FieldKey::Quoted(name) => {
                         one = [name.clone()];
                         &one
                     }
@@ -2153,11 +2233,14 @@ fn wrote_field(node: &ComboVal, f: &ComboVal, path: &[String], v: &Value) -> boo
             || matches!(held, Value::Thunk { closure, .. } if closure.first().is_some_and(|m| is_meet_frame(m)
                 && m.local.values().any(|side| side_of(side, wrote))))
     }
-    f.data.get(&path[0]).is_some_and(|c| writes_there(c, &path[1..], v))
+    // Q-192 R-2: the field may lie on any axis; its path names the axis.
+    const MARKS: [&str; 6] = ["", "~", "/", "@", "%", "~%"];
+    let there = |ax: usize, k: &str| if k.starts_with(MARKS[ax]) { k == path[0] } else { path[0].strip_prefix(MARKS[ax]) == Some(k) };
+    f.get_field(&path[0]).is_some_and(|c| writes_there(c, &path[1..], v))
         && [(&node.data, &f.data), (&node.local, &f.local), (&node.rules, &f.rules), (&node.types, &f.types), (&node.meta, &f.meta), (&node.system, &f.system)]
             .iter()
             .enumerate()
-            .all(|(ax, (a, b))| b.iter().all(|(k, w)| (ax == 0 && *k == path[0]) || a.get(k).is_some_and(|h| side_of(h, w))))
+            .all(|(ax, (a, b))| b.iter().all(|(k, w)| there(ax, k) || a.get(k).is_some_and(|h| side_of(h, w))))
 }
 
 /// Q-188: `f` stands for the record being written at `depth`. A frame there
@@ -2173,6 +2256,35 @@ fn stands_at(depth: usize, f: &Arc<ComboVal>, path: &[String], v: &Value) -> boo
     });
     let Some((node, asked)) = found else { return true };
     asked || wrote_field(&node, f, path, v)
+}
+
+/// Q-192 R-2: how deep each frame of `closure` lies on the way to `at`: the
+/// last is the node there (`at_node`), or the record one level out, and each
+/// one before it one level further. An element built from the source of its
+/// list may not hold the list's own frame: the list is passed over.
+fn depths_on_the_way(closure: &[Arc<ComboVal>], at: &[String], at_node: bool) -> Option<Vec<usize>> {
+    let holds = |f: &Arc<ComboVal>, d: usize| match frame_path(f) {
+        Some(p) => p.len() >= d,
+        None => f.data.contains_key(&at[d]) || (f.data.is_empty() && f.local.is_empty() && f.types.is_empty() && f.rules.is_empty()),
+    };
+    let mut out = vec![0; closure.len()];
+    let mut d = at.len() + usize::from(at_node);
+    for (i, f) in closure.iter().enumerate().rev() {
+        d -= 1;
+        while d > 0 && d < at.len() && at[d].parse::<usize>().is_ok() && !holds(f, d) {
+            d -= 1;
+        }
+        if d == 0 {
+            return None;
+        }
+        out[i] = d;
+    }
+    Some(out)
+}
+
+/// The path of every node on the way to `at[..to]`, from `at[..from]` on.
+fn paths_on_the_way(at: &[String], from: usize, to: usize) -> Vec<Arc<ComboVal>> {
+    (from..=to).map(|d| path_frame(&at[..d])).collect()
 }
 
 /// P2a: at the commit projection of the node at `at`, a field's closure
@@ -2207,11 +2319,12 @@ pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
                     }
                     // Q-188: each frame before it is asked the same of the
                     // record it would name.
+                    let depths = depths_on_the_way(closure, at, true)?;
                     if closure[..n - 1]
                         .iter()
                         .enumerate()
                         .any(|(i, f)| frame_path(f).is_none() && {
-                            let depth = at.len() - (n - 1 - i);
+                            let depth = depths[i];
                             let mut path = at[depth..].to_vec();
                             path.push(name.clone());
                             !stands_at(depth, f, &path, &written)
@@ -2219,7 +2332,7 @@ pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
                     {
                         return None;
                     }
-                    Some((0..n).map(|i| path_frame(&at[..at.len() - (n - 1 - i)])).collect())
+                    Some(paths_on_the_way(at, depths[0], at.len()))
                 })
                 .clone();
             if let Some(fs) = out {
@@ -2236,14 +2349,15 @@ pub fn frames_to_paths(c: &mut ComboVal, node: &ComboVal, at: &[String]) {
         if n == 0 || n >= at.len() {
             continue;
         }
+        let Some(depths) = depths_on_the_way(closure, at, false) else { continue };
         let stands = closure.iter().enumerate().all(|(i, f)| {
-            let depth = at.len() - (n - i);
+            let depth = depths[i];
             let mut path = at[depth..].to_vec();
             path.push(String::from("..."));
             frame_path(f).is_some() || (!is_meet_frame(f) && stands_at(depth, f, &path, &written))
         });
         if stands {
-            *closure = (0..n).map(|i| path_frame(&at[..at.len() - (n - i)])).collect();
+            *closure = paths_on_the_way(at, depths[0], at.len() - 1);
         }
     }
 }
@@ -2263,11 +2377,12 @@ fn sides_to_paths(meet: &Arc<ComboVal>, node: &ComboVal, at: &[String], name: &s
         if n == 0 || n > at.len() {
             continue;
         }
+        let Some(depths) = depths_on_the_way(closure, at, true) else { continue };
         let stands = closure.iter().enumerate().all(|(i, f)| {
             if frame_path(f).is_some() {
                 return true;
             }
-            let depth = at.len() - (n - 1 - i);
+            let depth = depths[i];
             let mut path = at[depth..].to_vec();
             path.push(name.to_string());
             if i == n - 1 {
@@ -2277,7 +2392,7 @@ fn sides_to_paths(meet: &Arc<ComboVal>, node: &ComboVal, at: &[String], name: &s
             }
         });
         if stands {
-            *closure = (0..n).map(|i| path_frame(&at[..at.len() - (n - 1 - i)])).collect();
+            *closure = paths_on_the_way(at, depths[0], at.len());
         }
     }
     *f.cache_id.write().unwrap() = None;

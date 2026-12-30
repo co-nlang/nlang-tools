@@ -60,7 +60,7 @@ pub fn register_stat_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "stat.mean".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let nums = match extract_floats(&v, oo, ctx) {
                 Some(n) => n,
                 None => return if ctx.builtin_not_yet { Value::Top } else { conflict() },
@@ -75,7 +75,7 @@ pub fn register_stat_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "stat.variance".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let nums = match extract_floats(&v, oo, ctx) {
                 Some(n) => n,
                 None => return if ctx.builtin_not_yet { Value::Top } else { conflict() },
@@ -92,7 +92,7 @@ pub fn register_stat_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "stat.std_dev".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let nums = match extract_floats(&v, oo, ctx) {
                 Some(n) => n,
                 None => return if ctx.builtin_not_yet { Value::Top } else { conflict() },
@@ -109,7 +109,7 @@ pub fn register_stat_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "stat.median".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let mut nums = match extract_floats(&v, oo, ctx) {
                 Some(n) => n,
                 None => return if ctx.builtin_not_yet { Value::Top } else { conflict() },
@@ -135,8 +135,8 @@ pub fn register_stat_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 Value::Combo(ref c) => c.clone(),
                 _ => return conflict(),
             };
-            let list_v = oo.force(c.get_field("0").cloned().unwrap_or(Value::Top), ctx);
-            let p_v = oo.force(c.get_field("1").cloned().unwrap_or(Value::Top), ctx);
+            let list_v = oo.force_to_take(c.get_field("0").cloned().unwrap_or(Value::Top), ctx);
+            let p_v = oo.force_to_take(c.get_field("1").cloned().unwrap_or(Value::Top), ctx);
             let p = match p_v {
                 Value::Atom(AtomKind::Float(f), _, _) => f,
                 Value::Atom(AtomKind::Int(ref n), _, _) => n.to_f64().unwrap_or(0.0),
@@ -167,8 +167,8 @@ pub fn register_stat_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 Value::Combo(ref c) => c.clone(),
                 _ => return conflict(),
             };
-            let list_v = oo.force(c.get_field("0").cloned().unwrap_or(Value::Top), ctx);
-            let bins_v = oo.force(c.get_field("1").cloned().unwrap_or(Value::Top), ctx);
+            let list_v = oo.force_to_take(c.get_field("0").cloned().unwrap_or(Value::Top), ctx);
+            let bins_v = oo.force_to_take(c.get_field("1").cloned().unwrap_or(Value::Top), ctx);
             let bins = match bins_v {
                 Value::Atom(AtomKind::Int(ref n), _, _) => n.clone(),
                 _ => return conflict(),

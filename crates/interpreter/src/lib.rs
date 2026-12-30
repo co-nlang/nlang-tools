@@ -177,6 +177,9 @@ thread_local! {
     /// Q-190 R-5: the fields of other axes (`~a`, `@A`, `/f`) on the way down,
     /// each with the length of `PROJ_PATH` where it is.
     static PROJ_AXES: std::cell::RefCell<Vec<(usize, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Q-192: the field of another axis being projected (the outermost one)
+    /// holds no code that reads a name of the universe.
+    static NAMES_NOTHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-185: the record whose fields the commit projection is projecting.
     static PROJ_NODE: std::cell::RefCell<Option<std::sync::Arc<ComboVal>>> = const { std::cell::RefCell::new(None) };
     /// P2a (store form): the node a path frame stands for, per universe read.
@@ -4460,6 +4463,8 @@ impl Ouroboros {
                 let rules_dispatch = matches!(c.get_field("%rules"), Some(Value::Combo(_)))
                     && (WALK_KEPT.with(|k| k.borrow().is_some()) || ROOT_SPREAD.with(|r| r.get()));
                 if let (Value::Combo(ref ac), false) = (&arg, rules_dispatch) {
+                    // Q-192 R-1: a field is read in the record it is taken from.
+                    let node = std::sync::Arc::new(ac.clone());
                     for (k, v) in &ac.fields() {
                         if k.starts_with('%') {
                             continue;
@@ -4467,7 +4472,7 @@ impl Ouroboros {
                         if k.parse::<usize>().is_ok() {
                             continue;
                         }
-                        let forced = self.force(v.clone(), ctx);
+                        let forced = self.force(crate::value::rebind_shared(&node, v.clone()), ctx);
                         nf.insert(k.clone(), forced);
                     }
                 }
@@ -4611,6 +4616,12 @@ impl Ouroboros {
     pub fn eval_observed(&self, expr: &Expr, ctx: &mut EvalContext) -> Value {
         let v = self.eval(expr, ctx);
         self.force_recursive(v, ctx)
+    }
+
+    /// Q-192 R-1: `force` for a builtin: it takes the fields of a record one
+    /// by one, and each is read in the record it is taken from.
+    pub(crate) fn force_to_take(&self, val: Value, ctx: &mut EvalContext) -> Value {
+        crate::value::with_fields_read_on_it(self.force(val, ctx))
     }
 
     pub fn force(&self, val: Value, ctx: &mut EvalContext) -> Value {
@@ -5091,15 +5102,7 @@ impl Ouroboros {
             } => {
                 // D118: a thunk found on a frame resolves in that frame.
                 if let Some(f) = ctx.lexical_frame.take() {
-                    // P2g (store form): or a version of it, a literal it was met from.
-                    let has_node = closure.iter().any(|l| {
-                        std::sync::Arc::ptr_eq(l, &f)
-                            || (f.node_id != 0 && l.node_id == f.node_id)
-                            || (l.node_id != 0 && f.merged_from.contains(&l.node_id))
-                    });
-                    if !has_node {
-                        closure.push(f);
-                    }
+                    crate::value::found_on(&mut closure, &f);
                 }
                 let fuel_before = ctx.fuel;
                 // Q-126: an answer that did an effect is that observation's,
@@ -5905,7 +5908,7 @@ impl Ouroboros {
         ctx: &mut EvalContext,
     ) -> Value {
         // Q-187 (I-408, I-334): a field's conjuncts in one normal form.
-        let val = if IN_UNION.with(|c| c.get()) == 0 && !PROJ_PATH.with(|p| p.borrow().is_empty()) {
+        let val = if IN_UNION.with(|c| c.get()) == 0 && !written_at().is_empty() {
             self.canon_conjuncts(val, &written_at(), ctx).0
         } else {
             val
@@ -5941,11 +5944,14 @@ impl Ouroboros {
                             homes.entry(id).or_insert_with(|| at.clone());
                         }
                     }
-                    for (k, v) in c.data.iter() {
-                        if let Value::Combo(cc) = v {
-                            at.push(k.clone());
-                            walk_met(cc, at, homes);
-                            at.pop();
+                    // Q-192: a field of another axis is a node on the way too.
+                    for (axis, fields) in [("", &c.data), ("@", &c.types), ("/", &c.rules), ("%", &c.meta), ("~", &c.local)] {
+                        for (k, v) in fields.iter() {
+                            if let Value::Combo(cc) = v {
+                                at.push(if k.starts_with(axis) { k.clone() } else { format!("{axis}{k}") });
+                                walk_met(cc, at, homes);
+                                at.pop();
+                            }
                         }
                     }
                 }
@@ -5962,13 +5968,13 @@ impl Ouroboros {
             PROJECTING_ROOT.with(|c| c.set(true));
         }
         if let Some(n) = node {
-            let at = PROJ_PATH.with(|p| p.borrow().clone());
+            let at = written_at();
             PROJECTING.with(|p| p.borrow_mut().push((n, at)));
         }
         let out = self.project_for_commit_at(val, parent, ctx);
         // Q-186 (I-408): the record sides of a meet waiting for the node, as
         // committed alone and read back.
-        let out = if IN_UNION.with(|c| c.get()) == 0 && !PROJ_PATH.with(|p| p.borrow().is_empty()) {
+        let out = if IN_UNION.with(|c| c.get()) == 0 && !written_at().is_empty() {
             self.project_meet_sides(out, ctx)
         } else {
             out
@@ -6185,7 +6191,7 @@ impl Ouroboros {
                         // Q-185: a reader's label is read in this node too.
                         let this_node = std::sync::Arc::new(node.clone());
                         // Q-188: the records on the way down, by depth.
-                        let _writing = crate::value::WritingNode::enter(PROJ_PATH.with(|p| p.borrow().len()), &this_node);
+                        let _writing = crate::value::WritingNode::enter(written_at().len(), &this_node);
                         let outer_node = PROJ_NODE.with(|n| n.replace(Some(this_node)));
                         let reads_node = |v: &Value| {
                             matches!(v, Value::Thunk { expr, effect, .. }
@@ -6242,11 +6248,14 @@ impl Ouroboros {
                             new_c.data.insert(k, projected);
                         }
                         // Q-190 R-5: a field of another axis is a node on the way too.
-                        let at_own_path = |axis: char, k: &str, enter: bool| {
+                        let at_own_path = |axis: char, k: &str, enter: Option<&Value>| {
                             let above = PROJ_PATH.with(|p| p.borrow().len());
                             PROJ_AXES.with(|a| {
                                 let mut a = a.borrow_mut();
-                                if enter {
+                                if let Some(v) = enter {
+                                    if a.is_empty() {
+                                        NAMES_NOTHING.with(|c| c.set(!crate::unify::reads_a_name_within(v)));
+                                    }
                                     a.push((above, if k.starts_with(axis) { k.to_string() } else { format!("{axis}{k}") }));
                                 } else {
                                     a.pop();
@@ -6255,9 +6264,9 @@ impl Ouroboros {
                         };
                         for (k, v) in std::mem::take(&mut c.types) {
                             let p = parent_c.and_then(|pc| pc.types.get(&k));
-                            at_own_path('@', &k, true);
+                            at_own_path('@', &k, Some(&v));
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
-                            at_own_path('@', &k, false);
+                            at_own_path('@', &k, None);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
@@ -6265,9 +6274,9 @@ impl Ouroboros {
                         }
                         for (k, v) in std::mem::take(&mut c.rules) {
                             let p = parent_c.and_then(|pc| pc.rules.get(&k));
-                            at_own_path('/', &k, true);
+                            at_own_path('/', &k, Some(&v));
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
-                            at_own_path('/', &k, false);
+                            at_own_path('/', &k, None);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
@@ -6279,9 +6288,9 @@ impl Ouroboros {
                                 continue;
                             }
                             let p = parent_c.and_then(|pc| pc.meta.get(&k));
-                            at_own_path('%', &k, true);
+                            at_own_path('%', &k, Some(&v));
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
-                            at_own_path('%', &k, false);
+                            at_own_path('%', &k, None);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
@@ -6297,9 +6306,9 @@ impl Ouroboros {
                         }
                         for (k, v) in std::mem::take(&mut c.local) {
                             let p = parent_c.and_then(|pc| pc.local.get(&k));
-                            at_own_path('~', &k, true);
+                            at_own_path('~', &k, Some(&v));
                             let projected = if reads_node(&v) { v } else { self.project_for_commit(v, p, ctx) };
-                            at_own_path('~', &k, false);
+                            at_own_path('~', &k, None);
                             if !closed {
                                 new_c.effect = new_c.effect.union(projected.effect());
                             }
@@ -6310,9 +6319,13 @@ impl Ouroboros {
                         // node stores an effect's answer, so does the frame.
                         // P2a (store form): frames that stand for nodes name them by path,
                         // before Q-144 / Q-183 would rewrite them.
-                        let at = PROJ_PATH.with(|p| p.borrow().clone());
+                        // Q-192: a field of another axis on the way is a node of it.
+                        let at = written_at();
                         PROJ_NODE.with(|n| *n.borrow_mut() = outer_node);
-                        if IN_UNION.with(|c| c.get()) == 0 {
+                        // Below another axis, where nothing reads a name, the
+                        // frames say nothing and stay as they are stored.
+                        let data_only = PROJ_AXES.with(|a| a.borrow().is_empty());
+                        if IN_UNION.with(|c| c.get()) == 0 && (data_only || !NAMES_NOTHING.with(|c| c.get())) {
                             crate::value::frames_to_paths(&mut new_c, &node, &at);
                         }
                         crate::value::frames_take_answers(&mut new_c, &node);
@@ -6692,7 +6705,7 @@ impl Ouroboros {
     /// A scope frame whose spreads have not landed yet answers from what
     /// the spreads bring in. A frame being expanded answers from its
     /// literal fields only.
-    fn scope_view(
+    pub(crate) fn scope_view(
         &self,
         frame: std::sync::Arc<ComboVal>,
         ctx: &mut EvalContext,
@@ -6758,16 +6771,30 @@ impl Ouroboros {
         let root = ctx.root.clone();
         let staged = ctx.staged.clone();
         let from_root =
-            if path.is_empty() { Value::Combo((*root).clone()) } else { self.navigate_frame(&root, path, ctx) };
+            if path.is_empty() { Value::Combo((*root).clone()) } else { self.navigate_node(&root, path, ctx) };
         let from_staged = match &staged {
-            Some(s) if !path.is_empty() => Some(self.navigate_frame(s, path, ctx)),
+            Some(s) if !path.is_empty() => Some(self.navigate_node(s, path, ctx)),
             Some(s) => Some(Value::Combo((**s).clone())),
             None => None,
         };
+        // Q-192 R-2: a node held as a meet waiting for the node above it is the
+        // record that meet makes, not an empty one.
+        let mut made = |v: Value| match &v {
+            Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => self.force(v, ctx),
+            _ => v,
+        };
+        let from_root = made(from_root);
+        let from_staged = from_staged.map(&mut made);
         let mut out = match from_root {
             Value::Combo(c) => c,
             _ => ComboVal::default(),
         };
+        // Q-192 R-2: the set's node may be HEAD's with the set met in already:
+        // it is the node then. Met with HEAD's once more, a field written
+        // once reads in two nodes, one without what the set wrote.
+        if matches!(&from_staged, Some(Value::Combo(s)) if out.node_id != 0 && s.merged_from.contains(&out.node_id)) {
+            out = ComboVal::default();
+        }
         if let Some(Value::Combo(s)) = from_staged {
             for (o, w) in [
                 (&mut out.data, &s.data),
@@ -7099,6 +7126,21 @@ impl Ouroboros {
                 };
                 // Q-190 R-4: a stored frame says by path which node it is.
                 let frame = if crate::value::frame_path(&frame).is_some() { self.scope_view(frame, ctx) } else { frame };
+                // Q-192: code found on the frame reads in it (D118), as a name does.
+                if hops < len {
+                    if let Some(seg) = path.segments.first().map(|s| s.trim()).filter(|s| !s.starts_with('~')) {
+                        if let Some(v @ Value::Thunk { .. }) = frame.get_field(seg) {
+                            let mut v = crate::value::rebind_to_met(&frame, v.clone());
+                            if let Value::Thunk { closure, .. } = &mut v {
+                                crate::value::found_on(closure, &frame);
+                            }
+                            if path.segments.len() == 1 {
+                                return v;
+                            }
+                            return self.navigate_segments(v, &path.segments[1..], ctx, seg);
+                        }
+                    }
+                }
                 // Q-170: the frame is read where it lies, not copied per read.
                 if !path.segments.is_empty() {
                     return self.navigate_frame(&frame, &path.segments, ctx);
@@ -7420,6 +7462,27 @@ impl Ouroboros {
             }
         }
         None
+    }
+
+    /// Q-192: the node a path frame names. Code written in a private record
+    /// reads in it; a path from outside may not walk there.
+    fn navigate_node(&self, frame: &std::sync::Arc<ComboVal>, path: &[String], ctx: &mut EvalContext) -> Value {
+        let Some(i) = path.iter().position(|s| s.starts_with('~') && !s.starts_with("~%")) else {
+            return self.navigate_frame(frame, path, ctx);
+        };
+        let above = if i == 0 {
+            frame.clone()
+        } else {
+            match self.navigate_frame(frame, &path[..i], ctx) {
+                Value::Combo(c) => std::sync::Arc::new(c),
+                other => return other,
+            }
+        };
+        let Some(v) = above.get_local_field(&path[i]).cloned() else { return Value::Top };
+        match self.force(v, ctx) {
+            Value::Combo(c) if i + 1 < path.len() => self.navigate_node(&std::sync::Arc::new(c), &path[i + 1..], ctx),
+            v => v,
+        }
     }
 
     fn navigate_frame(
@@ -8042,6 +8105,11 @@ impl Ouroboros {
             ctx.cycle_chain.push(name.to_string());
         }
         let val = match &frame {
+            // Q-192 R-1: a path frame stands for the node as it is met now.
+            Some(f) if crate::value::frame_path(f).is_some() => {
+                let node = self.scope_view(f.clone(), ctx);
+                crate::value::rebind_shared(&node, val)
+            }
             Some(f) => crate::value::rebind_to_met(f, val),
             None => val,
         };

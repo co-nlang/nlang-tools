@@ -497,6 +497,10 @@ pub(crate) fn captures(free: &HashSet<String>, prefix: &str, name: &str) -> bool
 
 fn value_dependencies(value: &Value) -> HashSet<String> {
     match value {
+        // Q-192: a meet waiting for the node reads what its two sides read.
+        Value::Thunk { closure, .. } if closure.first().is_some_and(|f| crate::value::is_meet_frame(f)) => {
+            closure[0].local.values().flat_map(value_dependencies).collect()
+        }
         Value::Thunk { expr, .. } => free_bare_names(expr, &HashSet::new()),
         Value::Code(expr) => free_bare_names(expr, &HashSet::new()),
         _ => HashSet::new(),
@@ -1037,6 +1041,21 @@ impl Ouroboros {
         Value::Combo(ComboVal::new(fields, true, IndexMap::new(), te, vec![]))
     }
 
+    /// D118: a key written twice in one literal meets in the literal, once it
+    /// is whole — not before its other fields exist. A file's top literal is
+    /// the root: its names read the root (D110), and the universe meets them
+    /// there. Q-192: so does a key a spread brings.
+    fn meet_in_a_literal(&self, existing: Value, incoming: Value, ctx: &mut EvalContext) -> Value {
+        if existing != incoming
+            && !crate::UNMETERED_MERGE.with(|c| c.get())
+            && (crate::unify::reads_any_name(&existing) || crate::unify::reads_any_name(&incoming))
+        {
+            crate::value::pending_meet(existing, incoming)
+        } else {
+            self.unify_internal(existing, incoming, ctx)
+        }
+    }
+
     fn merge_field_into(
         &self,
         map: &mut IndexMap<String, Value>,
@@ -1045,18 +1064,7 @@ impl Ouroboros {
         ctx: &mut EvalContext,
     ) {
         if let Some(existing) = map.get(&key) {
-            // D118: a key written twice in one literal meets in the literal,
-            // once it is whole — not before its other fields exist.
-            // A file's top literal is the root: its names read the root
-            // (D110), and the universe meets them there.
-            let merged = if *existing != incoming
-                && !crate::UNMETERED_MERGE.with(|c| c.get())
-                && (crate::unify::reads_any_name(&existing) || crate::unify::reads_any_name(&incoming))
-            {
-                crate::value::pending_meet(existing.clone(), incoming)
-            } else {
-                self.unify_internal(existing.clone(), incoming, ctx)
-            };
+            let merged = self.meet_in_a_literal(existing.clone(), incoming, ctx);
             map.insert(key, merged);
         } else {
             map.insert(key, incoming);
@@ -1359,9 +1367,17 @@ impl Ouroboros {
     /// in the holder — including names other spreads bring in. Each source
     /// is forced once with the holder as its innermost frame; a source that
     /// finds nothing yet is retried against what has landed so far.
-    fn expand_combo_pending_inner(&self, c: ComboVal, ctx: &mut EvalContext) -> Value {
+    fn expand_combo_pending_inner(&self, mut c: ComboVal, ctx: &mut EvalContext) -> Value {
         if c.pending_spreads.is_empty() {
             return Value::Combo(c);
+        }
+        // Q-192 R-1: a record read back from the store is a node as well: what
+        // the sources bring reads in what it is met into (D118). The empty
+        // holder of a spread written at the root is none: its fields land in
+        // the root, and are stored as they are when written there.
+        let at_the_root = crate::ROOT_SPREAD.with(|r| r.get()) && c.field_keys().is_empty() && c.local.is_empty();
+        if c.node_id == 0 && !at_the_root {
+            c.node_id = crate::value::fresh_node_id();
         }
         let spreads = c.pending_spreads.clone();
         let holder = std::sync::Arc::new(c.clone());
@@ -1562,9 +1578,11 @@ impl Ouroboros {
             c.effect = c.effect.union(val.effect());
             match val {
                 Value::Combo(ref cv) => {
+                    let node = std::sync::Arc::new(cv.clone());
                     for (k, v) in cv.fields() {
+                        let v = crate::value::rebind_shared(&node, v);
                         if let Some(existing) = c.get_field(&k).cloned() {
-                            let merged = self.unify_internal(existing, v, ctx);
+                            let merged = self.meet_in_a_literal(existing, v, ctx);
                             c.insert_field(&k, merged);
                         } else {
                             c.insert_field(&k, v);
@@ -1574,7 +1592,7 @@ impl Ouroboros {
                         for (k, v) in cv.local_fields() {
                             let bare = k.trim().trim_start_matches('~').to_string();
                             if let Some(existing) = c.local.get(&bare).cloned() {
-                                let merged = self.unify_internal(existing, v, ctx);
+                                let merged = self.meet_in_a_literal(existing, v, ctx);
                                 c.local.insert(bare, merged);
                             } else {
                                 c.local.insert(bare, v);
@@ -1605,7 +1623,7 @@ impl Ouroboros {
                     if let Value::Combo(cv) = shell {
                         for (k, v) in cv.fields() {
                             if let Some(existing) = c.get_field(&k).cloned() {
-                                let merged = self.unify_internal(existing, v, ctx);
+                                let merged = self.meet_in_a_literal(existing, v, ctx);
                                 c.insert_field(&k, merged);
                             } else {
                                 c.insert_field(&k, v);
@@ -1644,7 +1662,7 @@ impl Ouroboros {
 
     /// D131: what applying `f` does: an arrow literal does what its body
     /// does (`predict_effect` labels the literal itself pure).
-    fn called(&self, f: &Expr, ctx: &EvalContext) -> EffectTag {
+    pub(crate) fn called(&self, f: &Expr, ctx: &EvalContext) -> EffectTag {
         match &f.kind {
             ExprKind::Morphism { body, .. } => self.predict_effect(f, ctx).union(self.predict_effect(body, ctx)),
             _ => self.predict_effect(f, ctx),

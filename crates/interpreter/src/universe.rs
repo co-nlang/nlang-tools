@@ -5658,6 +5658,15 @@ impl CellGraph {
                 let mut views = Vec::new();
                 for (prefix, axis) in [("", &c.data), ("@", &c.types), ("/", &c.rules), ("%", &c.meta), ("~", &c.local)] {
                     for (k, val) in axis.iter() {
+                        // Q-192 R-2: what a function closes over is a view of
+                        // the node it is written in (`capture_of_node`), only
+                        // the names its body reads: no coordinate, and read
+                        // alone its names are not the node's. A clash in the
+                        // node is read at the node, one the body makes where
+                        // it is applied.
+                        if prefix == "%" && k == "closure" && c.meta.contains_key("code") {
+                            continue;
+                        }
                         let seg = format!("{prefix}{k}");
                         let child = if path.is_empty() { seg.clone() } else { format!("{path}.{seg}") };
                         // Q-137: only a thunk is rebound; anything else is read in place.

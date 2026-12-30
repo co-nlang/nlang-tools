@@ -16,7 +16,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let flist = oo.force(target, ctx);
+            let flist = oo.force_to_take(target, ctx);
             if let Value::Combo(ref cv) = flist.collapse() {
                 // Q-161: on a list or a tuple, the same count as `%len`
                 // (SPEC_03 §5.5: up to the last element that is not ⊥).
@@ -39,8 +39,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vidx), Some(vlist)) = (c.get_field("0"), c.get_field("1")) {
-                    let fidx = oo.force(vidx.clone(), ctx).collapse().clone();
-                    let flist = oo.force(vlist.clone(), ctx).collapse().clone();
+                    let fidx = oo.force_to_take(vidx.clone(), ctx).collapse().clone();
+                    let flist = oo.force_to_take(vlist.clone(), ctx).collapse().clone();
                     if let (Value::Atom(AtomKind::Int(idx), _, _), Value::Combo(lc)) = (fidx, flist)
                     {
                         if let Some(v) = lc.get_field(&idx.to_string()) {
@@ -58,8 +58,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(v0), Some(v1)) = (c.get_field("0"), c.get_field("1")) {
-                    let f0 = oo.force(v0.clone(), ctx).collapse().clone();
-                    let f1 = oo.force(v1.clone(), ctx).collapse().clone();
+                    let f0 = oo.force_to_take(v0.clone(), ctx).collapse().clone();
+                    let f1 = oo.force_to_take(v1.clone(), ctx).collapse().clone();
                     if let (Value::Combo(c0), Value::Combo(c1)) = (f0, f1) {
                         let mut res = IndexMap::new();
                         let mut count = 0;
@@ -101,7 +101,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let fv = oo.force(v, ctx).collapse().clone();
+            let fv = oo.force_to_take(v, ctx).collapse().clone();
             if let Value::Combo(c) = fv {
                 let mut items = Vec::new();
                 let mut i = 0;
@@ -131,9 +131,9 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 if let (Some(vstart), Some(vend), Some(vl)) =
                     (c.get_field("0"), c.get_field("1"), c.get_field("2"))
                 {
-                    let fs = oo.force(vstart.clone(), ctx).collapse().clone();
-                    let fe = oo.force(vend.clone(), ctx).collapse().clone();
-                    let fl = oo.force(vl.clone(), ctx).collapse().clone();
+                    let fs = oo.force_to_take(vstart.clone(), ctx).collapse().clone();
+                    let fe = oo.force_to_take(vend.clone(), ctx).collapse().clone();
+                    let fl = oo.force_to_take(vl.clone(), ctx).collapse().clone();
                     if let (
                         Value::Atom(AtomKind::Int(s), _, _),
                         Value::Atom(AtomKind::Int(e), _, _),
@@ -191,8 +191,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vl1), Some(vl2)) = (c.get_field("0"), c.get_field("1")) {
-                    let fl1 = oo.force(vl1.clone(), ctx).collapse().clone();
-                    let fl2 = oo.force(vl2.clone(), ctx).collapse().clone();
+                    let fl1 = oo.force_to_take(vl1.clone(), ctx).collapse().clone();
+                    let fl2 = oo.force_to_take(vl2.clone(), ctx).collapse().clone();
                     if let (Value::Combo(c1), Value::Combo(c2)) = (fl1, fl2) {
                         let mut res = IndexMap::new();
                         let mut i = 0;
@@ -240,7 +240,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let fv = oo.force(v, ctx).collapse().clone();
+            let fv = oo.force_to_take(v, ctx).collapse().clone();
             if let Value::Combo(c) = fv {
                 // G6: compared by the value each element reads as, kept whole.
                 let mut items = Vec::new();
@@ -280,8 +280,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(v0), Some(v1)) = (c.get_field("0"), c.get_field("1")) {
                     // Declared: 0 = morphism, 1 = list. No sniffing (O78).
-                    let fv = oo.force(v0.clone(), ctx);
-                    let lv = oo.force(v1.clone(), ctx);
+                    let fv = oo.force_to_take(v0.clone(), ctx);
+                    let lv = oo.force_to_take(v1.clone(), ctx);
                     if !oo.is_list(&lv, ctx) {
                         return Value::Top;
                     }
@@ -291,7 +291,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                         let mut max_e = f.effect();
                         for (k, v) in &lc.fields() {
                             if k.parse::<usize>().is_ok() {
-                                let item = oo.force(v.clone(), ctx);
+                                let item = oo.force_to_take(v.clone(), ctx);
                                 let mapped = oo.apply_morphism(f.clone(), item, ctx);
                                 let solidified = oo.force_recursive(mapped, ctx);
                                 max_e = max_e.union(solidified.effect());
@@ -323,8 +323,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 if let (Some(v0), Some(v1)) = (c.get_field("0"), c.get_field("1")) {
                     // Declared: 0 = { %val: seed, %f: morphism }, 1 = list.
                     // Data last so `xs |> /fold { %val, %f }` fills slot 1.
-                    let rec = oo.force(v0.clone(), ctx);
-                    let lv = oo.force(v1.clone(), ctx);
+                    let rec = oo.force_to_take(v0.clone(), ctx);
+                    let lv = oo.force_to_take(v1.clone(), ctx);
                     if !oo.is_list(&lv, ctx) {
                         return Value::Top;
                     }
@@ -333,14 +333,14 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                         (lv.collapse().clone(), rec.clone())
                     {
                         let mut acc = fc.get_field("%val").cloned().unwrap_or(Value::Top);
-                        acc = oo.force(acc, ctx);
+                        acc = oo.force_to_take(acc, ctx);
                         let f = fc.get_field("%f").cloned().unwrap_or(Value::Top);
                         if f.is_top() {
                             return acc;
                         }
                         for (k, v) in &lc.fields() {
                             if k.parse::<usize>().is_ok() {
-                                let item = oo.force(v.clone(), ctx);
+                                let item = oo.force_to_take(v.clone(), ctx);
                                 let f_acc = oo.apply_morphism(f.clone(), acc, ctx);
                                 let res = oo.apply_morphism(f_acc, item, ctx);
                                 acc = oo.force_recursive(res, ctx);
@@ -360,8 +360,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(v0), Some(v1)) = (c.get_field("0"), c.get_field("1")) {
                     // Declared: 0 = predicate, 1 = list. No sniffing (O78).
-                    let fv = oo.force(v0.clone(), ctx);
-                    let lv = oo.force(v1.clone(), ctx);
+                    let fv = oo.force_to_take(v0.clone(), ctx);
+                    let lv = oo.force_to_take(v1.clone(), ctx);
                     if !oo.is_list(&lv, ctx) {
                         return Value::Top;
                     }
@@ -371,7 +371,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                         let mut max_e = lc.effect.union(f.effect());
                         for (k, v) in &lc.fields() {
                             if k.parse::<usize>().is_ok() {
-                                let item = oo.force(v.clone(), ctx);
+                                let item = oo.force_to_take(v.clone(), ctx);
                                 let pred = oo.apply_morphism(f.clone(), item.clone(), ctx);
                                 max_e = max_e.union(pred.effect());
                                 match super::pred_is_true(oo, &pred, ctx) {
@@ -449,7 +449,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let f = f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -457,7 +457,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     let mut result: Vec<Value> = Vec::new();
                     for item in items {
                         let sub = oo.apply_morphism(f.clone(), item, ctx);
-                        let sub_forced = oo.force(sub, ctx);
+                        let sub_forced = oo.force_to_take(sub, ctx);
                         let sub_items = extract_list_items(&sub_forced);
                         result.extend(sub_items);
                     }
@@ -476,7 +476,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(pred_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let pred_f = pred_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -510,7 +510,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(pred_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let pred_f = pred_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -545,7 +545,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(pred_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let pred_f = pred_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -587,15 +587,15 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let items = extract_list_items(&list);
             if items.is_empty() {
@@ -623,15 +623,15 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let items = extract_list_items(&list);
             if items.len() <= 1 {
@@ -648,8 +648,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vn), Some(vlist)) = (c.get_field("0"), c.get_field("1")) {
-                    let n_forced = oo.force(vn.clone(), ctx);
-                    let list = oo.force(vlist.clone(), ctx);
+                    let n_forced = oo.force_to_take(vn.clone(), ctx);
+                    let list = oo.force_to_take(vlist.clone(), ctx);
                     if let Value::Atom(AtomKind::Int(ref n), _, _) = n_forced {
                         let n = n.to_usize().unwrap_or(0);
                         let items = extract_list_items(&list);
@@ -669,8 +669,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vn), Some(vlist)) = (c.get_field("0"), c.get_field("1")) {
-                    let n_forced = oo.force(vn.clone(), ctx);
-                    let list = oo.force(vlist.clone(), ctx);
+                    let n_forced = oo.force_to_take(vn.clone(), ctx);
+                    let list = oo.force_to_take(vlist.clone(), ctx);
                     if let Value::Atom(AtomKind::Int(ref n), _, _) = n_forced {
                         let n = n.to_usize().unwrap_or(0);
                         let items = extract_list_items(&list);
@@ -691,7 +691,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(pred_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let pred_f = pred_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -722,8 +722,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     (c.get_field("0"), c.get_field("1"), c.get_field("2"))
                 {
                     let f = f.clone();
-                    let list_a = oo.force(va.clone(), ctx);
-                    let list_b = oo.force(vb.clone(), ctx);
+                    let list_a = oo.force_to_take(va.clone(), ctx);
+                    let list_b = oo.force_to_take(vb.clone(), ctx);
                     let items_a = extract_list_items(&list_a);
                     let items_b = extract_list_items(&list_b);
                     let min_len = items_a.len().min(items_b.len());
@@ -757,7 +757,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(pred_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let pred_f = pred_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -790,20 +790,20 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let outer_items = extract_list_items(&outer);
             let mut result: Vec<Value> = Vec::new();
             for item in outer_items {
-                let item_forced = oo.force(item.clone(), ctx);
+                let item_forced = oo.force_to_take(item.clone(), ctx);
                 if oo.is_list(&item_forced, ctx) {
                     let inner = extract_list_items(&item_forced);
                     result.extend(inner);
@@ -823,15 +823,15 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let items = extract_list_items(&list);
             let mut int_sum = BigInt::from(0i64);
@@ -873,7 +873,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(key_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let key_f = key_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -910,7 +910,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(key_f), Some(list_v)) = (c.get_field("0"), c.get_field("1")) {
                     let key_f = key_f.clone();
-                    let list = oo.force(list_v.clone(), ctx);
+                    let list = oo.force_to_take(list_v.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -950,21 +950,21 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let items = extract_list_items(&v);
             let mut seen = std::collections::HashSet::new();
             let mut out = Vec::new();
             for item in items {
-                let forced = oo.force(item, ctx);
+                let forced = oo.force_to_take(item, ctx);
                 let key = forced.to_nlang(0);
                 if seen.insert(key) {
                     out.push(forced);
@@ -980,8 +980,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vs), Some(ve)) = (c.get_field("0"), c.get_field("1")) {
-                    let fs = oo.force(vs.clone(), ctx);
-                    let fe = oo.force(ve.clone(), ctx);
+                    let fs = oo.force_to_take(vs.clone(), ctx);
+                    let fe = oo.force_to_take(ve.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Int(start), _, _),
                         Value::Atom(AtomKind::Int(end), _, _),
@@ -1015,7 +1015,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vf), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
                     let func = vf.clone();
-                    let list = oo.force(vl.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -1023,9 +1023,9 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     if items.is_empty() {
                         return Value::Top;
                     }
-                    let mut acc = oo.force(items[0].clone(), ctx);
+                    let mut acc = oo.force_to_take(items[0].clone(), ctx);
                     for item in items.into_iter().skip(1) {
-                        let item_forced = oo.force(item, ctx);
+                        let item_forced = oo.force_to_take(item, ctx);
                         let mut pair = IndexMap::new();
                         pair.insert("0".to_string(), acc);
                         pair.insert("1".to_string(), item_forced);
@@ -1054,14 +1054,14 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vf), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
                     let key_fn = vf.clone();
-                    let list = oo.force(vl.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
                     let items = extract_list_items(&list);
                     let mut groups: IndexMap<String, Vec<Value>> = IndexMap::new();
                     for item in items {
-                        let item_forced = oo.force(item, ctx);
+                        let item_forced = oo.force_to_take(item, ctx);
                         let key = oo.apply_morphism(key_fn.clone(), item_forced.clone(), ctx);
                         // G6: a key is read as a value.
                         let Some(key) = super::value_of(oo, key, ctx) else {
@@ -1090,8 +1090,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vn), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
-                    let fn_ = oo.force(vn.clone(), ctx);
-                    let list = oo.force(vl.clone(), ctx);
+                    let fn_ = oo.force_to_take(vn.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if let Value::Atom(AtomKind::Int(n), _, _) = fn_.collapse() {
                         let size = match n.to_usize() {
                             Some(s) if s > 0 => s,
@@ -1116,8 +1116,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vn), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
-                    let fn_ = oo.force(vn.clone(), ctx);
-                    let list = oo.force(vl.clone(), ctx);
+                    let fn_ = oo.force_to_take(vn.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if let Value::Atom(AtomKind::Int(n), _, _) = fn_.collapse() {
                         let size = match n.to_usize() {
                             Some(s) if s > 0 => s,
@@ -1147,7 +1147,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let list = oo.force(v, ctx);
+            let list = oo.force_to_take(v, ctx);
             let items = extract_list_items(&list);
             let pairs: Vec<Value> = items
                 .into_iter()
@@ -1181,7 +1181,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vf), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
                     let key_f = vf.clone();
-                    let list = oo.force(vl.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -1214,12 +1214,12 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let list = oo.force(v, ctx);
+            let list = oo.force_to_take(v, ctx);
             let items = extract_list_items(&list);
             let mut out: Vec<Value> = Vec::new();
             let mut last_key: Option<String> = None;
             for item in items {
-                let forced = oo.force(item, ctx);
+                let forced = oo.force_to_take(item, ctx);
                 let key = forced.to_nlang(0);
                 if Some(&key) != last_key.as_ref() {
                     last_key = Some(key);
@@ -1237,7 +1237,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vs), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
                     let sep = vs.clone();
-                    let list = oo.force(vl.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     let items = extract_list_items(&list);
                     if items.len() <= 1 {
                         return build_list_value(items);
@@ -1267,8 +1267,8 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     (c.get_field("0"), c.get_field("1"), c.get_field("2"))
                 {
                     let morph = vf.clone();
-                    let mut acc = oo.force(vi.clone(), ctx);
-                    let list = oo.force(vl.clone(), ctx);
+                    let mut acc = oo.force_to_take(vi.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -1294,7 +1294,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vp), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
                     let pred = vp.clone();
-                    let list = oo.force(vl.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -1322,7 +1322,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vp), Some(vl)) = (c.get_field("0"), c.get_field("1")) {
                     let pred = vp.clone();
-                    let list = oo.force(vl.clone(), ctx);
+                    let list = oo.force_to_take(vl.clone(), ctx);
                     if !oo.is_list(&list, ctx) {
                         return Value::Top;
                     }
@@ -1356,15 +1356,15 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let items = extract_list_items(&list);
             let mut int_prod = BigInt::from(1i64);
@@ -1409,15 +1409,15 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                     .map(|k| k.to_string_plain().trim_start_matches('#') == "list")
                     .unwrap_or(false)
                 {
-                    oo.force(arg, ctx)
+                    oo.force_to_take(arg, ctx)
                 } else {
-                    oo.force(
+                    oo.force_to_take(
                         c.get_field("0").cloned().unwrap_or_else(|| arg.clone()),
                         ctx,
                     )
                 }
             } else {
-                oo.force(arg, ctx)
+                oo.force_to_take(arg, ctx)
             };
             let outer_items = extract_list_items(&list_val);
             if outer_items.is_empty() {
@@ -1425,7 +1425,7 @@ pub fn register_list_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             }
             let mut rows: Vec<Vec<Value>> = Vec::new();
             for item in outer_items {
-                let forced = oo.force(item, ctx);
+                let forced = oo.force_to_take(item, ctx);
                 rows.push(extract_list_items(&forced));
             }
             if rows.is_empty() || rows.iter().any(|r| r.is_empty()) {

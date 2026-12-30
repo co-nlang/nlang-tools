@@ -167,8 +167,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let fx = oo.force(vx.clone(), ctx);
-                    let fy = oo.force(vy.clone(), ctx);
+                    let fx = oo.force_to_take(vx.clone(), ctx);
+                    let fy = oo.force_to_take(vy.clone(), ctx);
                     let x = fx.collapse();
                     let y = fy.collapse();
                     return match (x, y) {
@@ -247,8 +247,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
-                    let y = oo.force(vy.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                    let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                     let res_e = x.effect().union(y.effect());
                     return match (x, y) {
                         (
@@ -316,8 +316,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
-                    let y = oo.force(vy.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                    let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                     let res_e = x.effect().union(y.effect());
                     return match (x, y) {
                         (
@@ -395,8 +395,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
-                    let y = oo.force(vy.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                    let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                     let res_e = x.effect().union(y.effect());
                     return match (x, y) {
                         (
@@ -507,8 +507,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
-                    let y = oo.force(vy.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                    let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                     let res_e = x.effect().union(y.effect());
                     return match (x, y) {
                         (
@@ -538,8 +538,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
-                    let y = oo.force(vy.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                    let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                     let res_e = x.effect().union(y.effect());
                     return match (x, y) {
                         (
@@ -594,7 +594,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Int(i), e, _) => {
                     Value::Atom(AtomKind::Int(i.abs()), *e, None)
                 }
@@ -618,7 +618,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 arg.clone()
             };
             Value::Atom(
-                AtomKind::Int(BigInt::from(oo.force(v, ctx).bits())),
+                AtomKind::Int(BigInt::from(oo.force_to_take(v, ctx).bits())),
                 EffectTag::Pure,
                 None,
             )
@@ -669,7 +669,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let result = match oo.force(v, ctx).collapse() {
+            let result = match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Int(n), e, _) => {
                     let f = n.to_f64().unwrap_or(0.0);
                     if f < 0.0 {
@@ -774,7 +774,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let v = oo.force(v, ctx).collapse().clone();
+            let v = oo.force_to_take(v, ctx).collapse().clone();
             compute_exp(&v).unwrap_or(BottomCause::Conflict.into())
         }) as Arc<BuiltinFn>,
     );
@@ -800,7 +800,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let v = oo.force(v, ctx).collapse().clone();
+            let v = oo.force_to_take(v, ctx).collapse().clone();
             // ln(0) is singular
             if let Some(f) = to_f64(&v) {
                 if f == 0.0 {
@@ -838,7 +838,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.sin()), *e, None)
                 }
@@ -863,7 +863,7 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.cos()), *e, None)
                 }
@@ -898,8 +898,8 @@ pub fn register_math_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             };
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
-                    let y = oo.force(vy.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                    let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                     let exp_x = compute_exp(&x);
                     let ln_y = compute_ln(&y);
                     return match (exp_x, ln_y) {
@@ -942,7 +942,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Complex(r, i), e, _) => {
                     Value::Atom(AtomKind::Complex(*r, -*i), *e, None)
                 }
@@ -963,7 +963,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Complex(r, i), e, _) => {
                     Value::Atom(AtomKind::Float(i.atan2(*r)), *e, None)
                 }
@@ -988,7 +988,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Complex(r, _), e, _) => {
                     Value::Atom(AtomKind::Float(*r), *e, None)
                 }
@@ -1009,7 +1009,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Complex(_, i), e, _) => {
                     Value::Atom(AtomKind::Float(*i), *e, None)
                 }
@@ -1031,8 +1031,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(va), Some(vb)) = (c.get_field("0"), c.get_field("1")) {
-                    let a = oo.force(va.clone(), ctx).collapse().clone();
-                    let b = oo.force(vb.clone(), ctx).collapse().clone();
+                    let a = oo.force_to_take(va.clone(), ctx).collapse().clone();
+                    let b = oo.force_to_take(vb.clone(), ctx).collapse().clone();
                     let res_e = a.effect().union(b.effect());
                     return match (&a, &b) {
                         (
@@ -1076,8 +1076,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(va), Some(vb)) = (c.get_field("0"), c.get_field("1")) {
-                    let a = oo.force(va.clone(), ctx).collapse().clone();
-                    let b = oo.force(vb.clone(), ctx).collapse().clone();
+                    let a = oo.force_to_take(va.clone(), ctx).collapse().clone();
+                    let b = oo.force_to_take(vb.clone(), ctx).collapse().clone();
                     let res_e = a.effect().union(b.effect());
                     return match (&a, &b) {
                         (
@@ -1124,7 +1124,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse().clone() {
+            match oo.force_to_take(v, ctx).collapse().clone() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.floor()), e, None)
                 }
@@ -1142,7 +1142,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse().clone() {
+            match oo.force_to_take(v, ctx).collapse().clone() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.ceil()), e, None)
                 }
@@ -1160,7 +1160,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse().clone() {
+            match oo.force_to_take(v, ctx).collapse().clone() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.round()), e, None)
                 }
@@ -1177,9 +1177,9 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 if let (Some(vlo), Some(vhi), Some(vx)) =
                     (c.get_field("0"), c.get_field("1"), c.get_field("2"))
                 {
-                    let lo = oo.force(vlo.clone(), ctx).collapse().clone();
-                    let hi = oo.force(vhi.clone(), ctx).collapse().clone();
-                    let x = oo.force(vx.clone(), ctx).collapse().clone();
+                    let lo = oo.force_to_take(vlo.clone(), ctx).collapse().clone();
+                    let hi = oo.force_to_take(vhi.clone(), ctx).collapse().clone();
+                    let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
                     let res_e = lo.effect().union(hi.effect()).union(x.effect());
                     // Q-115: compared by value, exactly; the answer is one of
                     // the three as it was written — `x` inside, else the
@@ -1216,8 +1216,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(va), Some(vb)) = (c.get_field("0"), c.get_field("1")) {
-                    let fa = oo.force(va.clone(), ctx);
-                    let fb = oo.force(vb.clone(), ctx);
+                    let fa = oo.force_to_take(va.clone(), ctx);
+                    let fb = oo.force_to_take(vb.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Int(a), _, _),
                         Value::Atom(AtomKind::Int(b), _, _),
@@ -1241,8 +1241,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(va), Some(vb)) = (c.get_field("0"), c.get_field("1")) {
-                    let fa = oo.force(va.clone(), ctx);
-                    let fb = oo.force(vb.clone(), ctx);
+                    let fa = oo.force_to_take(va.clone(), ctx);
+                    let fb = oo.force_to_take(vb.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Int(a), _, _),
                         Value::Atom(AtomKind::Int(b), _, _),
@@ -1274,7 +1274,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse().clone() {
+            match oo.force_to_take(v, ctx).collapse().clone() {
                 Value::Atom(AtomKind::Int(i), e, _) => {
                     let s = if i.is_positive() {
                         1i64
@@ -1309,7 +1309,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let fv = oo.force(v, ctx);
+            let fv = oo.force_to_take(v, ctx);
             let x: f64 = match fv.collapse() {
                 Value::Atom(AtomKind::Float(f), _, _) => *f,
                 Value::Atom(AtomKind::Int(i), _, _) => match i.to_f64() {
@@ -1339,7 +1339,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let fv = oo.force(v, ctx);
+            let fv = oo.force_to_take(v, ctx);
             let x: f64 = match fv.collapse() {
                 Value::Atom(AtomKind::Float(f), _, _) => *f,
                 Value::Atom(AtomKind::Int(i), _, _) => match i.to_f64() {
@@ -1369,7 +1369,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            if let Value::Atom(AtomKind::Int(n), _, _) = oo.force(v, ctx).collapse() {
+            if let Value::Atom(AtomKind::Int(n), _, _) = oo.force_to_take(v, ctx).collapse() {
                 if n.is_negative() {
                     return BottomCause::Conflict.into();
                 }
@@ -1392,8 +1392,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vn), Some(vk)) = (c.get_field("0"), c.get_field("1")) {
-                    let fn_v = oo.force(vn.clone(), ctx);
-                    let fk_v = oo.force(vk.clone(), ctx);
+                    let fn_v = oo.force_to_take(vn.clone(), ctx);
+                    let fk_v = oo.force_to_take(vk.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Int(n), _, _),
                         Value::Atom(AtomKind::Int(k), _, _),
@@ -1426,7 +1426,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            if let Value::Atom(AtomKind::Int(n), _, _) = oo.force(v, ctx).collapse() {
+            if let Value::Atom(AtomKind::Int(n), _, _) = oo.force_to_take(v, ctx).collapse() {
                 let tag = if is_prime_miller_rabin(n) {
                     "true"
                 } else {
@@ -1446,9 +1446,9 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 if let (Some(vb), Some(ve), Some(vm)) =
                     (c.get_field("0"), c.get_field("1"), c.get_field("2"))
                 {
-                    let fb = oo.force(vb.clone(), ctx);
-                    let fe = oo.force(ve.clone(), ctx);
-                    let fm = oo.force(vm.clone(), ctx);
+                    let fb = oo.force_to_take(vb.clone(), ctx);
+                    let fe = oo.force_to_take(ve.clone(), ctx);
+                    let fm = oo.force_to_take(vm.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Int(base), _, _),
                         Value::Atom(AtomKind::Int(exp), _, _),
@@ -1478,8 +1478,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vy), Some(vx)) = (c.get_field("0"), c.get_field("1")) {
-                    let fy = oo.force(vy.clone(), ctx);
-                    let fx = oo.force(vx.clone(), ctx);
+                    let fy = oo.force_to_take(vy.clone(), ctx);
+                    let fx = oo.force_to_take(vx.clone(), ctx);
                     let y: f64 = match fy.collapse() {
                         Value::Atom(AtomKind::Float(f), _, _) => *f,
                         Value::Atom(AtomKind::Int(n), _, _) => match n.to_f64() {
@@ -1509,8 +1509,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                    let fx = oo.force(vx.clone(), ctx);
-                    let fy = oo.force(vy.clone(), ctx);
+                    let fx = oo.force_to_take(vx.clone(), ctx);
+                    let fy = oo.force_to_take(vy.clone(), ctx);
                     let x: f64 = match fx.collapse() {
                         Value::Atom(AtomKind::Float(f), _, _) => *f,
                         Value::Atom(AtomKind::Int(n), _, _) => match n.to_f64() {
@@ -1543,7 +1543,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.sinh()), *e, None)
                 }
@@ -1564,7 +1564,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.cosh()), *e, None)
                 }
@@ -1585,7 +1585,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.tanh()), *e, None)
                 }
@@ -1606,7 +1606,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse().clone() {
+            match oo.force_to_take(v, ctx).collapse().clone() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.trunc()), e, None)
                 }
@@ -1625,7 +1625,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse().clone() {
+            match oo.force_to_take(v, ctx).collapse().clone() {
                 Value::Atom(AtomKind::Float(f), e, _) => {
                     Value::Atom(AtomKind::Float(f.fract()), e, None)
                 }
@@ -1644,7 +1644,7 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            match oo.force(v, ctx).collapse() {
+            match oo.force_to_take(v, ctx).collapse() {
                 Value::Atom(AtomKind::Float(f), e, _) => Value::Atom(AtomKind::Float(*f), *e, None),
                 Value::Atom(AtomKind::Int(n), _, _) => match n.to_f64() {
                     Some(f) => Value::Atom(AtomKind::Float(f), EffectTag::Pure, None),
@@ -1681,8 +1681,8 @@ pub fn register_complex_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
                 Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
                     if let Value::Combo(ref c) = arg {
                         if let (Some(vx), Some(vy)) = (c.get_field("0"), c.get_field("1")) {
-                            let x = oo.force(vx.clone(), ctx).collapse().clone();
-                            let y = oo.force(vy.clone(), ctx).collapse().clone();
+                            let x = oo.force_to_take(vx.clone(), ctx).collapse().clone();
+                            let y = oo.force_to_take(vy.clone(), ctx).collapse().clone();
                             let res_e = x.effect().union(y.effect());
                             return match numeric_order(&x, &y) {
                                 Some(o) => bool_tag(($op)(o), res_e),

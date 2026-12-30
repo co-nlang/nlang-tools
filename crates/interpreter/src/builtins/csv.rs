@@ -92,7 +92,7 @@ fn extract_list_items(v: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Vec<V
         let mut out = Vec::new();
         for i in 0u32.. {
             match c.get_field(&i.to_string()) {
-                Some(v) => out.push(oo.force(v.clone(), ctx)),
+                Some(v) => out.push(oo.force_to_take(v.clone(), ctx)),
                 None => break,
             }
         }
@@ -163,7 +163,7 @@ fn extract_str_arg(v: &Value, oo: &Ouroboros, ctx: &mut EvalContext) -> Option<S
     match v {
         Value::Atom(AtomKind::Str(s), _, _) => Some(s.clone()),
         Value::Combo(c) => match c.get_field("0") {
-            Some(v) => match oo.force(v.clone(), ctx) {
+            Some(v) => match oo.force_to_take(v.clone(), ctx) {
                 Value::Atom(AtomKind::Str(s), _, _) => Some(s),
                 _ => None,
             },
@@ -177,7 +177,7 @@ pub fn register_csv_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "csv.parse".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return BottomCause::Conflict.into(),
@@ -194,7 +194,7 @@ pub fn register_csv_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "csv.parse_with_headers".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let s = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return BottomCause::Conflict.into(),
@@ -245,7 +245,7 @@ pub fn register_csv_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
     m.insert(
         "csv.read_csv".to_string(),
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
-            let v = oo.force(arg, ctx);
+            let v = oo.force_to_take(arg, ctx);
             let path = match extract_str_arg(&v, oo, ctx) {
                 Some(s) => s,
                 None => return BottomCause::Conflict.into(),

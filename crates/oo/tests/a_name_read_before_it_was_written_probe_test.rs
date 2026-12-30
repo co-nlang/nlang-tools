@@ -454,7 +454,8 @@ fn r2_a_late_name_gives_its_readers_its_label() {
         ("@T: [p]\nm: [@T]", "Staged changes: { @T: [p] ;; %effect: #io m: [@T] ;; %effect: #io p: #none ;; %effect: #io } ;; %effect: #io", "c567cd9407f97461fba91e8ddff439ea7a911bb7f845c721ab755c48e0a9f7a2"),
         // Q-129: the type `@T` carries its field's label, `m` reads it, and the
         // root is the root of the name written first (v0.127.0: two roots).
-        ("@T: { x: p }\nm: [@T]", "Staged changes: { @T: { x: p ;; %effect: #io } ;; %effect: #io m: [@T] ;; %effect: #io p: #none ;; %effect: #io } ;; %effect: #io", "d7bee9e527147c2534d5b28c5515f2c6f00e9434a5290567edfcee548c44083f"),
+        // AMENDED 2026-12-28 for Q-192: the root was d7be…083f; below a type, code that reads a name is stored with its path.
+        ("@T: { x: p }\nm: [@T]", "Staged changes: { @T: { x: p ;; %effect: #io } ;; %effect: #io m: [@T] ;; %effect: #io p: #none ;; %effect: #io } ;; %effect: #io", "9589d8554c75a60ecc23a8126b003f4572b7dab58a9645f0f5dd48ed6d3f40eb"),
         ("/r: [p]\nm: [/r]", "Staged changes: { /r: [p] ;; %effect: #io m: [/r] ;; %effect: #io p: #none ;; %effect: #io } ;; %effect: #io", "8441a3b63b7fae8f77e4cb6e148f67daa2eadd80d5d1394523342bed45e3fcbd"),
         ("%m: [p]\nz: [%m]", "Staged changes: { %m: [p] ;; %effect: #io p: #none ;; %effect: #io z: [%m] ;; %effect: #io } ;; %effect: #io", "fad1ba9f7259eb72cdc0e910ca4de205caa1f1e90d072694cf66ea98bc8e52d7"),
     ] {

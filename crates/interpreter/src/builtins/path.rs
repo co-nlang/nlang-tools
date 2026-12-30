@@ -12,8 +12,8 @@ pub fn register_path_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
         Arc::new(|arg: Value, oo: &Ouroboros, ctx: &mut EvalContext| {
             if let Value::Combo(ref c) = arg {
                 if let (Some(v0), Some(v1)) = (c.get_field("0"), c.get_field("1")) {
-                    let f0 = oo.force(v0.clone(), ctx);
-                    let f1 = oo.force(v1.clone(), ctx);
+                    let f0 = oo.force_to_take(v0.clone(), ctx);
+                    let f1 = oo.force_to_take(v1.clone(), ctx);
                     if let (
                         Value::Atom(AtomKind::Str(base), _, _),
                         Value::Atom(AtomKind::Str(seg), _, _),
@@ -41,7 +41,7 @@ pub fn register_path_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Atom(AtomKind::Str(path), _, _) = forced.collapse() {
                 return match Path::new(path.as_str()).parent() {
                     Some(p) => Value::Atom(
@@ -65,7 +65,7 @@ pub fn register_path_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Atom(AtomKind::Str(path), _, _) = forced.collapse() {
                 return match Path::new(path.as_str()).file_name() {
                     Some(name) => Value::Atom(
@@ -89,7 +89,7 @@ pub fn register_path_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Atom(AtomKind::Str(path), _, _) = forced.collapse() {
                 return match Path::new(path.as_str()).extension() {
                     Some(ext) => Value::Atom(
@@ -113,7 +113,7 @@ pub fn register_path_builtins(m: &mut HashMap<String, Arc<BuiltinFn>>) {
             } else {
                 arg.clone()
             };
-            let forced = oo.force(v, ctx);
+            let forced = oo.force_to_take(v, ctx);
             if let Value::Atom(AtomKind::Str(path), _, _) = forced.collapse() {
                 let tag = if Path::new(path.as_str()).is_absolute() {
                     "true"

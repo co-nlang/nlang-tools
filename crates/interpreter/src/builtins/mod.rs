@@ -131,7 +131,7 @@ fn horizon_unless(ctx: &mut EvalContext, r: Result<(), crate::ResourceExhausted>
 fn written_once(oo: &Ouroboros, v: Value, ctx: &mut EvalContext) -> Option<Vec<Value>> {
     let r = ctx.check_resources(0);
     horizon_unless(ctx, r)?;
-    let v = oo.read_value_context(v, ctx);
+    let v = crate::value::with_fields_read_on_it(oo.read_value_context(v, ctx));
     if v.is_morphism() {
         return Some(vec![v]);
     }
@@ -200,7 +200,7 @@ pub fn written_text(
 /// is a choice point, and what is kept is the branch this run read — not
 /// the union, whose other branches would sit where this one was ordered.
 pub fn branch_of(oo: &Ouroboros, v: Value, ctx: &mut EvalContext) -> Value {
-    match oo.force(v, ctx) {
+    match oo.force_to_take(v, ctx) {
         Value::Union(bs) => {
             let b = bs[choose(ctx, bs.len())].clone();
             branch_of(oo, b, ctx)
