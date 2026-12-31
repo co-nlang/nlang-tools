@@ -6205,8 +6205,10 @@ impl Ouroboros {
             }
             // P2e (store form): a record literal that spreads a universe name
             // is the record it builds, the spread a reading (stored pending).
+            // A closed one builds with what the name is now: it is stored as
+            // it was written, as one that spreads no name is (D110, D144).
             Value::Thunk { ref expr, ref closure, context: None, .. }
-                if literal_spreads_a_name(expr) =>
+                if literal_spreads_a_name(expr) && !matches!(expr.kind, ExprKind::Combo { closed: true, .. }) =>
             {
                 let mut c = ctx.clone();
                 c.scopes = closure.clone();
