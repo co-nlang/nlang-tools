@@ -6,7 +6,7 @@
 // was brought into: `b: { e: m }`, `y: {{ m: 1, ...b }}` read `e: 1`.
 //
 // The oracle needs no older engine: every wanted reading is written out; the
-// roots of g1 are v0.192.0's. The delivery may NOT edit this file.
+// roots of g1 are of R-3 (25 of 35), the others v0.192.0's. The delivery may NOT edit this file.
 
 #![allow(dead_code)]
 
@@ -400,43 +400,45 @@ fn g2_a_field_nobody_declared_is_refused() {
     });
 }
 
-/// These roots are v0.192.0's: the record is stored with what the name is.
+/// AMENDED in R-3 (2026-12-31): those in a list or a tuple are v0.192.0's.
+/// The others were too, and stored what the name was, so the record did not
+/// follow it; it is now stored as it was written, and 25 roots are new.
 #[test]
 fn g1_a_closed_record_that_spreads_a_name_keeps_its_root() {
     let cells: &[(&str, &str, &str)] = &[
-        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ ...b }}\n", "8f861fdbd66acd3b"),
-        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ ...b, k: 1 }}\n", "d55937257d7c12eb"),
-        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ ...b, k: s }}\n", "4e5ec4e96eab40df"),
-        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ m: 1, ...b }}\n", "f01157a9f699359c"),
-        ("s: 30\nb: { q: s, j: _ }\n", "w: { y: {{ ...b }} }\n", "9647dc2597962a76"),
+        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ ...b }}\n", "93e6ce06054a1aba"),
+        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ ...b, k: 1 }}\n", "daec90645d8a312c"),
+        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ ...b, k: s }}\n", "479cb19048632d67"),
+        ("s: 30\nb: { q: s, j: _ }\n", "y: {{ m: 1, ...b }}\n", "7aec942fcbd3cdfc"),
+        ("s: 30\nb: { q: s, j: _ }\n", "w: { y: {{ ...b }} }\n", "dcc80b265e356f89"),
         ("s: 30\nb: { q: s, j: _ }\n", "y: [{{ ...b }}]\n", "9319d14244ea2b13"),
         ("s: 30\nb: { q: s, j: _ }\n", "y: ({{ ...b }}, 1)\n", "fbbd664809459d96"),
-        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ ...b }}\n", "02391653a97178f6"),
-        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ ...b, k: 1 }}\n", "00d708f69ae32ca3"),
-        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ ...b, k: s }}\n", "bebd083b3f1de53a"),
-        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ m: 1, ...b }}\n", "51d7cb6f08f762e2"),
-        ("s: 30\nb: { q: 1, j: _ }\n", "w: { y: {{ ...b }} }\n", "71408023a69cc7de"),
+        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ ...b }}\n", "e020578c88aad22f"),
+        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ ...b, k: 1 }}\n", "1901493cc7c1fd21"),
+        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ ...b, k: s }}\n", "1894ec98400924a9"),
+        ("s: 30\nb: { q: 1, j: _ }\n", "y: {{ m: 1, ...b }}\n", "64051d93b493eaef"),
+        ("s: 30\nb: { q: 1, j: _ }\n", "w: { y: {{ ...b }} }\n", "8ef23cc1d69f1ad0"),
         ("s: 30\nb: { q: 1, j: _ }\n", "y: [{{ ...b }}]\n", "b19020ea57483be2"),
         ("s: 30\nb: { q: 1, j: _ }\n", "y: ({{ ...b }}, 1)\n", "53d0b60f49730ab6"),
-        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ ...b }}\n", "4eac4b20ae463a51"),
-        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ ...b, k: 1 }}\n", "41255a98f291d383"),
-        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ ...b, k: s }}\n", "ad0da89456b89f70"),
-        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ m: 1, ...b }}\n", "4a0b27aec20ae9d4"),
-        ("s: 30\nb: {{ q: s, j: _ }}\n", "w: { y: {{ ...b }} }\n", "37590d088933908f"),
+        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ ...b }}\n", "e970b69cf7bc1b14"),
+        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ ...b, k: 1 }}\n", "3aa4dd9371b1b6df"),
+        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ ...b, k: s }}\n", "70031859efedcb66"),
+        ("s: 30\nb: {{ q: s, j: _ }}\n", "y: {{ m: 1, ...b }}\n", "cde5fbf1ced757bb"),
+        ("s: 30\nb: {{ q: s, j: _ }}\n", "w: { y: {{ ...b }} }\n", "5e90a72b0c60338b"),
         ("s: 30\nb: {{ q: s, j: _ }}\n", "y: [{{ ...b }}]\n", "c5c1bbbea9430c26"),
         ("s: 30\nb: {{ q: s, j: _ }}\n", "y: ({{ ...b }}, 1)\n", "feeebb42e246502d"),
-        ("s: 30\nb: { e: m }\n", "y: {{ ...b }}\n", "67814178b3f4fa33"),
-        ("s: 30\nb: { e: m }\n", "y: {{ ...b, k: 1 }}\n", "29d3e4a61f010750"),
-        ("s: 30\nb: { e: m }\n", "y: {{ ...b, k: s }}\n", "23de0805ab8a7eb7"),
-        ("s: 30\nb: { e: m }\n", "y: {{ m: 1, ...b }}\n", "a80b0078bad6caf4"),
-        ("s: 30\nb: { e: m }\n", "w: { y: {{ ...b }} }\n", "d712b3c5018ae496"),
+        ("s: 30\nb: { e: m }\n", "y: {{ ...b }}\n", "f245b11bb5a74541"),
+        ("s: 30\nb: { e: m }\n", "y: {{ ...b, k: 1 }}\n", "d3447aa067250e0b"),
+        ("s: 30\nb: { e: m }\n", "y: {{ ...b, k: s }}\n", "a71f6100e3e86f61"),
+        ("s: 30\nb: { e: m }\n", "y: {{ m: 1, ...b }}\n", "04e6709c77cc2d6c"),
+        ("s: 30\nb: { e: m }\n", "w: { y: {{ ...b }} }\n", "73728026aa40cd98"),
         ("s: 30\nb: { e: m }\n", "y: [{{ ...b }}]\n", "8c99d4fb97e6fc2e"),
         ("s: 30\nb: { e: m }\n", "y: ({{ ...b }}, 1)\n", "d3fcda8010fa78db"),
-        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ ...b }}\n", "241b8c18e8b5eaec"),
-        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ ...b, k: 1 }}\n", "718ed445e9ccd9d0"),
-        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ ...b, k: s }}\n", "4306ac3df38fab76"),
-        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ m: 1, ...b }}\n", "1942c164df4286ee"),
-        ("s: 30\nb: { q: (x -> x + s) }\n", "w: { y: {{ ...b }} }\n", "f6eeb2cdae880fe8"),
+        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ ...b }}\n", "c83a347b3040e469"),
+        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ ...b, k: 1 }}\n", "185e5e402aa36e92"),
+        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ ...b, k: s }}\n", "75e49e31f507acb4"),
+        ("s: 30\nb: { q: (x -> x + s) }\n", "y: {{ m: 1, ...b }}\n", "1a4b647b11559d42"),
+        ("s: 30\nb: { q: (x -> x + s) }\n", "w: { y: {{ ...b }} }\n", "b28c93d4286d704c"),
         ("s: 30\nb: { q: (x -> x + s) }\n", "y: [{{ ...b }}]\n", "23a01ec522790628"),
         ("s: 30\nb: { q: (x -> x + s) }\n", "y: ({{ ...b }}, 1)\n", "fc93a16dd442c809"),
     ];
