@@ -874,6 +874,8 @@ pub(crate) fn in_write<R>(seat: WriteSeat, f: impl FnOnce() -> R) -> R {
 }
 
 thread_local! {
+    /// D144: where a spread that waits tells its fields, a write being judged.
+    pub(crate) static SPREAD_SEAT: std::cell::RefCell<Option<WriteSeat>> = const { std::cell::RefCell::new(None) };
     static OBSERVED: std::cell::RefCell<HashMap<(bool, u64), Observed>> = std::cell::RefCell::new(HashMap::new());
 }
 
@@ -4148,6 +4150,15 @@ impl Ouroboros {
         c.staged = seat.staged;
         c.in_evolve = true;
         Some(c)
+    }
+
+    /// Where a spread that waits tells its fields.
+    pub(crate) fn spread_context(&self) -> EvalContext {
+        let seat = SPREAD_SEAT.with(|w| w.borrow().clone());
+        match (self.write_context(), seat) {
+            (None, Some(seat)) => in_write(seat, || self.write_context()).unwrap_or_else(|| self.eval_context()),
+            (c, _) => c.unwrap_or_else(|| self.eval_context()),
+        }
     }
 
     pub fn eval_context(&self) -> EvalContext {

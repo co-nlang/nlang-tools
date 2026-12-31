@@ -2543,14 +2543,37 @@ impl Ouroboros {
                 // `{{b:1}} & depth_blur` does not mint a co-horizon.
                 // Nested cocoons still solidify (and mint blur when deep).
                 // Where the universe's names may be absent, one that spreads a
-                // literal that reads one waits whole.
-                if *closed && !hold && ctx.root_is_short {
-                    res = match res {
-                        Value::Combo(c) if !c.pending_spreads.is_empty() => self.land_written_spreads(c, ctx),
-                        other => other,
-                    };
+                // literal that reads one waits whole, and so does one that
+                // spreads a name not there yet, or a name that brings an open
+                // record that may still be given a name.
+                // Any other name it spreads is what the name is now.
+                let mut hold = hold;
+                if *closed && !hold && matches!(&res, Value::Combo(c) if !c.pending_spreads.is_empty()) {
+                    if let Value::Combo(c) = &mut res {
+                        let (wait, now): (Vec<Value>, Vec<Value>) =
+                            std::mem::take(&mut c.pending_spreads)
+                                .into_iter()
+                                .partition(|v| {
+                                    (ctx.root_is_short && crate::unify::spreads_a_reading_literal(v))
+                                        || (!crate::unify::spreads_a_literal_in_place(v) && self.may_bring_more(v, ctx))
+                                });
+                        c.pending_spreads = now;
+                        if !wait.is_empty() {
+                            hold = true;
+                            if !c.pending_spreads.is_empty() {
+                                let own = crate::unify::before_a_name_lands(c);
+                                res = self.expand_combo_pending(c.clone(), ctx);
+                                if let Value::Combo(c) = &mut res {
+                                    self.work_out_what_names_brought(c, own.as_ref(), ctx);
+                                }
+                            }
+                            if let Value::Combo(c) = &mut res {
+                                c.pending_spreads.extend(wait);
+                                *c.cache_id.write().unwrap() = None;
+                            }
+                        }
+                    }
                 }
-                let hold = hold || (ctx.root_is_short && matches!(&res, Value::Combo(c) if !c.pending_spreads.is_empty()));
                 if *closed && !hold {
                     let would_hit_ceiling =
                         (ctx.depth as u32).saturating_add(1) > ctx.max_unification_depth as u32;
@@ -2580,15 +2603,21 @@ impl Ouroboros {
                         // reads this record reads the node it lands in (D118),
                         // as an open record's does: it is not worked out here.
                         crate::SOLIDIFYING.with(|s| s.borrow_mut().push(node));
-                        // What a spread brings are fields of it like the rest.
+                        // What a spread brings are fields of it like the rest,
+                        // but those a name brings read where they were written:
+                        // they are worked out here.
+                        let own = match &res {
+                            Value::Combo(c) => crate::unify::before_a_name_lands(c),
+                            _ => None,
+                        };
                         res = match res {
                             Value::Combo(c) if !c.pending_spreads.is_empty() => self.expand_combo_pending(c, ctx),
                             other => other,
                         };
                         let written = match &mut res {
                             Value::Combo(c) => {
-                                let w = crate::unify::set_waiting_apart(c);
-                                self.set_open_records_apart(c, w, ctx)
+                                let w = crate::unify::set_waiting_apart(c, own.as_ref());
+                                self.set_open_records_apart(c, w, own.as_ref(), ctx)
                             }
                             _ => None,
                         };
