@@ -2344,7 +2344,7 @@ impl Universe {
                     // D118: a field that reads the node's names reads it in
                     // the met node, where each side's own reading above does
                     // not look (`r: <<k>>`, then `k: 5, r: 6`).
-                    let clash = if recipe_side { engine.meet_clash(existing.clone(), val.clone(), &mut engine.eval_context()).1 } else { None };
+                    let clash = if recipe_side { self.clash_of(engine, existing.clone(), val.clone()).1 } else { None };
                     if let Some(mut d) = clash {
                         let leaf = d.path.take().filter(|s| !s.is_empty());
                         d.path = Some(match leaf {
@@ -2397,7 +2397,7 @@ impl Universe {
                     .or_else(|| self.root.get_local_field(c).cloned())
                 {
                     if let (_, Some(mut d)) =
-                        engine.meet_clash(root_val, val.clone(), &mut engine.eval_context())
+                        self.clash_of(engine, root_val, val.clone())
                     {
                         // unify ran on the *field value*, so `path` is relative
                         // to that coordinate. Absolute-ise for the operator
@@ -2840,7 +2840,7 @@ impl Universe {
                 let Some(val) = incoming.get_field(c).cloned() else {
                     continue;
                 };
-                if let (_, Some(mut d)) = engine.meet_clash(root_val, val, &mut engine.eval_context()) {
+                if let (_, Some(mut d)) = self.clash_of(engine, root_val, val) {
                     let leaf = d.path.take().filter(|s| !s.is_empty());
                     d.path = Some(match leaf {
                         Some(p) if p == *c || p.starts_with(&format!("{c}.")) => p,
@@ -2903,6 +2903,16 @@ impl Universe {
                 ..Default::default()
             }),
         }
+    }
+
+    /// The clash two writes make; the fields of a spread that waits in a
+    /// closed one are told in this universe (D144).
+    fn clash_of(&self, engine: &Ouroboros, a: Value, b: Value) -> (Value, Option<crate::value::BottomDetail>) {
+        let seat = crate::WriteSeat { root: self.root.clone(), staged: Some(self.staged.clone()) };
+        let outer = crate::SPREAD_SEAT.with(|s| s.borrow_mut().replace(seat));
+        let r = engine.meet_clash(a, b, &mut engine.eval_context());
+        crate::SPREAD_SEAT.with(|s| *s.borrow_mut() = outer);
+        r
     }
 
     /// Q-191 (I-437): the conflict a write makes at `c`, read in the met node

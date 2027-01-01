@@ -258,6 +258,14 @@ thread_local! {
     /// written: it is a side of a meet, and reads the met node (D118).
     pub(crate) static HOLD_COCOON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Q-127 step 16: the nodes of the cocoons now solidifying their own fields.
+    /// D144: what a field comes to is asked, not worked out: the closed
+    /// records made on the way keep their fields as written.
+    pub(crate) static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ASKED: std::cell::RefCell<Asked> = std::cell::RefCell::new(Asked::default());
+    /// The observation asked for keeps its coordinates (Q-134).
+    static ASK_KEEPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The asking under way met a horizon.
+    pub(crate) static ASK_HORIZON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(crate) static SOLIDIFYING: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -362,6 +370,127 @@ impl Drop for ReadsPaused {
     }
 }
 
+/// D144: what was asked of a cell (`asking`) in one universe: a record asks
+/// what its fields come to, and each closed record on the way asks again.
+#[derive(Default)]
+struct Asked {
+    root: std::sync::Weak<ComboVal>,
+    staged: Option<std::sync::Weak<ComboVal>>,
+    lookahead: Option<std::sync::Weak<ComboVal>>,
+    world: u64,
+    /// With the names read that the working set did not hold and, of one that
+    /// met a horizon, the depth and the fuel it was asked at.
+    answers: HashMap<(ContentHash, u16, bool, u64), (bool, HashSet<String>, Option<(u32, u64)>)>,
+}
+
+impl Asked {
+    fn is_of(&self, ctx: &EvalContext) -> bool {
+        // A `Weak` keeps the place: another universe is never there.
+        let same = |kept: &Option<std::sync::Weak<ComboVal>>, now: &Option<Arc<ComboVal>>| match (kept, now) {
+            (None, None) => true,
+            (Some(k), Some(n)) => std::ptr::eq(k.as_ptr(), Arc::as_ptr(n)),
+            _ => false,
+        };
+        std::ptr::eq(self.root.as_ptr(), Arc::as_ptr(&ctx.root))
+            // Where coordinates are kept, the working set grows by landings
+            // (that drops what read them); anything else is a new world.
+            && (same(&self.staged, &ctx.staged) || (ASK_KEEPS.with(|c| c.get()) && self.staged.is_some() && ctx.staged.is_some()))
+            && same(&self.lookahead, &ctx.lookahead)
+            && self.world == WORLD.with(|c| c.get())
+    }
+}
+
+/// The answer `f` gives of the cell `v`, asked once in a universe. One that
+/// met a cycle, an effect or an input is not kept.
+pub(crate) fn asked_once(v: &Value, ctx: &mut EvalContext, f: impl FnOnce(&mut EvalContext) -> bool) -> bool {
+    // An input the cell carries is in its identity; one of its reader's, read,
+    // is not kept.
+    let carried = matches!(v, Value::Thunk { context: Some(_), .. });
+    let key = cell_id(v, ctx.lexical_frame.as_ref()).map(|h| (h, memo_modes(), ctx.root_is_short, ctx.max_unification_depth as u64));
+    if let Some(k) = &key {
+        let kept = ASKED.with(|a| {
+            let mut a = a.borrow_mut();
+            if !a.is_of(ctx) {
+                *a = Asked {
+                    root: Arc::downgrade(&ctx.root),
+                    staged: ctx.staged.as_ref().map(Arc::downgrade),
+                    lookahead: ctx.lookahead.as_ref().map(Arc::downgrade),
+                    world: WORLD.with(|c| c.get()),
+                    answers: HashMap::new(),
+                };
+            }
+            a.answers.get(k).cloned()
+        });
+        // As deep and with as little fuel, a horizon is met again.
+        if let Some((r, open, horizon)) = kept.filter(|(_, _, h)| h.is_none_or(|(d, fuel)| ctx.depth >= d && ctx.fuel <= fuel)) {
+            if horizon.is_some() {
+                ASK_HORIZON.with(|c| c.set(true));
+            }
+            OPEN_READS.with(|s| {
+                if let Some(top) = s.borrow_mut().last_mut() {
+                    top.extend(open);
+                }
+            });
+            return r;
+        }
+    }
+    let outer = ASK_HORIZON.with(|c| c.replace(false));
+    let marks = || (CYCLES.with(|c| c.get()), EFFECTS_SKIPPED.with(|c| c.get()), if carried { 0 } else { DOLLAR_READ.with(|c| c.get()) });
+    let before = marks();
+    let at = (ctx.depth, ctx.fuel);
+    OPEN_READS.with(|s| s.borrow_mut().push(HashSet::new()));
+    let r = f(ctx);
+    let open = OPEN_READS.with(|s| {
+        let mut s = s.borrow_mut();
+        let open = s.pop().unwrap_or_default();
+        if let Some(top) = s.last_mut() {
+            top.extend(open.iter().cloned());
+        }
+        open
+    });
+    let horizon = ASK_HORIZON.with(|c| c.get());
+    ASK_HORIZON.with(|c| c.set(outer || horizon));
+    if let Some(k) = key.filter(|_| marks() == before) {
+        ASKED.with(|a| {
+            let mut a = a.borrow_mut();
+            if a.is_of(ctx) {
+                a.answers.insert(k, (r, open, horizon.then_some(at)));
+            }
+        });
+    }
+    r
+}
+
+/// D144: run `f` to ask what a value comes to: no effect is done, and nothing
+/// it reads or keeps is the observation's.
+pub(crate) fn asking<T>(keeps: bool, f: impl FnOnce() -> T) -> T {
+    let outer_keeps = ASK_KEEPS.with(|c| c.replace(keeps));
+    let _paused = ReadsPaused::new();
+    let outer = ASKING.with(|a| a.replace(true));
+    let skipped = EFFECTS_SKIPPED.with(|c| c.get());
+    let other = OTHER_SKIPPED.with(|c| c.get());
+    let deepest = DEEPEST.with(|d| d.get());
+    let world = READ_WORLD.with(|c| c.get());
+    let lazy = LAZY_HIT.with(|c| c.get());
+    let dollars = DOLLAR_READ.with(|c| c.get());
+    let cycles = CYCLES.with(|c| c.get());
+    let recipes = EFFECT_RECIPES.with(|r| r.borrow().clone());
+    OPEN_READS.with(|s| s.borrow_mut().push(HashSet::new()));
+    let r = bookkeeping(f);
+    OPEN_READS.with(|s| s.borrow_mut().pop());
+    EFFECT_RECIPES.with(|r| *r.borrow_mut() = recipes);
+    CYCLES.with(|c| c.set(cycles));
+    DOLLAR_READ.with(|c| c.set(dollars));
+    LAZY_HIT.with(|c| c.set(lazy));
+    READ_WORLD.with(|c| c.set(world));
+    DEEPEST.with(|d| d.set(deepest));
+    OTHER_SKIPPED.with(|c| c.set(other));
+    EFFECTS_SKIPPED.with(|c| c.set(skipped));
+    ASKING.with(|a| a.set(outer));
+    ASK_KEEPS.with(|c| c.set(outer_keeps));
+    r
+}
+
 /// Q-127: the names a definition's text reads (a guess at an order; what a
 /// pass really read decides).
 pub fn names_in_text(e: &nlang_parser::ast::Expr) -> HashSet<String> {
@@ -426,6 +555,7 @@ pub fn bump_world() {
 pub fn landed_new(name: &str) {
     let names = spellings(name);
     COORDS.with(|m| m.borrow_mut().retain(|_, kept| !names.iter().any(|n| kept.open.contains(n))));
+    ASKED.with(|a| a.borrow_mut().answers.retain(|_, (_, open, _)| !names.iter().any(|n| open.contains(n))));
 }
 
 /// Q-134: a name under each prefix spelling the resolver tries.
@@ -458,6 +588,7 @@ fn memo_modes() -> u16 {
         | b(PRESET_RECIPE.with(|c| c.get()), 7)
         | b(KNOWN.with(|c| c.get()), 8)
         | b(WRITE_NAMES.with(|c| c.borrow().is_some()), 9)
+        | b(ASKING.with(|c| c.get()), 10)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -743,6 +874,8 @@ pub(crate) fn in_write<R>(seat: WriteSeat, f: impl FnOnce() -> R) -> R {
 }
 
 thread_local! {
+    /// D144: where a spread that waits tells its fields, a write being judged.
+    pub(crate) static SPREAD_SEAT: std::cell::RefCell<Option<WriteSeat>> = const { std::cell::RefCell::new(None) };
     static OBSERVED: std::cell::RefCell<HashMap<(bool, u64), Observed>> = std::cell::RefCell::new(HashMap::new());
 }
 
@@ -4019,6 +4152,15 @@ impl Ouroboros {
         Some(c)
     }
 
+    /// Where a spread that waits tells its fields.
+    pub(crate) fn spread_context(&self) -> EvalContext {
+        let seat = SPREAD_SEAT.with(|w| w.borrow().clone());
+        match (self.write_context(), seat) {
+            (None, Some(seat)) => in_write(seat, || self.write_context()).unwrap_or_else(|| self.eval_context()),
+            (c, _) => c.unwrap_or_else(|| self.eval_context()),
+        }
+    }
+
     pub fn eval_context(&self) -> EvalContext {
         let sys_root = self.root_with_system();
         let mut ctx = EvalContext::new(ComboVal::default()).with_standard_root(sys_root.clone());
@@ -4834,7 +4976,7 @@ impl Ouroboros {
             // it holds something not yet read: one with nothing lazy in it
             // reads the same again, and a commit would hold every one of
             // them at once, each in full.
-            if (did || (holds_a_record(&res) && (!on_root || holds_a_thunk(&res)))) && whole {
+            if (did || (holds_a_record(&res) && (!on_root || holds_a_thunk(&res)))) && whole && !ASKING.with(|a| a.get()) {
                 // Kept on the node it was written in and on the frame a name
                 // was found on (Q-145, SPEC_10 §2.3.1 Q-126 clause 2): a field
                 // a spread brings in is written in its source and read in its
@@ -6063,8 +6205,10 @@ impl Ouroboros {
             }
             // P2e (store form): a record literal that spreads a universe name
             // is the record it builds, the spread a reading (stored pending).
+            // A closed one builds with what the name is now: it is stored as
+            // it was written, as one that spreads no name is (D110, D144).
             Value::Thunk { ref expr, ref closure, context: None, .. }
-                if literal_spreads_a_name(expr) =>
+                if literal_spreads_a_name(expr) && !matches!(expr.kind, ExprKind::Combo { closed: true, .. }) =>
             {
                 let mut c = ctx.clone();
                 c.scopes = closure.clone();

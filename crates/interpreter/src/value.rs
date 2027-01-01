@@ -5635,6 +5635,12 @@ impl ComboVal {
                 hash_value_for_cycle_frame(map.get(k).unwrap(), &mut hasher);
             }
         }
+        // A record that waits for what it spreads is not the one that waits
+        // for something else: a name in it may read a field either brings.
+        for v in &self.pending_spreads {
+            hasher.update(b"spread:");
+            hash_value_for_cycle_frame(v, &mut hasher);
+        }
         for r in &self.relations {
             hasher.update(b"rel:");
             hasher.update(r.left.as_bytes());

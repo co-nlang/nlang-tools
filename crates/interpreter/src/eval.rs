@@ -2271,7 +2271,7 @@ impl Ouroboros {
                 closed,
             } => {
                 // Q-190 R-4: this literal's own; one inside it is worked out.
-                let hold = crate::HOLD_COCOON.with(|h| h.replace(false));
+                let hold = crate::HOLD_COCOON.with(|h| h.replace(false)) || crate::ASKING.with(|a| a.get());
                 // Literal construction is bounded by the supplied AST. Dynamic
                 // spread expansion is charged later, at its semantic reads and
                 // merges; this check remains for non-fuel horizon gates.
@@ -2542,6 +2542,38 @@ impl Ouroboros {
                 // ceiling on a *flat* cocoon (no nested Combo), skip force so
                 // `{{b:1}} & depth_blur` does not mint a co-horizon.
                 // Nested cocoons still solidify (and mint blur when deep).
+                // Where the universe's names may be absent, one that spreads a
+                // literal that reads one waits whole, and so does one that
+                // spreads a name not there yet, or a name that brings an open
+                // record that may still be given a name.
+                // Any other name it spreads is what the name is now.
+                let mut hold = hold;
+                if *closed && !hold && matches!(&res, Value::Combo(c) if !c.pending_spreads.is_empty()) {
+                    if let Value::Combo(c) = &mut res {
+                        let (wait, now): (Vec<Value>, Vec<Value>) =
+                            std::mem::take(&mut c.pending_spreads)
+                                .into_iter()
+                                .partition(|v| {
+                                    (ctx.root_is_short && crate::unify::spreads_a_reading_literal(v))
+                                        || (!crate::unify::spreads_a_literal_in_place(v) && self.may_bring_more(v, ctx))
+                                });
+                        c.pending_spreads = now;
+                        if !wait.is_empty() {
+                            hold = true;
+                            if !c.pending_spreads.is_empty() {
+                                let own = crate::unify::before_a_name_lands(c);
+                                res = self.expand_combo_pending(c.clone(), ctx);
+                                if let Value::Combo(c) = &mut res {
+                                    self.work_out_what_names_brought(c, own.as_ref(), ctx);
+                                }
+                            }
+                            if let Value::Combo(c) = &mut res {
+                                c.pending_spreads.extend(wait);
+                                *c.cache_id.write().unwrap() = None;
+                            }
+                        }
+                    }
+                }
                 if *closed && !hold {
                     let would_hit_ceiling =
                         (ctx.depth as u32).saturating_add(1) > ctx.max_unification_depth as u32;
@@ -2567,14 +2599,51 @@ impl Ouroboros {
                             Value::Combo(c) => c.node_id,
                             _ => 0,
                         };
+                        // D144: closed says which fields there are. One that
+                        // reads this record reads the node it lands in (D118),
+                        // as an open record's does: it is not worked out here.
                         crate::SOLIDIFYING.with(|s| s.borrow_mut().push(node));
+                        // What a spread brings are fields of it like the rest,
+                        // but those a name brings read where they were written:
+                        // they are worked out here.
+                        let own = match &res {
+                            Value::Combo(c) => crate::unify::before_a_name_lands(c),
+                            _ => None,
+                        };
+                        res = match res {
+                            Value::Combo(c) if !c.pending_spreads.is_empty() => self.expand_combo_pending(c, ctx),
+                            other => other,
+                        };
+                        let written = match &mut res {
+                            Value::Combo(c) => {
+                                let w = crate::unify::set_waiting_apart(c, own.as_ref());
+                                self.set_open_records_apart(c, w, own.as_ref(), ctx)
+                            }
+                            _ => None,
+                        };
                         res = self.force_recursive(res, ctx);
+                        // One that reads a field that did an effect is worked
+                        // out with it: read later, it would do it again.
+                        let written = match (&mut res, written) {
+                            (Value::Combo(c), Some(mut w)) => {
+                                while let Some((k, f)) = crate::unify::next_beside_an_effect(c, &w) {
+                                    let v = self.force_recursive(f, ctx);
+                                    w.data.shift_remove(&k);
+                                    c.data.insert(k, v);
+                                }
+                                Some(w)
+                            }
+                            (_, w) => w,
+                        };
                         crate::SOLIDIFYING.with(|s| {
                             s.borrow_mut().pop();
                         });
                         me = me.union(res.effect());
                         if let Value::Combo(ref mut cv) = res {
                             cv.effect = me;
+                            if let Some(w) = written {
+                                crate::unify::put_waiting_back(cv, w);
+                            }
                         }
                     }
                 }
